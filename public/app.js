@@ -7,6 +7,13 @@ const home = $('home'), result = $('result'), status = $('status');
 let current = null;
 let busy = false;
 
+// auto-read on/off: off for screen reader users so speech and live-region announcements don't overlap
+const autoread = $('autoread');
+try { autoread.checked = localStorage.getItem('onsori.autoread') !== 'off'; } catch { /* storage blocked: keep default on */ }
+autoread.addEventListener('change', () => {
+  try { localStorage.setItem('onsori.autoread', autoread.checked ? 'on' : 'off'); } catch { /* not saved, still works this visit */ }
+});
+
 // ---- speech ----
 function speak(text) {
   if (!('speechSynthesis' in window) || !text) return;
@@ -85,7 +92,7 @@ async function analyze(blob) {
   } catch (e) {
     const msg = e.message && /[가-힣]/.test(e.message) ? e.message : '연결이 끊겼어요. 잠시 후 다시 해 주세요.';
     say(msg);
-    speak(msg);
+    if (autoread.checked) speak(msg);
   } finally {
     busy = false;
   }
@@ -147,7 +154,7 @@ function render(d, dataUrl) {
 
   fillLastRow();
   $('result-title').focus();
-  speak(speechText(d));
+  if (autoread.checked) speak(speechText(d));
 }
 
 // a button left alone on the last grid row stretches to fill it
