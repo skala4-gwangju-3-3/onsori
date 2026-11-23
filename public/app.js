@@ -1,3 +1,4 @@
+// Onsori client: resize the photo, call /api/analyze, then show and speak the result.
 const SERVICE_NAME = '온소리';
 document.title = SERVICE_NAME;
 document.querySelectorAll('[data-service-name]').forEach((el) => { el.textContent = SERVICE_NAME; });
@@ -26,7 +27,7 @@ autoread.addEventListener('change', () => {
   try { localStorage.setItem('onsori.autoread', autoread.checked ? 'on' : 'off'); } catch { /* not saved, still works this visit */ }
 });
 
-// ---- speech ----
+// Speech
 // most natural Korean voice available: keyword priority, else the first ko voice, else the browser default
 const VOICE_PREFER = ['Premium', 'Enhanced', '향상', 'Neural', 'Natural', 'Google', 'Yuna', 'Sora', 'Jian'];
 let koVoice = null;
@@ -61,7 +62,7 @@ function unlockSpeech() { // iOS needs the first utterance and the AudioContext 
   } catch { actx = null; }
 }
 
-// ---- signal tones + vibration (always on, also for screen reader users) ----
+// Signal tones and vibration: always on, also for screen reader users.
 let actx = null;
 let speakTimer = null;
 const SIGNALS = {
@@ -96,7 +97,7 @@ function speakAfter(ms, text) {
 }
 const say = (msg) => { status.textContent = msg; };
 
-// ---- formatting ----
+// Formatting
 const won = (n) => `${n.toLocaleString('ko-KR')}원`;
 function dateKo(iso) {
   const [y, m, d] = iso.split('-').map(Number);
@@ -111,7 +112,7 @@ function ddayKo(due) {
 const DIGIT = ['공', '일', '이', '삼', '사', '오', '육', '칠', '팔', '구'];
 const spell = (s) => [...String(s)].map((c) => (/\d/.test(c) ? DIGIT[c] : c === '-' ? ', ' : c)).join(' ');
 
-// ---- image → resized base64 JPEG ----
+// Photo to resized base64 JPEG
 function loadImage(blob) {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -134,7 +135,7 @@ async function toJpeg(blob) {
   return { dataUrl, base64: dataUrl.split(',')[1] };
 }
 
-// ---- waiting screen ----
+// Waiting screen
 // steps advance on a clock (0s, 1.5s, 4s), not on real server progress
 const loading = $('loading'), steps = [...$('steps').children];
 const STEP_AT = [0, 1500, 4000];
@@ -185,7 +186,7 @@ function loadingError(msg) {
   if (autoread.checked) speak(msg);
 }
 
-// ---- main flow ----
+// Main flow
 // blob may be a promise (sample fetch), so the waiting screen shows on the tap itself
 async function analyze(blob) {
   if (busy) return;
@@ -360,7 +361,7 @@ function ics(d) {
   ].join('\r\n');
 }
 
-// ---- events ----
+// Events
 $('shoot').addEventListener('click', () => { unlockSpeech(); $('file').click(); });
 $('file').addEventListener('change', (e) => {
   const f = e.target.files[0];
