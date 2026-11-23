@@ -192,6 +192,12 @@ export function assemble(x, second, today) {
   const phoneOk = x.contact_phone.value && x.contact_phone.confidence !== 'low' && !scamHigh;
   const uncertain = !amount.certain || !due.certain;
   const status = !x.image_quality.ok || uncertain ? 'retake' : 'ok';
+  // unverified numbers must not come back through the free-text action list
+  let actions = x.actions;
+  if (uncertain) {
+    actions = actions.filter((a) => !/\d/.test(a));
+    if (!actions.length) actions = ['다시 찍은 뒤 기한과 금액을 확인하세요.'];
+  }
 
   return maskDeep({
     status,
@@ -200,7 +206,7 @@ export function assemble(x, second, today) {
     doc_type: x.doc_type,
     sender: x.sender,
     summary: x.summary,
-    actions: x.actions,
+    actions,
     due,
     amount,
     phone: phoneOk ? x.contact_phone.value : null,

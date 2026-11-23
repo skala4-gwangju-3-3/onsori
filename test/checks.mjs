@@ -29,6 +29,7 @@ assert.equal(ok.status, 'ok'); assert.equal(ok.due.dday, 17); assert.equal(ok.am
 assert.equal(ok.how_to, '가상은행 **********1234');
 const dis = assemble(base, { due_date: base.due_date, amount_krw: { ...base.amount_krw, value: 53820 } }, '2026-11-23');
 assert.equal(dis.status, 'retake'); assert.equal(dis.amount.value, null); assert.equal(dis.amount.certain, false);
+assert.ok(dis.actions.every((a) => !/\d/.test(a)));
 const scam = assemble({ ...base, scam_risk: { level: 'high', reasons: ['r'] } }, null, '2026-11-23');
 assert.equal(scam.phone, null); assert.ok(scam.scam.advice);
 const blurry = assemble({ ...base, image_quality: { ok: false, problem: 'p', retake_hint: '아래쪽이 잘렸어요.' } }, null, '2026-11-23');

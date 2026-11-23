@@ -75,6 +75,11 @@ async function analyze(blob) {
     });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(data.error || '서류를 읽지 못했어요. 잠시 후 다시 해 주세요.');
+    // on a retake, a missing date (or a missing amount on a bill) means "not readable", not "not there"
+    if (data.status === 'retake') {
+      if (!data.due.date) data.due.certain = false;
+      if (data.amount.value == null && ['공과금 고지서', '세금·보험료'].includes(data.doc_type)) data.amount.certain = false;
+    }
     current = data;
     render(data, dataUrl);
   } catch (e) {
