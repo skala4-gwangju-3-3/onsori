@@ -61,6 +61,8 @@ const SYSTEM = `당신은 혼자 사는 시각장애·저시력 청년을 위해
 - image_quality: 글자가 흐리거나, 서류 일부가 잘렸거나, 빛 반사로 중요한 부분이 안 보이면 ok=false. retake_hint에는 구체적인 방향을 씁니다. 예: "아래쪽이 잘렸어요. 휴대폰을 조금 아래로 옮겨 주세요.", "글자가 흐려요. 휴대폰을 서류에서 한 뼘 정도 떨어뜨리고 잠시 멈춘 뒤 찍어 주세요."
 - contains_sensitive에는 서류에 있는 민감정보 종류만 씁니다(주민등록번호, 계좌번호 등). 번호 자체는 어디에도 그대로 옮기지 않습니다.
 - inquiry_message는 발신 기관에 보낼 공손한 문의 문자입니다. 시각장애가 있어 서류를 직접 확인하기 어렵다는 점과, 금액·기한·방법을 문자로 다시 안내해 달라는 부탁을 담습니다. 주민등록번호·계좌번호는 넣지 않습니다. 사기 의심 문자라면 "공식 고객센터에 이 문자가 진짜인지 확인을 요청하는" 내용으로 씁니다.
+- '가상 견본'·'시연용' 같은 표시는 summary와 actions에 넣지 않습니다.
+- 링크 주소(URL)는 어느 항목에도 그대로 옮기지 않고 '문자 속 링크'처럼 씁니다.
 - 모든 문장은 존댓말로 짧게 씁니다.`;
 
 const RECHECK_SCHEMA = {
@@ -138,6 +140,7 @@ export function mask(s, keepPhone = null) {
   if (typeof s !== 'string') return s;
   const keep = keepPhone ? keepPhone.replace(/\D/g, '') : null;
   return s
+    .replace(/https?:\/\/[^\s)]+/g, '문자 속 링크') // never hand back a clickable/readable URL
     .replace(/\b(\d{6})\s?-\s?[1-4]\d{6}\b/g, '$1-*******') // resident registration number
     .replace(/\b\d{4} \d{4} \d{4} \d{4}\b/g, (m) => last4(m.replace(/\D/g, ''))) // card number with spaces
     .replace(/\b\d{2,6}(?:-\d{2,8}){2,4}\b/g, (m) => {

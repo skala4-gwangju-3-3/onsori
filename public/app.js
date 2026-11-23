@@ -126,10 +126,10 @@ function render(d, dataUrl) {
   const amount = $('amount');
   if (!d.amount.certain) amount.innerHTML = '<span class="unsure">확실하지 않음 — 다시 찍어 주세요</span>';
   else if (d.amount.value != null) amount.textContent = won(d.amount.value);
-  setRow('row-amount', !d.amount.certain || d.amount.value != null);
+  setRow('row-amount', !scamHigh && (!d.amount.certain || d.amount.value != null)); // a scam's "fee" is not a bill
 
   $('how').textContent = d.how_to || '';
-  setRow('row-how', !!d.how_to);
+  setRow('row-how', !scamHigh && !!d.how_to);
   $('disability').textContent = d.disability_note || '';
   setRow('row-disability', !!d.disability_note);
   $('phone').textContent = d.phone || '';
@@ -138,7 +138,7 @@ function render(d, dataUrl) {
   $('b-ics').hidden = !(d.due.certain && d.due.date && !d.due.overdue && !scamHigh);
   $('b-call').hidden = !d.phone;
   if (d.phone) $('b-call').href = `tel:${d.phone.replace(/[^\d+]/g, '')}`;
-  $('b-digits').hidden = !(d.amount.value != null || d.due.date || d.phone);
+  $('b-digits').hidden = !((d.amount.value != null && !scamHigh) || d.due.date || d.phone);
   $('b-copy').hidden = !d.inquiry_message;
 
   $('checks').replaceChildren(...(d.checks.length ? d.checks : ['확인할 숫자가 없는 서류예요.'])
@@ -168,15 +168,16 @@ function speechText(d) {
   if (d.scam.level === 'high') parts.push(`주의하세요. 사기일 수 있어요. ${d.scam.advice}`);
   if (d.due.date && d.due.certain) parts.push(`${d.doc_type === '채용공고' ? '마감' : '기한'}은 ${dateKo(d.due.date)}, ${ddayKo(d.due)}.`);
   if (!d.due.certain) parts.push('기한은 확실하지 않아요.');
-  if (d.amount.value != null && d.amount.certain) parts.push(`금액은 ${won(d.amount.value)}이에요.`);
-  if (!d.amount.certain) parts.push('금액은 확실하지 않아요.');
+  const scamHigh = d.scam.level === 'high';
+  if (!scamHigh && d.amount.value != null && d.amount.certain) parts.push(`금액은 ${won(d.amount.value)}이에요.`);
+  if (!scamHigh && !d.amount.certain) parts.push('금액은 확실하지 않아요.');
   if (d.actions.length) parts.push(`해야 할 일. ${d.actions.join(' ')}`);
   return parts.join(' ');
 }
 
 function digitsText(d) {
   const parts = [];
-  if (d.amount.value != null) parts.push(`금액, ${spell(d.amount.value)} 원.`);
+  if (d.amount.value != null && d.scam.level !== 'high') parts.push(`금액, ${spell(d.amount.value)} 원.`);
   if (d.due.date) {
     const [y, m, day] = d.due.date.split('-');
     parts.push(`기한, ${spell(y)} 년, ${spell(m)} 월, ${spell(day)} 일.`);
