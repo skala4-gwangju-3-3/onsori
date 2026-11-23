@@ -150,7 +150,7 @@ function showLoading() {
   $('loading-title').textContent = '서류를 읽고 있어요';
   $('loading-error').hidden = true;
   $('b-cancel').textContent = '취소';
-  ['dots', 'steps', 'elapsed'].forEach((id) => { $(id).hidden = false; });
+  ['loader', 'steps', 'elapsed'].forEach((id) => { $(id).hidden = false; });
   $('loading-img').hidden = true;
   $('steps').setAttribute('aria-busy', 'true');
   $('loading-title').focus();
@@ -177,7 +177,7 @@ function loadingError(msg) {
   stopLoading();
   say('');
   $('loading-title').textContent = '읽지 못했어요';
-  ['dots', 'steps', 'elapsed'].forEach((id) => { $(id).hidden = true; });
+  ['loader', 'steps', 'elapsed'].forEach((id) => { $(id).hidden = true; });
   $('loading-msg').textContent = msg;
   $('loading-error').hidden = false;
   $('b-cancel').textContent = '처음으로';
