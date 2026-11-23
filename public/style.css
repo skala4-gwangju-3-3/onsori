@@ -79,8 +79,8 @@ main:focus-visible, h2:focus-visible { outline: none; }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   #home, #result, #loading { background: #fff; }
 }
-.top { padding-top: var(--space-3); padding-bottom: var(--space-2); }
-.brand { font-weight: 700; font-size: 20px; line-height: 28px; }
+.top { padding-top: 14px; padding-bottom: 10px; } /* logo top 18px, card 14px below */
+.brand { display: flex; justify-content: center; font-weight: 700; font-size: 20px; line-height: 28px; }
 .brand-link { color: inherit; text-decoration: none; display: inline-flex; align-items: center; gap: 8px; min-height: 48px; }
 .brand-logo { display: block; height: 40px; width: auto; }
 .brand-link:hover { text-decoration: underline; }

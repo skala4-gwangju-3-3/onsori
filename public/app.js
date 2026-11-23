@@ -265,7 +265,7 @@ function render(d, dataUrl) {
   const due = $('due');
   $('due-label').textContent = d.doc_type === '채용공고' ? '마감' : '기한';
   if (!d.due.certain) {
-    due.innerHTML = '<span class="unsure">확실하지 않음 — 다시 찍어 주세요</span>';
+    due.innerHTML = '<span class="unsure">확실하지 않음. 다시 찍어 주세요</span>';
   } else if (d.due.date) {
     due.innerHTML = '';
     due.append(dateKo(d.due.date), Object.assign(document.createElement('span'), { className: 'sub', textContent: ddayKo(d.due) }));
@@ -273,7 +273,7 @@ function render(d, dataUrl) {
   setRow('row-due', !d.due.certain || !!d.due.date);
 
   const amount = $('amount');
-  if (!d.amount.certain) amount.innerHTML = '<span class="unsure">확실하지 않음 — 다시 찍어 주세요</span>';
+  if (!d.amount.certain) amount.innerHTML = '<span class="unsure">확실하지 않음. 다시 찍어 주세요</span>';
   else if (d.amount.value != null) amount.textContent = won(d.amount.value);
   setRow('row-amount', !scamHigh && (!d.amount.certain || d.amount.value != null)); // a scam's "fee" is not a bill
 
