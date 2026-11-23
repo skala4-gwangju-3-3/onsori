@@ -1,4 +1,4 @@
-const SERVICE_NAME = '읽어줌';
+const SERVICE_NAME = '온소리';
 document.title = SERVICE_NAME;
 document.querySelectorAll('[data-service-name]').forEach((el) => { el.textContent = SERVICE_NAME; });
 
@@ -181,7 +181,7 @@ function ics(d) {
   return [
     'BEGIN:VCALENDAR', 'VERSION:2.0', `PRODID:-//${SERVICE_NAME}//KO`, 'CALSCALE:GREGORIAN',
     'BEGIN:VEVENT',
-    `UID:${ymd}-${Date.now()}@ilgeojum`,
+    `UID:${ymd}-${Date.now()}@onsori`,
     `DTSTAMP:${stamp}`,
     `DTSTART:${ymd}T000000Z`, // 09:00 KST
     `DTEND:${ymd}T003000Z`,
@@ -233,4 +233,15 @@ $('b-again').addEventListener('click', () => {
   $('shoot').focus();
   unlockSpeech();
   $('file').click(); // straight back to the camera
+});
+$('b-clear').addEventListener('click', () => {
+  window.speechSynthesis?.cancel();
+  current = null;
+  ['retake-hint', 'doc-type', 'result-title', 'scam-advice', 'due', 'amount', 'how', 'disability', 'phone'].forEach((id) => { $(id).textContent = ''; });
+  ['scam-reasons', 'actions', 'checks'].forEach((id) => $(id).replaceChildren());
+  $('preview').removeAttribute('src');
+  result.hidden = true;
+  home.hidden = false;
+  say('결과를 지웠어요.');
+  $('shoot').focus();
 });

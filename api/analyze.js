@@ -96,7 +96,7 @@ async function callClaude(system, schema, image, mediaType, prompt) {
   const msg = await r.json();
   if (msg.stop_reason === 'refusal' || msg.stop_reason === 'max_tokens') throw new Error(`stop ${msg.stop_reason}`);
   const text = msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
-  return JSON.parse(text);
+  try { return JSON.parse(text); } catch { throw new Error('parse'); } // never surface model text
 }
 
 // ---- deterministic checks ----
@@ -131,22 +131,40 @@ export function dday(value, today) {
   return Math.round((toUtc(value) - toUtc(today)) / 86400000);
 }
 
-export function mask(s) {
+const last4 = (digits) => `${'*'.repeat(digits.length - 4)}${digits.slice(-4)}`;
+
+// keepPhone: the institution contact, the only phone number left readable
+export function mask(s, keepPhone = null) {
   if (typeof s !== 'string') return s;
+  const keep = keepPhone ? keepPhone.replace(/\D/g, '') : null;
   return s
-    .replace(/\b(\d{6})\s?-\s?([1-4])\d{6}\b/g, '$1-$2******') // resident registration number
+    .replace(/\b(\d{6})\s?-\s?[1-4]\d{6}\b/g, '$1-*******') // resident registration number
+    .replace(/\b\d{4} \d{4} \d{4} \d{4}\b/g, (m) => last4(m.replace(/\D/g, ''))) // card number with spaces
     .replace(/\b\d{2,6}(?:-\d{2,8}){2,4}\b/g, (m) => {
       const digits = m.replace(/-/g, '');
-      if (digits.length < 11 || /^0\d{1,2}-\d{3,4}-\d{4}$/.test(m)) return m; // phone numbers stay
-      return `${'*'.repeat(digits.length - 4)}${digits.slice(-4)}`; // account-like: keep last 4
+      if (/^0\d{1,2}-\d{3,4}-\d{4}$/.test(m)) return digits === keep ? m : m.replace(/\d(?=[\d-]*-)/g, '*'); // phone
+      return digits.length < 11 ? m : last4(digits); // account / card: keep last 4
     });
 }
 
-export function maskDeep(v) {
-  if (typeof v === 'string') return mask(v);
-  if (Array.isArray(v)) return v.map(maskDeep);
-  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, maskDeep(x)]));
+export function maskDeep(v, keepPhone = null) {
+  if (typeof v === 'string') return mask(v, keepPhone);
+  if (Array.isArray(v)) return v.map((x) => maskDeep(x, keepPhone));
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, maskDeep(x, keepPhone)]));
   return v;
+}
+
+// ponytail: per-instance in-memory limit; each Vercel instance counts on its own and resets on cold start.
+// Move to a shared store (e.g. Upstash/KV) if abuse becomes real.
+const hits = new Map();
+const LIMIT = Number(process.env.RATE_LIMIT_MAX || 10);
+const WINDOW_MS = 10 * 60 * 1000;
+export function rateLimited(ip, now = Date.now()) {
+  if (hits.size > 5000) hits.clear();
+  const recent = (hits.get(ip) || []).filter((t) => now - t < WINDOW_MS);
+  recent.push(now);
+  hits.set(ip, recent);
+  return recent.length > LIMIT;
 }
 
 const RETAKE_DEFAULT = '글자가 잘 안 보여요. 서류 전체가 화면에 들어오게 하고, 밝은 곳에서 다시 찍어 주세요.';
@@ -199,7 +217,7 @@ export function assemble(x, second, today) {
     if (!actions.length) actions = ['다시 찍은 뒤 기한과 금액을 확인하세요.'];
   }
 
-  return maskDeep({
+  const out = {
     status,
     retake_hint: status === 'retake' ? (x.image_quality.retake_hint || RETAKE_DEFAULT) : null,
     today,
@@ -220,15 +238,25 @@ export function assemble(x, second, today) {
     sensitive: x.contains_sensitive,
     inquiry_message: x.inquiry_message,
     checks,
-  });
+  };
+  return maskDeep(out, out.phone);
+}
+
+// Logs carry only status, latency and an error category: never images, document text or model output.
+function send(res, t0, code, body, reason) {
+  console.log(JSON.stringify({ status: code, ms: Date.now() - t0, ...(reason ? { reason } : {}) }));
+  return res.status(code).json(body);
 }
 
 export default async function handler(req, res) {
-  if (req.method !== 'POST') return res.status(405).json({ error: '잘못된 요청이에요.' });
+  const t0 = Date.now();
+  if (req.method !== 'POST') return send(res, t0, 405, { error: '잘못된 요청이에요.' });
+  const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim();
+  if (rateLimited(ip)) return send(res, t0, 429, { error: '요청이 많아요. 10분 뒤에 다시 해 주세요.' });
   const { image, media_type: mediaType } = req.body || {};
-  if (typeof image !== 'string' || !TYPES.includes(mediaType)) return res.status(400).json({ error: '사진 형식을 읽을 수 없어요.' });
-  if (image.length * 0.75 > MAX_BYTES) return res.status(413).json({ error: '사진이 너무 커요.' });
-  if (!process.env.ANTHROPIC_API_KEY) return res.status(500).json({ error: '지금은 서류를 읽을 수 없어요. 잠시 후 다시 해 주세요.' });
+  if (typeof image !== 'string' || !TYPES.includes(mediaType)) return send(res, t0, 400, { error: '사진 형식을 읽을 수 없어요.' });
+  if (image.length * 0.75 > MAX_BYTES) return send(res, t0, 413, { error: '사진이 너무 커요.' });
+  if (!process.env.ANTHROPIC_API_KEY) return send(res, t0, 500, { error: '지금은 서류를 읽을 수 없어요. 잠시 후 다시 해 주세요.' });
 
   try {
     const x = await callClaude(SYSTEM, SCHEMA, image, mediaType, '이 서류를 읽어 주세요.');
@@ -237,9 +265,9 @@ export default async function handler(req, res) {
     const second = needSecond
       ? await callClaude(RECHECK_SYSTEM, RECHECK_SCHEMA, image, mediaType, '기한과 금액만 다시 읽어 주세요.')
       : null;
-    return res.status(200).json(assemble(x, second, todaySeoul()));
+    return send(res, t0, 200, assemble(x, second, todaySeoul()));
   } catch (e) {
-    console.error('analyze failed:', e.message); // message only, never content
-    return res.status(502).json({ error: '서류를 읽지 못했어요. 잠시 후 다시 해 주세요.' });
+    const reason = /^(upstream \d+|stop \w+|parse)$/.test(e.message) ? e.message : 'error';
+    return send(res, t0, 502, { error: '서류를 읽지 못했어요. 잠시 후 다시 해 주세요.' }, reason);
   }
 }

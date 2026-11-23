@@ -1,5 +1,5 @@
 {
-  "name": "ilgeojum",
+  "name": "onsori",
   "private": true,
   "type": "module",
   "scripts": { "test": "node test/checks.mjs" }

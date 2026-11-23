@@ -1,6 +1,6 @@
 // Self-check for the deterministic checks in api/analyze.js. Run: node test/checks.mjs
 import assert from 'node:assert/strict';
-import { amountMatches, dateMatches, dday, mask, assemble, todaySeoul } from '../api/analyze.js';
+import { amountMatches, dateMatches, dday, mask, assemble, todaySeoul, rateLimited } from '../api/analyze.js';
 
 assert.ok(amountMatches(58320, '청구 금액 58,320원'));
 assert.ok(!amountMatches(58230, '청구 금액 58,320원'));
@@ -10,9 +10,15 @@ assert.ok(dateMatches('2026-12-03', '접수 마감 2026.12.03(수) 18:00'));
 assert.ok(!dateMatches('2026-12-01', '2026년 12월 10일'));
 assert.equal(dday('2026-12-10', '2026-11-23'), 17);
 assert.equal(dday('2026-11-20', '2026-11-23'), -3);
-assert.equal(mask('주민등록번호 991231-1234567'), '주민등록번호 991231-1******');
+assert.equal(mask('주민등록번호 991231-1234567'), '주민등록번호 991231-*******');
+assert.equal(mask('카드 1234-5678-9012-3456, 1234 5678 9012 3456'), '카드 ************3456, ************3456');
+assert.equal(mask('담당 010-1234-5678', '1600-0000'), '담당 ***-****-5678');
+assert.equal(mask('문의 070-0000-1234', '070-0000-1234'), '문의 070-0000-1234');
 assert.equal(mask('가상은행 123-456789-01-234'), '가상은행 **********1234');
-assert.equal(mask('문의 070-0000-1234, 1600-0000, 2026-12-10'), '문의 070-0000-1234, 1600-0000, 2026-12-10');
+assert.equal(mask('문의 070-0000-1234, 1600-0000, 2026-12-10'), '문의 ***-****-1234, 1600-0000, 2026-12-10');
+for (let i = 0; i < 10; i++) assert.equal(rateLimited('t', 1000 + i), false);
+assert.equal(rateLimited('t', 2000), true);
+assert.equal(rateLimited('t', 1000 + 10 * 60 * 1000 + 5), false);
 assert.match(todaySeoul(new Date('2026-11-23T16:00:00Z')), /^2026-11-24$/);
 
 const base = {
@@ -32,6 +38,8 @@ assert.equal(dis.status, 'retake'); assert.equal(dis.amount.value, null); assert
 assert.ok(dis.actions.every((a) => !/\d/.test(a)));
 const scam = assemble({ ...base, scam_risk: { level: 'high', reasons: ['r'] } }, null, '2026-11-23');
 assert.equal(scam.phone, null); assert.ok(scam.scam.advice);
+const scam2 = assemble({ ...base, scam_risk: { level: 'high', reasons: ['문의 070-0000-1234'] }, contact_phone: { value: '070-0000-1234', evidence_quote: '070-0000-1234', confidence: 'high' } }, null, '2026-11-23');
+assert.equal(scam2.scam.reasons[0], '문의 ***-****-1234');
 const blurry = assemble({ ...base, image_quality: { ok: false, problem: 'p', retake_hint: '아래쪽이 잘렸어요.' } }, null, '2026-11-23');
 assert.equal(blurry.status, 'retake'); assert.equal(blurry.retake_hint, '아래쪽이 잘렸어요.');
 const late = assemble(base, null, '2026-12-12');
