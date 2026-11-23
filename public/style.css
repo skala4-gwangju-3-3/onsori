@@ -1,0 +1,138 @@
+/* Tokens ported from trip-aed web/app/globals.css (DESIGN.md §1–§4); base font raised to 18px for low vision. */
+:root {
+  color-scheme: light;
+  --bg: #ffffff;
+  --bg-subtle: #f5f5f7;
+  --surface: #ffffff;
+  --border: #d2d2d7;
+  --border-subtle: #e8e8ed;
+  --text: #1d1d1f;
+  --text-secondary: #6e6e73;
+  --accent: #0066cc;
+  --accent-hover: #0055b0;
+  --accent-subtle: #e8f1fb;
+  --success: #1f7a35;
+  --warning: #b25000;
+  --danger: #d70015;
+  --focus-ring: 3px solid var(--accent);
+
+  --space-0-5: 4px;
+  --space-1: 8px;
+  --space-2: 16px;
+  --space-3: 24px;
+  --space-4: 32px;
+  --space-6: 48px;
+  --space-8: 64px;
+
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+
+  --page-max: 720px;
+  --page-pad: clamp(16px, 5vw, 48px);
+
+  --font: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
+    "Noto Sans KR", sans-serif;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 18px;
+  line-height: 28px;
+  -webkit-font-smoothing: antialiased;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+h1, h2, h3, p, dl, dd, figure { margin: 0; }
+a { color: var(--accent); }
+button, input { font: inherit; color: inherit; }
+a, button, summary { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+:focus-visible { outline: var(--focus-ring); outline-offset: 3px; }
+main:focus-visible, h2:focus-visible { outline: none; }
+
+.wrap { max-width: calc(var(--page-max) + 2 * var(--page-pad)); margin: 0 auto; padding: 0 var(--page-pad); }
+.top { padding-top: var(--space-3); padding-bottom: var(--space-2); }
+.brand { font-weight: 700; font-size: 20px; }
+main { padding-bottom: var(--space-6); }
+
+.t-display { font-size: 36px; line-height: 46px; font-weight: 700; letter-spacing: -0.02em; }
+.t-title { font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -0.01em; }
+@media (max-width: 767px) {
+  .t-display { font-size: 30px; line-height: 40px; }
+  .t-title { font-size: 22px; line-height: 30px; }
+}
+.secondary { color: var(--text-secondary); }
+.danger { color: var(--danger); }
+.lead { font-size: 20px; line-height: 30px; margin-top: var(--space-2); }
+.note { margin-top: var(--space-2); font-size: 16px; }
+.num { font-variant-numeric: tabular-nums; }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 52px; padding: 0 22px;
+  border: 0; border-radius: var(--radius-sm);
+  font-size: 18px; font-weight: 600; white-space: nowrap;
+  cursor: pointer; text-decoration: none;
+  transition: background-color 150ms;
+}
+.btn:active:not(:disabled) { transform: scale(0.98); }
+.btn[aria-disabled="true"] { cursor: default; opacity: 0.6; }
+.btn-primary { background: var(--accent); color: #fff; }
+.btn-primary:hover { background: var(--accent-hover); }
+.btn-secondary { background: var(--bg-subtle); color: var(--text); }
+.btn-secondary:hover { background: var(--border-subtle); }
+.btn-outline { background: var(--bg); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.btn-outline:hover { background: var(--bg-subtle); }
+.btn-xl { min-height: 64px; width: 100%; font-size: 22px; margin-top: var(--space-4); border-radius: var(--radius-md); }
+
+.sample-title { margin-top: var(--space-6); }
+.samples { list-style: none; padding: 0; margin: var(--space-2) 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--space-1); }
+.samples .btn { width: 100%; }
+
+.status { margin-top: var(--space-3); font-size: 20px; font-weight: 600; min-height: 28px; }
+.status:empty { margin: 0; min-height: 0; }
+
+#retake { margin-top: var(--space-3); padding-bottom: var(--space-3); border-bottom: 1px solid var(--border-subtle); }
+#doc-type { margin-top: var(--space-4); }
+.summary { margin-top: var(--space-1); }
+
+#scam { margin-top: var(--space-4); }
+#scam p { margin-top: var(--space-1); font-weight: 600; }
+
+.plain { list-style: none; padding: 0; margin: 0; }
+.plain li + li { margin-top: var(--space-1); }
+#scam-reasons { margin-top: var(--space-1); color: var(--text-secondary); }
+
+.facts { margin-top: var(--space-4); }
+.facts > div { padding: var(--space-2) 0; border-top: 1px solid var(--border-subtle); }
+.facts > div:last-child { border-bottom: 1px solid var(--border-subtle); }
+.facts dt { font-size: 16px; color: var(--text-secondary); font-weight: 500; }
+.facts dd { margin-top: var(--space-0-5); font-size: 22px; line-height: 32px; font-weight: 600; }
+.facts dd .unsure { color: var(--danger); }
+.facts dd .sub { display: block; font-size: 16px; line-height: 24px; font-weight: 400; color: var(--text-secondary); }
+
+.controls { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--space-1); margin-top: var(--space-4); }
+.controls .btn { width: 100%; }
+.controls [hidden] { display: none; }
+
+.how { margin-top: var(--space-4); }
+.how summary { min-height: 48px; display: flex; align-items: center; cursor: pointer; font-weight: 600; color: var(--accent); }
+.how ul { margin-top: var(--space-1); font-size: 16px; color: var(--text-secondary); }
+
+.preview { margin-top: var(--space-4); }
+.preview img { display: block; max-width: 100%; max-height: 360px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); }
+.preview figcaption { margin-top: var(--space-1); font-size: 16px; }
+
+.foot { text-align: center; padding-top: var(--space-4); padding-bottom: var(--space-4); border-top: 1px solid var(--border-subtle); font-size: 16px; color: var(--text-secondary); }
+
+.skip:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+.skip:focus { position: fixed; top: var(--space-1); left: var(--space-1); z-index: 10; padding: var(--space-1) var(--space-2); background: var(--surface); border-radius: var(--radius-sm); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0s !important; }
+}

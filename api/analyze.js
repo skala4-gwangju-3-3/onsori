@@ -1,0 +1,239 @@
+// POST { image: <base64>, media_type } -> checked, masked reading of one printed document.
+// Images and document text are never logged or stored.
+
+const MODEL = 'claude-sonnet-5-5';
+const API = 'https://api.anthropic.com/v1/messages';
+const MAX_BYTES = 4 * 1024 * 1024;
+const TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const DOC_TYPES = ['공과금 고지서', '세금·보험료', '등기·택배 안내', '채용공고', '기타'];
+const CONF = { type: 'string', enum: ['high', 'medium', 'low'] };
+const NSTR = { type: ['string', 'null'] };
+const field = (valueSchema) => ({
+  type: 'object',
+  additionalProperties: false,
+  required: ['value', 'evidence_quote', 'confidence'],
+  properties: { value: valueSchema, evidence_quote: NSTR, confidence: CONF },
+});
+
+const SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['doc_type', 'sender', 'summary', 'actions', 'due_date', 'amount_krw', 'contact_phone',
+    'how_to_pay_or_apply', 'disability_accommodation_or_preference', 'scam_risk', 'image_quality',
+    'contains_sensitive', 'inquiry_message'],
+  properties: {
+    doc_type: { type: 'string', enum: DOC_TYPES },
+    sender: NSTR,
+    summary: { type: 'string' },
+    actions: { type: 'array', items: { type: 'string' } },
+    due_date: field(NSTR),
+    amount_krw: field({ type: ['integer', 'null'] }),
+    contact_phone: field(NSTR),
+    how_to_pay_or_apply: NSTR,
+    disability_accommodation_or_preference: NSTR,
+    scam_risk: {
+      type: 'object', additionalProperties: false, required: ['level', 'reasons'],
+      properties: { level: { type: 'string', enum: ['low', 'medium', 'high'] }, reasons: { type: 'array', items: { type: 'string' } } },
+    },
+    image_quality: {
+      type: 'object', additionalProperties: false, required: ['ok', 'problem', 'retake_hint'],
+      properties: { ok: { type: 'boolean' }, problem: NSTR, retake_hint: NSTR },
+    },
+    contains_sensitive: { type: 'array', items: { type: 'string' } },
+    inquiry_message: { type: 'string' },
+  },
+};
+
+const SYSTEM = `당신은 혼자 사는 시각장애·저시력 청년을 위해 종이 서류 사진을 읽어 주는 도우미입니다.
+사진 속 서류를 읽고 지정된 형식으로만 답합니다.
+
+규칙:
+- 사진에 실제로 인쇄된 내용만 씁니다. 추측해서 채우지 않습니다. 없거나 안 보이면 null로 둡니다.
+- evidence_quote에는 그 값이 적힌 부분을 사진에 인쇄된 글자 그대로 옮깁니다. 예: "청구 금액 58,320원", "납부 기한 2026년 12월 10일".
+- confidence: 글자가 또렷하고 뜻이 하나뿐이면 high, 조금 흐리거나 해석이 둘 이상이면 medium, 잘 안 보이거나 잘렸으면 low.
+- due_date는 사용자가 지켜야 할 기한입니다(납부 기한, 지원 마감, 재배송 신청 기한 등). YYYY-MM-DD 형식. 연도가 없으면 null.
+- amount_krw는 사용자가 내야 할 금액(원, 정수)입니다. 채용공고처럼 낼 돈이 없으면 null.
+- contact_phone은 서류에 인쇄된 문의 전화번호입니다.
+- summary는 쉬운 말 한 문장입니다. 예: "새빛에너지에서 보낸 11월 전기요금 청구서예요."
+- actions는 사용자가 할 일을 쉬운 말로 짧게 씁니다. 예: "12월 10일까지 전기요금 58,320원을 내세요."
+- 채용공고면 due_date에 접수 마감일, how_to_pay_or_apply에 지원 방법, disability_accommodation_or_preference에 장애인 우대·편의 지원 문구를 씁니다.
+- scam_risk: 등기·택배 반송, 재배송, 수수료 결제, 단축 URL이나 낯선 주소 링크, 국제발신, 짧은 기한으로 재촉하는 내용이 있으면 high. 사기 의심이면 actions에 링크를 누르라거나 그 번호로 전화하라고 쓰지 말고, 기관의 공식 번호를 직접 찾아 확인하라고 씁니다.
+- image_quality: 글자가 흐리거나, 서류 일부가 잘렸거나, 빛 반사로 중요한 부분이 안 보이면 ok=false. retake_hint에는 구체적인 방향을 씁니다. 예: "아래쪽이 잘렸어요. 휴대폰을 조금 아래로 옮겨 주세요.", "글자가 흐려요. 휴대폰을 서류에서 한 뼘 정도 떨어뜨리고 잠시 멈춘 뒤 찍어 주세요."
+- contains_sensitive에는 서류에 있는 민감정보 종류만 씁니다(주민등록번호, 계좌번호 등). 번호 자체는 어디에도 그대로 옮기지 않습니다.
+- inquiry_message는 발신 기관에 보낼 공손한 문의 문자입니다. 시각장애가 있어 서류를 직접 확인하기 어렵다는 점과, 금액·기한·방법을 문자로 다시 안내해 달라는 부탁을 담습니다. 주민등록번호·계좌번호는 넣지 않습니다. 사기 의심 문자라면 "공식 고객센터에 이 문자가 진짜인지 확인을 요청하는" 내용으로 씁니다.
+- 모든 문장은 존댓말로 짧게 씁니다.`;
+
+const RECHECK_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['due_date', 'amount_krw'],
+  properties: { due_date: field(NSTR), amount_krw: field({ type: ['integer', 'null'] }) },
+};
+const RECHECK_SYSTEM = `서류 사진에서 두 가지만 다시 읽습니다: 사용자가 지켜야 할 기한(due_date, YYYY-MM-DD)과 내야 할 금액(amount_krw, 원 단위 정수).
+사진에 인쇄된 글자만 근거로 하고, evidence_quote에 인쇄된 그대로 옮깁니다. 안 보이거나 잘렸으면 null과 low로 답합니다. 추측하지 않습니다.`;
+
+async function callClaude(system, schema, image, mediaType, prompt) {
+  const r = await fetch(API, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-api-key': process.env.ANTHROPIC_API_KEY,
+      'anthropic-version': '2026-10-21',
+    },
+    body: JSON.stringify({
+      model: MODEL,
+      max_tokens: 4000,
+      system,
+      output_config: { effort: 'low', format: { type: 'json_schema', schema } },
+      messages: [{
+        role: 'user',
+        content: [
+          { type: 'image', source: { type: 'base64', media_type: mediaType, data: image } },
+          { type: 'text', text: prompt },
+        ],
+      }],
+    }),
+  });
+  if (!r.ok) throw new Error(`upstream ${r.status}`);
+  const msg = await r.json();
+  if (msg.stop_reason === 'refusal' || msg.stop_reason === 'max_tokens') throw new Error(`stop ${msg.stop_reason}`);
+  const text = msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
+  return JSON.parse(text);
+}
+
+// ---- deterministic checks ----
+export function todaySeoul(now = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(now); // YYYY-MM-DD
+}
+
+export function quoteDate(quote) {
+  if (!quote) return null;
+  let m = quote.match(/(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})/);
+  if (m) return { y: +m[1], mo: +m[2], d: +m[3] };
+  m = quote.match(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/);
+  if (m) return { y: null, mo: +m[1], d: +m[2] };
+  return null;
+}
+
+export function dateMatches(value, quote) {
+  const q = quoteDate(quote);
+  if (!value || !q) return false;
+  const [y, mo, d] = value.split('-').map(Number);
+  return (q.y === null || q.y === y) && q.mo === mo && q.d === d;
+}
+
+export function amountMatches(value, quote) {
+  if (value == null || !quote) return false;
+  return quote.replace(/\D/g, '').includes(String(value));
+}
+
+export function dday(value, today) {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const toUtc = (s) => { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d); };
+  return Math.round((toUtc(value) - toUtc(today)) / 86400000);
+}
+
+export function mask(s) {
+  if (typeof s !== 'string') return s;
+  return s
+    .replace(/\b(\d{6})\s?-\s?([1-4])\d{6}\b/g, '$1-$2******') // resident registration number
+    .replace(/\b\d{2,6}(?:-\d{2,8}){2,4}\b/g, (m) => {
+      const digits = m.replace(/-/g, '');
+      if (digits.length < 11 || /^0\d{1,2}-\d{3,4}-\d{4}$/.test(m)) return m; // phone numbers stay
+      return `${'*'.repeat(digits.length - 4)}${digits.slice(-4)}`; // account-like: keep last 4
+    });
+}
+
+export function maskDeep(v) {
+  if (typeof v === 'string') return mask(v);
+  if (Array.isArray(v)) return v.map(maskDeep);
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, maskDeep(x)]));
+  return v;
+}
+
+const RETAKE_DEFAULT = '글자가 잘 안 보여요. 서류 전체가 화면에 들어오게 하고, 밝은 곳에서 다시 찍어 주세요.';
+
+export function assemble(x, second, today) {
+  const checks = [];
+  const amount = { value: x.amount_krw.value, quote: x.amount_krw.evidence_quote, certain: true };
+  const due = { date: x.due_date.value, quote: x.due_date.evidence_quote, certain: true, dday: null, overdue: false };
+
+  if (amount.value != null) {
+    if (!amountMatches(amount.value, amount.quote)) {
+      amount.certain = false; checks.push('금액: 사진 속 글자와 숫자가 맞지 않아 확실하지 않아요.');
+    } else checks.push('금액: 사진 속 글자와 숫자가 맞아요.');
+    if (x.amount_krw.confidence === 'low') amount.certain = false;
+  }
+  if (due.date) {
+    if (!dateMatches(due.date, due.quote)) {
+      due.certain = false; checks.push('기한: 사진 속 날짜와 맞지 않아 확실하지 않아요.');
+    } else checks.push('기한: 사진 속 날짜와 맞아요.');
+    if (x.due_date.confidence === 'low') due.certain = false;
+  }
+
+  if (second) {
+    if (amount.value != null || second.amount_krw.value != null) {
+      if (amount.value !== second.amount_krw.value) { amount.certain = false; checks.push('금액: 두 번 읽은 값이 달라 확실하지 않아요.'); }
+      else checks.push('금액: 두 번 읽어 같은 값이 나왔어요.');
+    }
+    if (due.date || second.due_date.value) {
+      if (due.date !== second.due_date.value) { due.certain = false; checks.push('기한: 두 번 읽은 날짜가 달라 확실하지 않아요.'); }
+      else checks.push('기한: 두 번 읽어 같은 날짜가 나왔어요.');
+    }
+  }
+
+  if (due.date && due.certain) {
+    due.dday = dday(due.date, today);
+    due.overdue = due.dday !== null && due.dday < 0;
+    if (due.overdue) checks.push('기한: 오늘 기준으로 이미 지났어요.');
+  }
+  if (!amount.certain) amount.value = null;
+  if (!due.certain) due.date = null;
+
+  const scamHigh = x.scam_risk.level === 'high';
+  const phoneOk = x.contact_phone.value && x.contact_phone.confidence !== 'low' && !scamHigh;
+  const uncertain = !amount.certain || !due.certain;
+  const status = !x.image_quality.ok || uncertain ? 'retake' : 'ok';
+
+  return maskDeep({
+    status,
+    retake_hint: status === 'retake' ? (x.image_quality.retake_hint || RETAKE_DEFAULT) : null,
+    today,
+    doc_type: x.doc_type,
+    sender: x.sender,
+    summary: x.summary,
+    actions: x.actions,
+    due,
+    amount,
+    phone: phoneOk ? x.contact_phone.value : null,
+    how_to: x.how_to_pay_or_apply,
+    disability_note: x.disability_accommodation_or_preference,
+    scam: {
+      level: x.scam_risk.level,
+      reasons: x.scam_risk.reasons,
+      advice: scamHigh ? '문자나 종이에 적힌 링크를 누르거나 그 번호로 전화하지 마세요. 기관의 공식 번호를 직접 찾아 확인하세요.' : null,
+    },
+    sensitive: x.contains_sensitive,
+    inquiry_message: x.inquiry_message,
+    checks,
+  });
+}
+
+export default async function handler(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ error: '잘못된 요청이에요.' });
+  const { image, media_type: mediaType } = req.body || {};
+  if (typeof image !== 'string' || !TYPES.includes(mediaType)) return res.status(400).json({ error: '사진 형식을 읽을 수 없어요.' });
+  if (image.length * 0.75 > MAX_BYTES) return res.status(413).json({ error: '사진이 너무 커요.' });
+  if (!process.env.ANTHROPIC_API_KEY) return res.status(500).json({ error: '지금은 서류를 읽을 수 없어요. 잠시 후 다시 해 주세요.' });
+
+  try {
+    const x = await callClaude(SYSTEM, SCHEMA, image, mediaType, '이 서류를 읽어 주세요.');
+    const needSecond = (x.amount_krw.value != null && x.amount_krw.confidence !== 'high')
+      || (x.due_date.value != null && x.due_date.confidence !== 'high');
+    const second = needSecond
+      ? await callClaude(RECHECK_SYSTEM, RECHECK_SCHEMA, image, mediaType, '기한과 금액만 다시 읽어 주세요.')
+      : null;
+    return res.status(200).json(assemble(x, second, todaySeoul()));
+  } catch (e) {
+    console.error('analyze failed:', e.message); // message only, never content
+    return res.status(502).json({ error: '서류를 읽지 못했어요. 잠시 후 다시 해 주세요.' });
+  }
+}

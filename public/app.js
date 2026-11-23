@@ -1,0 +1,231 @@
+const SERVICE_NAME = '읽어줌';
+document.title = SERVICE_NAME;
+document.querySelectorAll('[data-service-name]').forEach((el) => { el.textContent = SERVICE_NAME; });
+
+const $ = (id) => document.getElementById(id);
+const home = $('home'), result = $('result'), status = $('status');
+let current = null;
+let busy = false;
+
+// ---- speech ----
+function speak(text) {
+  if (!('speechSynthesis' in window) || !text) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'ko-KR';
+  u.rate = 0.95;
+  speechSynthesis.speak(u);
+}
+function unlockSpeech() { // iOS needs the first utterance inside a tap
+  if ('speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance(''));
+}
+const say = (msg) => { status.textContent = msg; };
+
+// ---- formatting ----
+const won = (n) => `${n.toLocaleString('ko-KR')}원`;
+function dateKo(iso) {
+  const [y, m, d] = iso.split('-').map(Number);
+  return `${y}년 ${m}월 ${d}일`;
+}
+function ddayKo(due) {
+  if (due.dday === null) return '';
+  if (due.overdue) return `기한이 ${-due.dday}일 지났어요`;
+  if (due.dday === 0) return '오늘까지예요';
+  return `${due.dday}일 남았어요`;
+}
+const DIGIT = ['공', '일', '이', '삼', '사', '오', '육', '칠', '팔', '구'];
+const spell = (s) => [...String(s)].map((c) => (/\d/.test(c) ? DIGIT[c] : c === '-' ? ', ' : c)).join(' ');
+
+// ---- image → resized base64 JPEG ----
+function loadImage(blob) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = URL.createObjectURL(blob);
+  });
+}
+async function toJpeg(blob) {
+  const img = await loadImage(blob);
+  const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.naturalWidth * scale);
+  c.height = Math.round(img.naturalHeight * scale);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.drawImage(img, 0, 0, c.width, c.height);
+  const dataUrl = c.toDataURL('image/jpeg', 0.85);
+  return { dataUrl, base64: dataUrl.split(',')[1] };
+}
+
+// ---- main flow ----
+async function analyze(blob) {
+  if (busy) return;
+  busy = true;
+  window.speechSynthesis?.cancel();
+  result.hidden = true;
+  say('서류를 읽고 있어요. 10초쯤 걸려요.');
+  try {
+    const { dataUrl, base64 } = await toJpeg(blob);
+    const r = await fetch('/api/analyze', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ image: base64, media_type: 'image/jpeg' }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || '서류를 읽지 못했어요. 잠시 후 다시 해 주세요.');
+    current = data;
+    render(data, dataUrl);
+  } catch (e) {
+    const msg = e.message && /[가-힣]/.test(e.message) ? e.message : '연결이 끊겼어요. 잠시 후 다시 해 주세요.';
+    say(msg);
+    speak(msg);
+  } finally {
+    busy = false;
+  }
+}
+
+function setRow(id, show) { $(id).hidden = !show; }
+
+function render(d, dataUrl) {
+  home.hidden = true;
+  result.hidden = false;
+  say('');
+
+  $('retake').hidden = d.status !== 'retake';
+  $('retake-hint').textContent = d.retake_hint || '';
+  $('doc-type').textContent = d.sender ? `${d.doc_type} · ${d.sender}` : d.doc_type;
+  $('result-title').textContent = d.summary;
+
+  const scamHigh = d.scam.level === 'high';
+  $('scam').hidden = !scamHigh;
+  if (scamHigh) {
+    $('scam-advice').textContent = d.scam.advice;
+    $('scam-reasons').replaceChildren(...d.scam.reasons.map((t) => Object.assign(document.createElement('li'), { textContent: t })));
+  }
+
+  $('actions').replaceChildren(...d.actions.map((t) => Object.assign(document.createElement('li'), { textContent: t })));
+  setRow('row-actions', d.actions.length > 0);
+
+  const due = $('due');
+  $('due-label').textContent = d.doc_type === '채용공고' ? '마감' : '기한';
+  if (!d.due.certain) {
+    due.innerHTML = '<span class="unsure">확실하지 않음 — 다시 찍어 주세요</span>';
+  } else if (d.due.date) {
+    due.innerHTML = '';
+    due.append(dateKo(d.due.date), Object.assign(document.createElement('span'), { className: 'sub', textContent: ddayKo(d.due) }));
+  }
+  setRow('row-due', !d.due.certain || !!d.due.date);
+
+  const amount = $('amount');
+  if (!d.amount.certain) amount.innerHTML = '<span class="unsure">확실하지 않음 — 다시 찍어 주세요</span>';
+  else if (d.amount.value != null) amount.textContent = won(d.amount.value);
+  setRow('row-amount', !d.amount.certain || d.amount.value != null);
+
+  $('how').textContent = d.how_to || '';
+  setRow('row-how', !!d.how_to);
+  $('disability').textContent = d.disability_note || '';
+  setRow('row-disability', !!d.disability_note);
+  $('phone').textContent = d.phone || '';
+  setRow('row-phone', !!d.phone);
+
+  $('b-ics').hidden = !(d.due.certain && d.due.date && !d.due.overdue && !scamHigh);
+  $('b-call').hidden = !d.phone;
+  if (d.phone) $('b-call').href = `tel:${d.phone.replace(/[^\d+]/g, '')}`;
+  $('b-digits').hidden = !(d.amount.value != null || d.due.date || d.phone);
+  $('b-copy').hidden = !d.inquiry_message;
+
+  $('checks').replaceChildren(...(d.checks.length ? d.checks : ['확인할 숫자가 없는 서류예요.'])
+    .map((t) => Object.assign(document.createElement('li'), { textContent: t })));
+  $('preview').src = dataUrl;
+
+  $('result-title').focus();
+  speak(speechText(d));
+}
+
+function speechText(d) {
+  const parts = [];
+  if (d.status === 'retake') parts.push(`다시 찍어 주세요. ${d.retake_hint}`);
+  parts.push(d.summary);
+  if (d.scam.level === 'high') parts.push(`주의하세요. 사기일 수 있어요. ${d.scam.advice}`);
+  if (d.due.date && d.due.certain) parts.push(`${d.doc_type === '채용공고' ? '마감' : '기한'}은 ${dateKo(d.due.date)}, ${ddayKo(d.due)}.`);
+  if (!d.due.certain) parts.push('기한은 확실하지 않아요.');
+  if (d.amount.value != null && d.amount.certain) parts.push(`금액은 ${won(d.amount.value)}이에요.`);
+  if (!d.amount.certain) parts.push('금액은 확실하지 않아요.');
+  if (d.actions.length) parts.push(`해야 할 일. ${d.actions.join(' ')}`);
+  return parts.join(' ');
+}
+
+function digitsText(d) {
+  const parts = [];
+  if (d.amount.value != null) parts.push(`금액, ${spell(d.amount.value)} 원.`);
+  if (d.due.date) {
+    const [y, m, day] = d.due.date.split('-');
+    parts.push(`기한, ${spell(y)} 년, ${spell(m)} 월, ${spell(day)} 일.`);
+  }
+  if (d.phone) parts.push(`전화번호, ${spell(d.phone)}.`);
+  return parts.join(' ');
+}
+
+function ics(d) {
+  const ymd = d.due.date.replace(/-/g, '');
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const title = `${d.sender || SERVICE_NAME} ${d.doc_type === '채용공고' ? '지원 마감' : '기한'}`;
+  const desc = [d.summary, ...d.actions].join('\\n').replace(/[,;]/g, (c) => `\\${c}`);
+  return [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', `PRODID:-//${SERVICE_NAME}//KO`, 'CALSCALE:GREGORIAN',
+    'BEGIN:VEVENT',
+    `UID:${ymd}-${Date.now()}@ilgeojum`,
+    `DTSTAMP:${stamp}`,
+    `DTSTART:${ymd}T000000Z`, // 09:00 KST
+    `DTEND:${ymd}T003000Z`,
+    `SUMMARY:${title}`,
+    `DESCRIPTION:${desc}`,
+    'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${title} 3일 전`, 'TRIGGER:-P3D', 'END:VALARM',
+    'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${title} 1일 전`, 'TRIGGER:-P1D', 'END:VALARM',
+    'END:VEVENT', 'END:VCALENDAR',
+  ].join('\r\n');
+}
+
+// ---- events ----
+$('shoot').addEventListener('click', () => { unlockSpeech(); $('file').click(); });
+$('file').addEventListener('change', (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (f) analyze(f);
+});
+document.querySelectorAll('[data-sample]').forEach((b) => b.addEventListener('click', async () => {
+  unlockSpeech();
+  const r = await fetch(`samples/${b.dataset.sample}`);
+  analyze(await r.blob());
+}));
+
+$('b-replay').addEventListener('click', () => current && speak(speechText(current)));
+$('b-stop').addEventListener('click', () => { window.speechSynthesis?.cancel(); say('읽기를 멈췄어요.'); });
+$('b-digits').addEventListener('click', () => current && speak(digitsText(current)));
+$('b-ics').addEventListener('click', () => {
+  const a = Object.assign(document.createElement('a'), {
+    href: URL.createObjectURL(new Blob([ics(current)], { type: 'text/calendar' })),
+    download: 'reminder.ics',
+  });
+  a.click();
+  say('일정 파일을 만들었어요. 3일 전과 1일 전에 알려 드려요.');
+});
+$('b-copy').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(current.inquiry_message);
+    say('문의 문자를 복사했어요.');
+  } catch {
+    say('복사하지 못했어요.');
+  }
+});
+$('b-again').addEventListener('click', () => {
+  window.speechSynthesis?.cancel();
+  result.hidden = true;
+  home.hidden = false;
+  say('');
+  $('shoot').focus();
+  unlockSpeech();
+  $('file').click(); // straight back to the camera
+});

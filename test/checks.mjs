@@ -1,0 +1,38 @@
+// Self-check for the deterministic checks in api/analyze.js. Run: node test/checks.mjs
+import assert from 'node:assert/strict';
+import { amountMatches, dateMatches, dday, mask, assemble, todaySeoul } from '../api/analyze.js';
+
+assert.ok(amountMatches(58320, '청구 금액 58,320원'));
+assert.ok(!amountMatches(58230, '청구 금액 58,320원'));
+assert.ok(dateMatches('2026-12-10', '납부 기한 2026년 12월 10일'));
+assert.ok(dateMatches('2026-12-05', '2026. 12. 05.'));
+assert.ok(dateMatches('2026-12-03', '접수 마감 2026.12.03(수) 18:00'));
+assert.ok(!dateMatches('2026-12-01', '2026년 12월 10일'));
+assert.equal(dday('2026-12-10', '2026-11-23'), 17);
+assert.equal(dday('2026-11-20', '2026-11-23'), -3);
+assert.equal(mask('주민등록번호 991231-1234567'), '주민등록번호 991231-1******');
+assert.equal(mask('가상은행 123-456789-01-234'), '가상은행 **********1234');
+assert.equal(mask('문의 070-0000-1234, 1600-0000, 2026-12-10'), '문의 070-0000-1234, 1600-0000, 2026-12-10');
+assert.match(todaySeoul(new Date('2026-11-23T16:00:00Z')), /^2026-11-24$/);
+
+const base = {
+  doc_type: '공과금 고지서', sender: '새빛에너지', summary: 's', actions: ['a'],
+  due_date: { value: '2026-12-10', evidence_quote: '2026년 12월 10일', confidence: 'high' },
+  amount_krw: { value: 58320, evidence_quote: '58,320원', confidence: 'medium' },
+  contact_phone: { value: '1600-0000', evidence_quote: '1600-0000', confidence: 'high' },
+  how_to_pay_or_apply: '가상은행 123-456789-01-234', disability_accommodation_or_preference: null,
+  scam_risk: { level: 'low', reasons: [] }, image_quality: { ok: true, problem: null, retake_hint: null },
+  contains_sensitive: ['계좌번호'], inquiry_message: 'm',
+};
+const ok = assemble(base, { due_date: base.due_date, amount_krw: base.amount_krw }, '2026-11-23');
+assert.equal(ok.status, 'ok'); assert.equal(ok.due.dday, 17); assert.equal(ok.amount.value, 58320);
+assert.equal(ok.how_to, '가상은행 **********1234');
+const dis = assemble(base, { due_date: base.due_date, amount_krw: { ...base.amount_krw, value: 53820 } }, '2026-11-23');
+assert.equal(dis.status, 'retake'); assert.equal(dis.amount.value, null); assert.equal(dis.amount.certain, false);
+const scam = assemble({ ...base, scam_risk: { level: 'high', reasons: ['r'] } }, null, '2026-11-23');
+assert.equal(scam.phone, null); assert.ok(scam.scam.advice);
+const blurry = assemble({ ...base, image_quality: { ok: false, problem: 'p', retake_hint: '아래쪽이 잘렸어요.' } }, null, '2026-11-23');
+assert.equal(blurry.status, 'retake'); assert.equal(blurry.retake_hint, '아래쪽이 잘렸어요.');
+const late = assemble(base, null, '2026-12-12');
+assert.equal(late.due.overdue, true);
+console.log('checks ok');

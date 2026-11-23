@@ -1,0 +1,6 @@
+{
+  "name": "ilgeojum",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node test/checks.mjs" }
+}
