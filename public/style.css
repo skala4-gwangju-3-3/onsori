@@ -1,13 +1,14 @@
+/* Visual theme adapted from Uiverse.io "Aether" components by uiverse-astronaut (MIT License) */
 /* Tokens ported from trip-aed web/app/globals.css (DESIGN.md §1–§4); base font raised to 18px for low vision. */
 :root {
   color-scheme: light;
-  --bg: #ffffff;
+  --bg: #eef1f6;
   --bg-subtle: #f5f5f7;
   --surface: #ffffff;
   --border: #d2d2d7;
   --border-subtle: #e8e8ed;
   --text: #1d1d1f;
-  --text-secondary: #6e6e73;
+  --text-secondary: #5c5c61; /* darker than before: AA on the #eef1f6 page too */
   --accent: #0066cc;
   --accent-hover: #0055b0;
   --accent-subtle: #e8f1fb;
@@ -17,7 +18,14 @@
   --accent-deep: #0b3d91;
   --glow-a: 0 10px 20px 0 #fff inset, 0 20px 30px 0 #4fa3ff inset, 0 60px 60px 0 var(--accent-deep) inset;
   --glow-b: 0 10px 20px 0 #fff inset, 0 20px 10px 0 #f28c28 inset, 0 40px 60px 0 var(--accent-deep) inset;
-  --focus-ring: 3px solid var(--accent);
+  --focus-ring: 3px solid var(--accent-deep);
+  --glass: rgba(255, 255, 255, 0.75);
+  --glass-line: #c3c8d2; /* visible button edge for low vision */
+  --glass-blur: blur(20px) saturate(180%);
+  --glass-bevel-inset: inset 1.5px 1.5px 0 0 rgba(255, 255, 255, 0.9), inset -1px -1px 0 0 rgba(255, 255, 255, 0.55), inset 0 0 0 1px rgba(15, 23, 42, 0.04);
+  --glass-shadow-resting: 0 1px 2px rgba(15, 23, 42, 0.04), 0 12px 28px -10px rgba(15, 23, 42, 0.16);
+  --glass-shadow-raised: 0 2px 4px rgba(15, 23, 42, 0.06), 0 22px 44px -14px rgba(15, 23, 42, 0.22);
+  --glass-bevel-pressed: inset 1px 1px 1px 0 rgba(15, 23, 42, 0.08), inset -1px -1px 0 0 rgba(255, 255, 255, 0.55);
 
   --space-0-5: 4px;
   --space-1: 8px;
@@ -59,6 +67,18 @@ a, button, summary { touch-action: manipulation; -webkit-tap-highlight-color: tr
 main:focus-visible, h2:focus-visible { outline: none; }
 
 .wrap { max-width: calc(var(--page-max) + 2 * var(--page-pad)); margin: 0 auto; padding: 0 var(--page-pad); }
+/* Raised Glass Card around each screen */
+#home, #result, #loading {
+  padding: var(--space-3) 20px;
+  border-radius: 24px;
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-bevel-inset), var(--glass-shadow-resting);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  #home, #result, #loading { background: #fff; }
+}
 .top { padding-top: var(--space-3); padding-bottom: var(--space-2); }
 .brand { font-weight: 700; font-size: 20px; line-height: 28px; }
 .brand-link { color: inherit; text-decoration: none; display: inline-flex; align-items: center; min-height: 48px; }
@@ -79,20 +99,25 @@ main:focus-visible, h2:focus-visible { outline: none; }
 .btn {
   display: inline-flex; align-items: center; justify-content: center;
   min-height: 52px; padding: 0 22px;
-  border: 0; border-radius: var(--radius-sm);
+  border: 1px solid var(--glass-line); border-radius: 999px;
+  background: var(--glass); color: var(--text);
+  box-shadow: var(--glass-bevel-inset), var(--glass-shadow-resting);
   font-size: 18px; font-weight: 600; white-space: nowrap;
   cursor: pointer; text-decoration: none;
-  transition: background-color 150ms;
+  transition: background-color 150ms, box-shadow 150ms;
 }
+.btn:hover { box-shadow: var(--glass-bevel-inset), var(--glass-shadow-raised); }
+.btn:active:not(:disabled) { box-shadow: var(--glass-bevel-pressed); }
 .btn:active:not(:disabled) { transform: scale(0.98); }
 .btn[aria-disabled="true"] { cursor: default; opacity: 0.6; }
-.btn-primary { background: var(--accent); color: #fff; }
-.btn-primary:hover { background: var(--accent-hover); }
-.btn-secondary { background: var(--bg-subtle); color: var(--text); }
-.btn-secondary:hover { background: var(--border-subtle); }
-.btn-outline { background: var(--bg); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-.btn-outline:hover { background: var(--bg-subtle); }
-.btn-xl { min-height: 64px; width: 100%; font-size: 22px; margin-top: var(--space-4); border-radius: var(--radius-md); }
+.btn-primary { background: var(--text); color: #fff; border-color: var(--text); }
+.btn-primary:hover { background: #000; }
+.btn-outline { color: var(--accent); border-color: var(--accent); }
+.btn-xl { min-height: 64px; width: 100%; font-size: 22px; margin-top: var(--space-4); }
+/* Aether primary: white glass pill, ink label, filled chip with a camera icon */
+#shoot { position: relative; min-height: 72px; padding: 0 72px; font-size: 22px; font-weight: 700; background: #fff; color: var(--text); box-shadow: var(--glass-bevel-inset), var(--glass-shadow-raised); }
+#shoot:active { box-shadow: var(--glass-bevel-pressed); }
+.chip { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--accent); color: #fff; }
 
 .sample-title { margin-top: var(--space-6); }
 .samples { list-style: none; padding: 0; margin: var(--space-2) 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--space-1); }
@@ -154,11 +179,15 @@ main:focus-visible, h2:focus-visible { outline: none; }
 .preview figcaption { margin-top: var(--space-1); font-size: 16px; }
 
 .toggle { display: flex; align-items: center; gap: 12px; min-height: 48px; margin-top: var(--space-3); font-size: 20px; font-weight: 600; cursor: pointer; }
-.toggle input { width: 28px; height: 28px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.toggle input { -webkit-appearance: none; appearance: none; flex: none; display: grid; place-content: center; width: 30px; height: 30px; margin: 0; border: 2px solid #767b85; border-radius: 9px; background: var(--glass); box-shadow: var(--glass-bevel-inset); cursor: pointer; }
+.toggle input::after { content: ""; width: 8px; height: 15px; margin-top: -3px; border: solid #fff; border-width: 0 3px 3px 0; transform: rotate(45deg); opacity: 0; }
+.toggle input:checked { background: var(--accent-deep); border-color: var(--accent-deep); box-shadow: var(--glass-bevel-pressed); }
+.toggle input:checked::after { opacity: 1; }
 .toggle + .note { margin-top: var(--space-0-5); }
 .rate-label { margin-top: var(--space-3); font-size: 20px; font-weight: 600; }
-.rate { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-1); margin-top: var(--space-1); }
-.rate .btn[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.rate { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: var(--space-1); padding: 4px; border-radius: 999px; background: rgba(15, 23, 42, 0.06); box-shadow: var(--glass-bevel-pressed); }
+.rate .btn { padding: 0 8px; }
+.rate .btn[aria-pressed="true"] { background: var(--accent-deep); color: #fff; border-color: var(--accent-deep); box-shadow: var(--glass-bevel-pressed); }
 .foot a { display: inline-block; padding: 12px 0; }
 .foot { text-align: center; margin-top: var(--space-8); padding-top: var(--space-4); padding-bottom: var(--space-6); border-top: 1px solid var(--border-subtle); font-size: 16px; color: var(--text-secondary); }
 
