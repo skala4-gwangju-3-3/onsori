@@ -145,9 +145,21 @@ function render(d, dataUrl) {
     .map((t) => Object.assign(document.createElement('li'), { textContent: t })));
   $('preview').src = dataUrl;
 
+  fillLastRow();
   $('result-title').focus();
   speak(speechText(d));
 }
+
+// a button left alone on the last grid row stretches to fill it
+function fillLastRow() {
+  const grid = document.querySelector('.controls');
+  const btns = [...grid.children].filter((b) => !b.hidden);
+  btns.forEach((b) => { b.style.gridColumn = ''; });
+  const cols = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
+  const rest = btns.length % cols;
+  if (rest) btns[btns.length - 1].style.gridColumn = `span ${cols - rest + 1}`;
+}
+window.addEventListener('resize', () => { if (!result.hidden) fillLastRow(); });
 
 function speechText(d) {
   const parts = [];
