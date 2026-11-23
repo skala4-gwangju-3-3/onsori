@@ -45,6 +45,23 @@
     </ul>
   </section>
 
+  <section id="loading" aria-labelledby="loading-title" hidden>
+    <h2 id="loading-title" class="t-display" tabindex="-1">서류를 읽고 있어요</h2>
+    <div id="dots" class="dots" aria-hidden="true"><span></span><span></span><span></span></div>
+    <img id="loading-img" class="loading-img" alt="방금 찍은 서류 사진" hidden>
+    <ol id="steps" class="steps" aria-busy="true">
+      <li>사진 확인</li>
+      <li>글자 읽기</li>
+      <li>숫자 확인</li>
+    </ol>
+    <p id="elapsed" class="secondary note"></p>
+    <div id="loading-error" hidden>
+      <p id="loading-msg" class="lead" tabindex="-1"></p>
+      <button id="b-retry" class="btn btn-primary btn-xl" type="button">다시 해 보기</button>
+    </div>
+    <button id="b-cancel" class="btn btn-outline btn-xl" type="button">취소</button>
+  </section>
+
   <p id="status" class="status" role="status" aria-live="polite"></p>
 
   <section id="result" aria-labelledby="result-title" hidden>

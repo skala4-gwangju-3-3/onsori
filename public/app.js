@@ -134,38 +134,111 @@ async function toJpeg(blob) {
   return { dataUrl, base64: dataUrl.split(',')[1] };
 }
 
+// ---- waiting screen ----
+// steps advance on a clock (0s, 1.5s, 4s), not on real server progress
+const loading = $('loading'), steps = [...$('steps').children];
+const STEP_AT = [0, 1500, 4000];
+let run = 0; // bumped on every start and cancel, so a late answer from an old run is ignored
+let ctrl = null, tick = null, lastBlob = null;
+// voice when auto-read is on, else the status line so a screen reader reads it
+const notify = (msg, after = 0) => (autoread.checked ? speakAfter(after, msg) : say(msg));
+
+function showLoading() {
+  home.hidden = true;
+  result.hidden = true;
+  loading.hidden = false;
+  $('loading-title').textContent = '서류를 읽고 있어요';
+  $('loading-error').hidden = true;
+  $('b-cancel').textContent = '취소';
+  ['dots', 'steps', 'elapsed'].forEach((id) => { $(id).hidden = false; });
+  $('loading-img').hidden = true;
+  $('steps').setAttribute('aria-busy', 'true');
+  $('loading-title').focus();
+  const t0 = Date.now();
+  let nudged = false;
+  const update = () => {
+    const ms = Date.now() - t0;
+    const at = STEP_AT.filter((t) => ms >= t).length - 1;
+    steps.forEach((li, i) => (i === at ? li.setAttribute('aria-current', 'step') : li.removeAttribute('aria-current')));
+    $('elapsed').textContent = `${Math.floor(ms / 1000)}초 지났어요`;
+    if (!nudged && ms >= 8000) { nudged = true; notify('조금만 더 기다려 주세요.'); }
+  };
+  update();
+  clearInterval(tick);
+  tick = setInterval(update, 250);
+}
+function stopLoading() {
+  clearInterval(tick);
+  clearTimeout(speakTimer);
+  window.speechSynthesis?.cancel();
+  $('steps').setAttribute('aria-busy', 'false');
+}
+function loadingError(msg) {
+  stopLoading();
+  say('');
+  $('loading-title').textContent = '읽지 못했어요';
+  ['dots', 'steps', 'elapsed'].forEach((id) => { $(id).hidden = true; });
+  $('loading-msg').textContent = msg;
+  $('loading-error').hidden = false;
+  $('b-cancel').textContent = '처음으로';
+  $('loading-msg').focus();
+  if (autoread.checked) speak(msg);
+}
+
 // ---- main flow ----
+// blob may be a promise (sample fetch), so the waiting screen shows on the tap itself
 async function analyze(blob) {
   if (busy) return;
   busy = true;
+  const my = ++run;
   window.speechSynthesis?.cancel();
-  result.hidden = true;
-  say('서류를 읽고 있어요. 10초쯤 걸려요.');
-  signal('start');
+  say('');
+  showLoading();
+  notify('사진을 받았어요. 10초쯤 걸려요.', signal('start'));
+  ctrl = new AbortController();
   try {
-    const { dataUrl, base64 } = await toJpeg(blob);
+    lastBlob = await blob;
+    const { dataUrl, base64 } = await toJpeg(lastBlob);
+    if (my !== run) return;
+    $('loading-img').src = dataUrl;
+    $('loading-img').hidden = false;
     const r = await fetch('/api/analyze', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ image: base64, media_type: 'image/jpeg' }),
+      signal: ctrl.signal,
     });
     const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data.error || '서류를 읽지 못했어요. 잠시 후 다시 해 주세요.');
+    if (my !== run) return;
+    if (!r.ok) throw new Error(data.error || (r.status === 413 ? '사진이 너무 커요.' : '서류를 읽지 못했어요. 잠시 후 다시 해 주세요.'));
     // on a retake, a missing date (or a missing amount on a bill) means "not readable", not "not there"
     if (data.status === 'retake') {
       if (!data.due.date) data.due.certain = false;
       if (data.amount.value == null && ['공과금 고지서', '세금·보험료'].includes(data.doc_type)) data.amount.certain = false;
     }
     current = data;
+    stopLoading();
+    loading.hidden = true;
     render(data, dataUrl);
   } catch (e) {
-    const msg = e.message && /[가-힣]/.test(e.message) ? e.message : '연결이 끊겼어요. 잠시 후 다시 해 주세요.';
-    say(msg);
-    if (autoread.checked) speak(msg);
+    if (my !== run) return;
+    loadingError(e.message && /[가-힣]/.test(e.message) ? e.message : '연결이 끊겼어요. 잠시 후 다시 해 주세요.');
   } finally {
-    busy = false;
+    if (my === run) busy = false;
   }
 }
+
+$('b-cancel').addEventListener('click', () => {
+  run++;
+  ctrl?.abort();
+  busy = false;
+  stopLoading();
+  loading.hidden = true;
+  home.hidden = false;
+  say('');
+  $('shoot').focus();
+});
+$('b-retry').addEventListener('click', () => { unlockSpeech(); analyze(lastBlob); });
 
 function setRow(id, show) { $(id).hidden = !show; }
 
@@ -296,8 +369,7 @@ $('file').addEventListener('change', (e) => {
 });
 document.querySelectorAll('[data-sample]').forEach((b) => b.addEventListener('click', async () => {
   unlockSpeech();
-  const r = await fetch(`samples/${b.dataset.sample}`);
-  analyze(await r.blob());
+  analyze(fetch(`samples/${b.dataset.sample}`).then((r) => r.blob()));
 }));
 
 $('b-replay').addEventListener('click', () => current && speak(speechText(current)));
