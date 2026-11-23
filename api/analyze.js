@@ -106,25 +106,25 @@ export function todaySeoul(now = new Date()) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(now); // YYYY-MM-DD
 }
 
-export function quoteDate(quote) {
-  if (!quote) return null;
-  let m = quote.match(/(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})/);
-  if (m) return { y: +m[1], mo: +m[2], d: +m[3] };
-  m = quote.match(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/);
-  if (m) return { y: null, mo: +m[1], d: +m[2] };
-  return null;
+// every date printed in the quote (whole numbers only: "105일" is not "10일")
+export function quoteDates(quote) {
+  if (!quote) return [];
+  const full = [...quote.matchAll(/(?<!\d)(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})(?!\d)/g)]
+    .map((m) => ({ y: +m[1], mo: +m[2], d: +m[3] }));
+  if (full.length) return full;
+  return [...quote.matchAll(/(?<!\d)(\d{1,2})\s*월\s*(\d{1,2})\s*일/g)].map((m) => ({ y: null, mo: +m[1], d: +m[2] }));
 }
 
 export function dateMatches(value, quote) {
-  const q = quoteDate(quote);
-  if (!value || !q) return false;
+  if (!value) return false;
   const [y, mo, d] = value.split('-').map(Number);
-  return (q.y === null || q.y === y) && q.mo === mo && q.d === d;
+  return quoteDates(quote).some((q) => (q.y === null || q.y === y) && q.mo === mo && q.d === d);
 }
 
+// exact match against one whole number in the quote ("126,540원" does not vouch for 26540)
 export function amountMatches(value, quote) {
   if (value == null || !quote) return false;
-  return quote.replace(/\D/g, '').includes(String(value));
+  return (quote.match(/\d[\d,]*/g) || []).some((n) => n.replace(/,/g, '') === String(value));
 }
 
 export function dday(value, today) {

@@ -4,6 +4,13 @@ import { amountMatches, dateMatches, dday, mask, assemble, todaySeoul, rateLimit
 
 assert.ok(amountMatches(58320, '청구 금액 58,320원'));
 assert.ok(!amountMatches(58230, '청구 금액 58,320원'));
+assert.ok(!amountMatches(26540, '체납 보험료 126,540원'));
+assert.ok(!amountMatches(5832, '58,320원'));
+assert.ok(amountMatches(1200, '수수료(1,200원) 결제'));
+assert.ok(!dateMatches('2026-12-10', '2026년 12월 105일'));
+assert.ok(!dateMatches('2026-12-01', '2026년 12월 10일'));
+assert.ok(dateMatches('2026-11-14', '사용 기간 2026.10.15 ~ 2026.11.14'));
+assert.ok(dateMatches('2026-12-05', '12월 5일까지'));
 assert.ok(dateMatches('2026-12-10', '납부 기한 2026년 12월 10일'));
 assert.ok(dateMatches('2026-12-05', '2026. 12. 05.'));
 assert.ok(dateMatches('2026-12-03', '접수 마감 2026.12.03(수) 18:00'));
