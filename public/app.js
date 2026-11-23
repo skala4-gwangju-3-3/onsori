@@ -53,8 +53,46 @@ function speak(text, slower = 0) {
   u.rate = rate - slower;
   speechSynthesis.speak(u);
 }
-function unlockSpeech() { // iOS needs the first utterance inside a tap
+function unlockSpeech() { // iOS needs the first utterance and the AudioContext inside a tap
   if ('speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance(''));
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === 'suspended') actx.resume();
+  } catch { actx = null; }
+}
+
+// ---- signal tones + vibration (always on, also for screen reader users) ----
+let actx = null;
+let speakTimer = null;
+const SIGNALS = {
+  start: { tones: [660], vib: null },
+  ok: { tones: [660, 880], vib: 50 },
+  retake: { tones: [880, 520], vib: [80, 60, 80] },
+  scam: { tones: [330, 330], dur: 0.18, vib: [200, 100, 200] },
+};
+// plays the signal and returns how long it lasts (ms), so speech can start after it
+function signal(kind) {
+  const { tones, dur = 0.12, vib } = SIGNALS[kind];
+  try { if (vib && navigator.vibrate) navigator.vibrate(vib); } catch { /* no vibration */ }
+  if (!actx) return 0;
+  let t = actx.currentTime + 0.02;
+  for (const f of tones) {
+    const osc = actx.createOscillator();
+    const g = actx.createGain();
+    osc.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.15, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(g).connect(actx.destination);
+    osc.start(t);
+    osc.stop(t + dur + 0.02);
+    t += dur + 0.05;
+  }
+  return Math.ceil((t - actx.currentTime) * 1000);
+}
+function speakAfter(ms, text) {
+  clearTimeout(speakTimer);
+  speakTimer = setTimeout(() => speak(text), ms + 80);
 }
 const say = (msg) => { status.textContent = msg; };
 
@@ -103,6 +141,7 @@ async function analyze(blob) {
   window.speechSynthesis?.cancel();
   result.hidden = true;
   say('서류를 읽고 있어요. 10초쯤 걸려요.');
+  signal('start');
   try {
     const { dataUrl, base64 } = await toJpeg(blob);
     const r = await fetch('/api/analyze', {
@@ -184,7 +223,8 @@ function render(d, dataUrl) {
 
   fillLastRow();
   $('result-title').focus();
-  if (autoread.checked) speak(speechText(d));
+  const ms = signal(d.scam.level === 'high' ? 'scam' : d.status === 'retake' ? 'retake' : 'ok');
+  if (autoread.checked) speakAfter(ms, speechText(d));
 }
 
 // a button left alone on the last grid row stretches to fill it
@@ -261,7 +301,7 @@ document.querySelectorAll('[data-sample]').forEach((b) => b.addEventListener('cl
 }));
 
 $('b-replay').addEventListener('click', () => current && speak(speechText(current)));
-$('b-stop').addEventListener('click', () => { window.speechSynthesis?.cancel(); say('읽기를 멈췄어요.'); });
+$('b-stop').addEventListener('click', () => { clearTimeout(speakTimer); window.speechSynthesis?.cancel(); say('읽기를 멈췄어요.'); });
 $('b-digits').addEventListener('click', () => current && speak(digitsText(current), 0.15));
 $('b-ics').addEventListener('click', () => {
   const a = Object.assign(document.createElement('a'), {
@@ -289,6 +329,7 @@ $('b-again').addEventListener('click', () => {
   $('file').click(); // straight back to the camera
 });
 $('b-clear').addEventListener('click', () => {
+  clearTimeout(speakTimer);
   window.speechSynthesis?.cancel();
   current = null;
   ['retake-hint', 'doc-type', 'result-title', 'scam-advice', 'due', 'amount', 'how', 'disability', 'phone'].forEach((id) => { $(id).textContent = ''; });
