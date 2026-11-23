@@ -6,10 +6,10 @@ from pathlib import Path
 from PIL import Image
 base, idir, out = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
 truth = json.loads((idir / "truth.json").read_text())
-runs = idir.parent / "kpi_runs"; runs.mkdir(exist_ok=True)
+runs = idir.parent / idir.name.replace("images", "runs"); runs.mkdir(exist_ok=True)
 
 def post(name):
-    im = Image.open(idir / f"{name}.png").convert("RGB"); im.thumbnail((1600, 1600))
+    im = Image.open(next(idir.glob(f"{name}.*"))).convert("RGB"); im.thumbnail((1600, 1600))
     buf = io.BytesIO(); im.save(buf, "JPEG", quality=85)
     body = json.dumps({"image": base64.b64encode(buf.getvalue()).decode(), "media_type": "image/jpeg"}).encode()
     req = urllib.request.Request(f"{base}/api/analyze", data=body, headers={"content-type": "application/json"})
