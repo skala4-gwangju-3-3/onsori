@@ -1,20 +1,20 @@
 /* Visual theme adapted from Uiverse.io "Aether" components by uiverse-astronaut (MIT License) */
-/* Tokens ported from trip-aed web/app/globals.css (DESIGN.md §1–§4); base font raised to 18px for low vision. */
+/* Onsori base tokens: system font stack, 8px spacing scale, base font 18px for low vision. */
 :root {
   color-scheme: light;
   --bg: #eef1f6;
-  --bg-subtle: #f5f5f7;
+  --bg-subtle: #f3f5f9;
   --surface: #ffffff;
-  --border: #d2d2d7;
-  --border-subtle: #e8e8ed;
+  --border: #c9ced8;
+  --border-subtle: #e3e7ee;
   --text: #1d1d1f;
   --text-secondary: #5c5c61; /* darker than before: AA on the #eef1f6 page too */
   --accent: #0066cc;
   --accent-hover: #0055b0;
   --accent-subtle: #e8f1fb;
-  --success: #1f7a35;
-  --warning: #b25000;
-  --danger: #d70015;
+  --success: #1e7b3a;
+  --warning: #b4530a;
+  --danger: #c8102e;
   --accent-deep: #0b3d91;
   --glow-a: 0 10px 20px 0 #fff inset, 0 20px 30px 0 #4fa3ff inset, 0 60px 60px 0 var(--accent-deep) inset;
   --glow-b: 0 10px 20px 0 #fff inset, 0 20px 10px 0 #f28c28 inset, 0 40px 60px 0 var(--accent-deep) inset;
