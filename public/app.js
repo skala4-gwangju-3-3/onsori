@@ -6,21 +6,51 @@ const $ = (id) => document.getElementById(id);
 const home = $('home'), result = $('result'), status = $('status');
 let current = null;
 let busy = false;
+let rate = 1; // speech rate, set by the speed buttons
 
 // auto-read on/off: off for screen reader users so speech and live-region announcements don't overlap
 const autoread = $('autoread');
 try { autoread.checked = localStorage.getItem('onsori.autoread') !== 'off'; } catch { /* storage blocked: keep default on */ }
+// reading speed: 0.8 / 1.0 / 1.25, saved per browser when storage allows
+const rateBtns = [...document.querySelectorAll('[data-rate]')];
+function setRate(v) {
+  rate = v;
+  rateBtns.forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.rate) === v)));
+}
+try { const saved = Number(localStorage.getItem('onsori.rate')); if ([0.8, 1, 1.25].includes(saved)) setRate(saved); } catch { /* default 1.0 */ }
+rateBtns.forEach((b) => b.addEventListener('click', () => {
+  setRate(Number(b.dataset.rate));
+  try { localStorage.setItem('onsori.rate', b.dataset.rate); } catch { /* not saved */ }
+}));
 autoread.addEventListener('change', () => {
   try { localStorage.setItem('onsori.autoread', autoread.checked ? 'on' : 'off'); } catch { /* not saved, still works this visit */ }
 });
 
 // ---- speech ----
-function speak(text) {
+// most natural Korean voice available: keyword priority, else the first ko voice, else the browser default
+const VOICE_PREFER = ['Premium', 'Enhanced', '향상', 'Neural', 'Natural', 'Google', 'Yuna', 'Sora', 'Jian'];
+let koVoice = null;
+function pickVoice() {
+  const ko = speechSynthesis.getVoices().filter((v) => /^ko/i.test(v.lang));
+  koVoice = null;
+  for (const k of VOICE_PREFER) {
+    koVoice = ko.find((v) => v.name.includes(k)) || null;
+    if (koVoice) return;
+  }
+  koVoice = ko[0] || null;
+}
+if ('speechSynthesis' in window) {
+  pickVoice();
+  speechSynthesis.addEventListener('voiceschanged', pickVoice);
+}
+
+function speak(text, slower = 0) {
   if (!('speechSynthesis' in window) || !text) return;
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
   u.lang = 'ko-KR';
-  u.rate = 0.95;
+  if (koVoice) u.voice = koVoice;
+  u.rate = rate - slower;
   speechSynthesis.speak(u);
 }
 function unlockSpeech() { // iOS needs the first utterance inside a tap
@@ -228,7 +258,7 @@ document.querySelectorAll('[data-sample]').forEach((b) => b.addEventListener('cl
 
 $('b-replay').addEventListener('click', () => current && speak(speechText(current)));
 $('b-stop').addEventListener('click', () => { window.speechSynthesis?.cancel(); say('읽기를 멈췄어요.'); });
-$('b-digits').addEventListener('click', () => current && speak(digitsText(current)));
+$('b-digits').addEventListener('click', () => current && speak(digitsText(current), 0.15));
 $('b-ics').addEventListener('click', () => {
   const a = Object.assign(document.createElement('a'), {
     href: URL.createObjectURL(new Blob([ics(current)], { type: 'text/calendar' })),
