@@ -188,15 +188,19 @@ function render(d, dataUrl) {
 }
 
 // a button left alone on the last grid row stretches to fill it
-function fillLastRow() {
-  const grid = document.querySelector('.controls');
+function fillLastRow(grid = document.querySelector('.controls')) {
   const btns = [...grid.children].filter((b) => !b.hidden);
   btns.forEach((b) => { b.style.gridColumn = ''; });
   const cols = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
   const rest = btns.length % cols;
   if (rest) btns[btns.length - 1].style.gridColumn = `span ${cols - rest + 1}`;
 }
-window.addEventListener('resize', () => { if (!result.hidden) fillLastRow(); });
+const samplesGrid = document.querySelector('.samples');
+fillLastRow(samplesGrid);
+window.addEventListener('resize', () => {
+  fillLastRow(samplesGrid);
+  if (!result.hidden) fillLastRow();
+});
 
 function speechText(d) {
   const parts = [];
