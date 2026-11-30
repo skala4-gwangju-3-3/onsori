@@ -38,6 +38,7 @@ for (const pref of Object.keys(PREFS)) {
   applyPref(pref, saved ? saved === 'on' : !!osDefault);
   document.querySelectorAll(`[data-pref="${pref}"]`).forEach((s) => s.addEventListener('change', () => {
     applyPref(pref, s.checked, true);
+    if (!home.hidden) fillLastRow(samplesGrid); // column count changes with the text size
     try { localStorage.setItem(PREFS[pref].key, s.checked ? 'on' : 'off'); } catch { /* not saved */ }
     if (!result.hidden) fillLastRow();
   }));
@@ -335,10 +336,12 @@ function renderGlance(d, scamRisk) {
   due.replaceChildren(); amount.replaceChildren();
   const showDue = !d.due.certain || !!d.due.date;
   const showAmount = !d.amount.certain || d.amount.value != null;
+  let wideDate = false; // "2027년 1월 1일" needs the full row
   if (!d.due.certain) due.append(unsure());
   else if (d.due.date) {
     const [y, m, day] = d.due.date.split('-').map(Number);
     const sameYear = y === Number((d.today || '').slice(0, 4));
+    wideDate = !sameYear;
     due.append(Object.assign(document.createElement('span'), { className: 'big', textContent: `${sameYear ? '' : `${y}년 `}${m}월 ${day}일` }));
     // third row, same as the amount tile: D-day badge, then the verification chips
     const badge = onsoriDdayBadge(d.due.dday, label);
@@ -361,7 +364,7 @@ function renderGlance(d, scamRisk) {
   $('tile-due').hidden = !showDue;
   $('tile-amount').hidden = !showAmount;
   $('glance').hidden = scamRisk || (!showDue && !showAmount);
-  $('glance').classList.toggle('single', showDue !== showAmount); // one tile (a job posting has no amount) takes the full row
+  $('glance').classList.toggle('single', showDue !== showAmount || wideDate); // one tile (a job posting has no amount) takes the full row
 }
 
 // verification badges next to a value; text plus a check mark (never color alone), read together with the value
@@ -436,7 +439,7 @@ function render(d, dataUrl) {
   $('b-ics').hidden = !(d.due.certain && d.due.date && !d.due.overdue && !scamRisk);
   $('b-call').hidden = !d.phone || scamRisk;
   if (d.phone) $('b-call').href = `tel:${d.phone.replace(/[^\d+]/g, '')}`;
-  $('b-digits').hidden = !((d.amount.value != null && !scamRisk) || d.due.date || d.phone);
+  $('b-digits').hidden = !((d.amount.value != null && !scamRisk) || (d.due.date && !scamRisk) || d.phone);
   $('b-copy').hidden = !d.inquiry_message;
 
   $('checks').replaceChildren(...(d.checks.length ? d.checks : ['확인할 숫자가 없는 서류예요.'])
@@ -473,9 +476,9 @@ function speechText(d, withSummary = true) {
   if (withSummary) parts.push(d.summary);
   if (d.scam.level === 'high') parts.push(`주의하세요. 사기일 수 있어요. ${d.scam.advice}`);
   if (d.scam.level === 'medium') parts.push(`주의가 필요해요. ${d.scam.advice}`);
-  if (d.due.date && d.due.certain) parts.push(`${d.doc_type === '채용공고' ? '마감' : '기한'}은 ${dateKo(d.due.date)}, ${ddayKo(d.due)}.`);
-  if (!d.due.certain) parts.push('기한은 확실하지 않아요.');
-  const scamRisk = d.scam.level === 'high' || d.scam.level === 'medium';
+  const scamRisk = d.scam.level === 'high' || d.scam.level === 'medium'; // the screen hides due and amount then, so does the voice
+  if (!scamRisk && d.due.date && d.due.certain) parts.push(`${d.doc_type === '채용공고' ? '마감' : '기한'}은 ${dateKo(d.due.date)}, ${ddayKo(d.due)}.`);
+  if (!scamRisk && !d.due.certain) parts.push('기한은 확실하지 않아요.');
   if (!scamRisk && d.amount.value != null && d.amount.certain) parts.push(`금액은 ${won(d.amount.value)}이에요.`);
   if (!scamRisk && !d.amount.certain) parts.push('금액은 확실하지 않아요.');
   if (d.actions.length) parts.push(`해야 할 일. ${d.actions.join(' ')}`);
@@ -485,7 +488,7 @@ function speechText(d, withSummary = true) {
 function digitsText(d) {
   const parts = [];
   if (d.amount.value != null && d.scam.level !== 'high' && d.scam.level !== 'medium') parts.push(`금액, ${spell(d.amount.value)} 원.`);
-  if (d.due.date) {
+  if (d.due.date && d.scam.level !== 'high' && d.scam.level !== 'medium') {
     const [y, m, day] = d.due.date.split('-');
     parts.push(`${d.doc_type === '채용공고' ? '마감' : '기한'}, ${spell(y)} 년, ${spell(m)} 월, ${spell(day)} 일.`);
   }
@@ -581,7 +584,8 @@ $('b-clear').addEventListener('click', () => {
   clearLive();
   current = null;
   lastBlob = null;
-  ['retake-hint', 'doc-type', 'result-title', 'scam-advice', 'due', 'amount', 'how', 'disability', 'phone'].forEach((id) => { $(id).textContent = ''; });
+  ['retake-hint', 'doc-type', 'result-title', 'scam-advice', 'due', 'amount', 'how', 'disability', 'phone', 'glance-due', 'glance-amount'].forEach((id) => { $(id).textContent = ''; });
+  $('glance').hidden = true;
   ['scam-reasons', 'actions', 'checks'].forEach((id) => $(id).replaceChildren());
   $('preview').removeAttribute('src');
   $('loading-img').removeAttribute('src');
@@ -592,4 +596,16 @@ $('b-clear').addEventListener('click', () => {
   say(''); // focus lands on 사진 찍기; the confirmation goes to the screen reader only, no stray line under the card
   announce('결과를 지웠어요.');
   $('shoot').focus();
+  fillLastRow(samplesGrid); // the text size may have changed while the result was open
+});
+// back on a result after midnight: recount the D-day (Asia/Seoul) for the card
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || result.hidden || !current?.due?.date || !current.due.certain) return;
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
+  if (today === current.today) return;
+  const utc = (s) => { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d); };
+  current.today = today;
+  current.due.dday = Math.round((utc(current.due.date) - utc(today)) / 86400000);
+  current.due.overdue = current.due.dday < 0;
+  renderGlance(current, current.scam.level === 'high' || current.scam.level === 'medium');
 });

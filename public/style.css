@@ -181,7 +181,7 @@ main:focus-visible, h2:focus-visible { outline: none; }
 .facts dd .unsure { color: var(--danger); }
 .facts dd .sub { display: block; font-size: 16px; line-height: 24px; font-weight: 400; color: var(--text-secondary); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-.vchip { white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 3px 12px 3px 9px; border: 1.5px solid var(--success); border-radius: 999px; background: #fff; color: var(--success); font-size: 16px; line-height: 22px; font-weight: 700; }
+.vchip { max-width: 100%; display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 3px 12px 3px 9px; border: 1.5px solid var(--success); border-radius: 999px; background: #fff; color: var(--success); font-size: 16px; line-height: 22px; font-weight: 700; }
 .vchip svg { width: 16px; height: 16px; flex: none; }
 /* result glance card: due and amount at a glance, two tiles (stacked on narrow phones) */
 .glance { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-1); margin: var(--space-3) 0 0; }
@@ -198,7 +198,7 @@ main:focus-visible, h2:focus-visible { outline: none; }
 .dday.warning { border-color: var(--warning); background: #fff; color: var(--warning); }
 .dday.danger { border-color: var(--danger); background: #fff; color: var(--danger); }
 .glance.single { grid-template-columns: 1fr; }
-@media (max-width: 360px) { .glance { grid-template-columns: 1fr; } }
+@media (max-width: 374px) { .glance { grid-template-columns: 1fr; } }
 
 .controls { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--space-1); margin-top: var(--space-4); }
 .controls .btn { width: 100%; }
@@ -284,3 +284,6 @@ html.hc .onsori-loader { box-shadow: none; border: 4px dashed var(--hc-accent); 
 @keyframes onsori-loader-spin { to { transform: rotate(360deg); } }
 html.hc .brand-logo { background: var(--hc-text); border-radius: 8px; padding: 2px; }
 html.hc .loading-img, html.hc .preview img { border: 2px solid var(--hc-text); }
+/* speed buttons never overflow: labels may shrink or wrap inside their third */
+.rate .btn { min-width: 0; padding: 0 6px; white-space: normal; line-height: 1.2; }
+html.big .rate .btn { font-size: 15px; }

@@ -187,6 +187,14 @@ export function amountMatches(value, quote) {
   return [...plain, ...man].includes(Number(value));
 }
 
+// "2026-11-2" -> "2026-11-02"; anything that is not a real calendar date -> null
+export function normDate(v) {
+  const m = typeof v === 'string' && v.trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (!m) return null;
+  const [y, mo, d] = [+m[1], +m[2], +m[3]];
+  return validDay(y, mo, d) ? `${m[1]}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}` : null;
+}
+
 export function dday(value, today) {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const toUtc = (s) => { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d); };
@@ -279,7 +287,8 @@ export function assemble(x, second, today) {
   // per-field verification for the UI, built from the same checks (the checks strings stay as they are)
   const verify = { amount: { quote: false, twice: false }, due: { quote: false, twice: false }, phone: { quote: false } };
   const amount = { value: x.amount_krw.value, quote: x.amount_krw.evidence_quote, certain: true };
-  const due = { date: x.due_date.value, quote: x.due_date.evidence_quote, certain: true, dday: null, overdue: false };
+  const due = { date: normDate(x.due_date.value), quote: x.due_date.evidence_quote, certain: true, dday: null, overdue: false };
+  if (x.due_date.value && !due.date) { due.certain = false; checks.push('기한: 날짜 형식을 읽지 못해 확실하지 않아요.'); }
   // a new photo helps when the picture is poor or the reading is shaky; a clean mismatch needs the institution instead
   let retake = !x.image_quality.ok;
 
@@ -302,7 +311,7 @@ export function assemble(x, second, today) {
       else { verify.amount.twice = true; checks.push('금액: 두 번 읽어 같은 값이 나왔어요.'); }
     }
     if (due.date || second.due_date.value) {
-      if (due.date !== second.due_date.value) { due.certain = false; retake = true; checks.push('기한: 두 번 읽은 날짜가 달라 확실하지 않아요.'); }
+      if (due.date !== normDate(second.due_date.value)) { due.certain = false; retake = true; checks.push('기한: 두 번 읽은 날짜가 달라 확실하지 않아요.'); }
       else { verify.due.twice = true; checks.push('기한: 두 번 읽어 같은 날짜가 나왔어요.'); }
     }
   }
@@ -310,7 +319,8 @@ export function assemble(x, second, today) {
   if (!x.image_quality.ok) {
     if (amount.value != null) amount.certain = false;
     due.certain = false;
-    checks.push('사진: 글자가 잘 안 보여 숫자를 확정하지 않았어요.');
+    for (let i = checks.length - 1; i >= 0; i--) if (/맞아요|같은 (?:값|날짜)가 나왔어요/.test(checks[i])) checks.splice(i, 1);
+    checks.push('사진: 사진이 흐려 숫자를 확정하지 않았어요.');
   }
   // on a retake, a missing date means "not readable", not "not there"; a bill with no amount likewise
   if (retake && !due.date) due.certain = false;
@@ -380,7 +390,7 @@ export function assemble(x, second, today) {
     sensitive: x.contains_sensitive,
     inquiry_message: x.inquiry_message,
     checks,
-    verify: { ...verify, phone: { quote: !!phone } },
+    verify: { ...verify, phone: { quote: !!phone && x.image_quality.ok } },
   };
   // the verified contact is returned as printed; every other field is masked
   return { ...maskDeep({ ...out, phone: null }, out.phone, scamRisk), phone: out.phone };

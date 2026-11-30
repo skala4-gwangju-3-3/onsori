@@ -422,3 +422,30 @@ console.log('verify badge checks ok');
   assert.equal(badge(null), null);
 }
 console.log('glance badge checks ok');
+
+// ---- regression fixes: poor photo badges, check lines, date normalization ----
+{
+  const { assemble: as, normDate } = await import('../api/analyze.js');
+  const T = '2026-11-30';
+  const b = { doc_type: '공과금 고지서', sender: 'S', summary: '요약이에요.', actions: ['내세요.'],
+    due_date: { value: '2026-12-10', evidence_quote: '납부 기한 2026년 12월 10일', confidence: 'high' },
+    amount_krw: { value: 58320, evidence_quote: '청구 금액 58,320원', confidence: 'high' },
+    contact_phone: { value: '1600-0000', evidence_quote: '문의 1600-0000', confidence: 'high' }, how_to_pay_or_apply: null,
+    disability_accommodation_or_preference: null, scam_risk: { level: 'low', reasons: [] },
+    image_quality: { ok: true, problem: null, retake_hint: null }, contains_sensitive: [], inquiry_message: 'm' };
+  // poor photo with every quote intact: no badge at all, and no "matches" line in checks
+  const blur = as({ ...b, image_quality: { ok: false, problem: 'p', retake_hint: 'h' } }, null, T);
+  assert.deepEqual(blur.verify, { amount: { quote: false, twice: false }, due: { quote: false, twice: false }, phone: { quote: false } });
+  assert.ok(!blur.checks.some((c) => /맞아요|같은 (값|날짜)가 나왔어요/.test(c)), JSON.stringify(blur.checks));
+  assert.ok(blur.checks.includes('사진: 사진이 흐려 숫자를 확정하지 않았어요.'));
+  // same principle with a second read that agreed
+  const blur2 = as({ ...b, image_quality: { ok: false, problem: 'p', retake_hint: 'h' } }, { amount_krw: b.amount_krw, due_date: b.due_date }, T);
+  assert.equal(blur2.verify.amount.twice, false); assert.equal(blur2.verify.due.twice, false);
+  // date normalization
+  assert.equal(normDate('2026-11-2'), '2026-11-02'); assert.equal(normDate('2026-2-30'), null); assert.equal(normDate('12/2'), null);
+  const short = as({ ...b, due_date: { value: '2026-12-2', evidence_quote: '납부 기한 2026년 12월 2일', confidence: 'high' } }, null, T);
+  assert.equal(short.due.date, '2026-12-02'); assert.equal(short.due.dday, 2); assert.equal(short.due.certain, true);
+  const bad = as({ ...b, due_date: { value: '12/2', evidence_quote: '12월 2일', confidence: 'high' } }, null, T);
+  assert.equal(bad.due.certain, false); assert.equal(bad.due.date, null);
+}
+console.log('regression checks ok');
