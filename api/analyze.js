@@ -321,8 +321,9 @@ export function assemble(x, second, today) {
     due.overdue = due.dday !== null && due.dday < 0;
     if (due.overdue) checks.push('기한: 오늘 기준으로 이미 지났어요.');
   }
-  if (!amount.certain) amount.value = null;
-  if (!due.certain) due.date = null;
+  // an unconfirmed value leaves nothing behind, not even the quote it was read from
+  if (!amount.certain) { amount.value = null; amount.quote = null; }
+  if (!due.certain) { due.date = null; due.quote = null; }
 
   const scamHigh = x.scam_risk.level === 'high';
   const scamRisk = scamHigh || x.scam_risk.level === 'medium';

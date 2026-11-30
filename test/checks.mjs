@@ -363,3 +363,20 @@ console.log('round 4 checks ok');
   assert.equal(od.how_to, '자동이체도 돼요.');
 }
 console.log('visual review checks ok');
+
+// ---- frontend audit: an unconfirmed value leaves no quote behind ----
+{
+  const { assemble: as } = await import('../api/analyze.js');
+  const b = { doc_type: '공과금 고지서', sender: 'S', summary: '요약이에요.', actions: ['내세요.'],
+    due_date: { value: '2026-12-10', evidence_quote: '납부 기한 2026년 12월 11일', confidence: 'high' },
+    amount_krw: { value: 58230, evidence_quote: '청구 금액 58,320원', confidence: 'high' },
+    contact_phone: { value: null, evidence_quote: null, confidence: 'high' }, how_to_pay_or_apply: null,
+    disability_accommodation_or_preference: null, scam_risk: { level: 'low', reasons: [] },
+    image_quality: { ok: true, problem: null, retake_hint: null }, contains_sensitive: [], inquiry_message: 'm' };
+  const r = as(b, null, '2026-11-30');
+  assert.equal(r.amount.certain, false); assert.equal(r.amount.quote, null); assert.equal(r.amount.value, null);
+  assert.equal(r.due.certain, false); assert.equal(r.due.quote, null); assert.equal(r.due.date, null);
+  const ok = as({ ...b, due_date: { ...b.due_date, evidence_quote: '납부 기한 2026년 12월 10일' }, amount_krw: { ...b.amount_krw, value: 58320 } }, null, '2026-11-30');
+  assert.equal(ok.amount.quote, '청구 금액 58,320원'); assert.equal(ok.due.quote, '납부 기한 2026년 12월 10일');
+}
+console.log('frontend audit checks ok');

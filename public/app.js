@@ -22,6 +22,7 @@ try { const saved = Number(localStorage.getItem('onsori.rate')); if ([0.8, 1, 1.
 rateBtns.forEach((b) => b.addEventListener('click', () => {
   setRate(Number(b.dataset.rate));
   try { localStorage.setItem('onsori.rate', b.dataset.rate); } catch { /* not saved */ }
+  if (!result.hidden && current) speak(speechText(current)); // hear the change right away
 }));
 autoread.addEventListener('change', () => {
   try { localStorage.setItem('onsori.autoread', autoread.checked ? 'on' : 'off'); } catch { /* not saved, still works this visit */ }
@@ -148,9 +149,10 @@ const spell = (s) => [...String(s)].map((c) => (/\d/.test(c) ? DIGIT[c] : c === 
 function loadImage(blob) {
   return new Promise((resolve, reject) => {
     const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = reject;
-    img.src = URL.createObjectURL(blob);
+    const url = URL.createObjectURL(blob);
+    img.onload = () => { URL.revokeObjectURL(url); resolve(img); }; // decoded: the URL is no longer needed
+    img.onerror = (e) => { URL.revokeObjectURL(url); reject(e); };
+    img.src = url;
   });
 }
 async function toJpeg(blob) {
@@ -172,7 +174,7 @@ async function toJpeg(blob) {
 const loading = $('loading'), steps = [...$('steps').children];
 const STEP_AT = [0, 1500, 4000];
 let run = 0; // bumped on every start and cancel, so a late answer from an old run is ignored
-let ctrl = null, tick = null, lastBlob = null;
+let ctrl = null, tick = null, lastBlob = null, loadingAt = 0;
 // voice when auto-read is on, else the hidden live region so a screen reader reads it
 const notify = (msg, after = 0) => (autoread.checked ? speakAfter(after, msg) : announce(msg));
 
@@ -188,6 +190,7 @@ function showLoading() {
   $('steps').setAttribute('aria-busy', 'true');
   $('loading-title').focus();
   const t0 = Date.now();
+  loadingAt = t0;
   let nudged = false;
   const update = () => {
     const ms = Date.now() - t0;
@@ -233,8 +236,10 @@ async function analyze(blob) {
   let timer = null, timedOut = false;
   try {
     lastBlob = null; // a failed sample download must not leave the previous photo behind for "다시 해 보기"
-    lastBlob = await blob;
-    const { dataUrl, base64 } = await toJpeg(lastBlob).catch(() => {
+    const b = await blob;
+    if (my !== run) return; // cancelled meanwhile: never adopt this photo for a later retry
+    lastBlob = b;
+    const { dataUrl, base64 } = await toJpeg(b).catch(() => {
       lastBlob = null;
       throw new Error('사진을 열지 못했어요. 다른 사진으로 해 주세요.');
     });
@@ -252,6 +257,9 @@ async function analyze(blob) {
     if (my !== run) return;
     if (timedOut) throw new Error();
     if (!r.ok) throw new Error(data.error || (r.status === 413 ? '사진이 너무 커요.' : '서류를 읽지 못했어요. 잠시 후 다시 해 주세요.'));
+    if (!data || typeof data.summary !== 'string' || !Array.isArray(data.actions) || !data.due || !data.amount || !data.scam) {
+      throw new Error('서류를 읽지 못했어요. 잠시 후 다시 해 주세요.');
+    }
     current = data;
     stopLoading();
     loading.hidden = true;
@@ -267,6 +275,9 @@ async function analyze(blob) {
 }
 
 $('b-cancel').addEventListener('click', () => {
+  // the second tap of a double tap on a sample lands here; ignore it while reading has only just started
+  if ($('loading-error').hidden && Date.now() - loadingAt < 600) return;
+  const wasReading = $('loading-error').hidden;
   clearLive();
   run++;
   ctrl?.abort();
@@ -276,6 +287,7 @@ $('b-cancel').addEventListener('click', () => {
   home.hidden = false;
   say('');
   $('shoot').focus();
+  if (wasReading) notify('취소했어요.');
 });
 $('b-retry').addEventListener('click', () => { unlockSpeech(); analyze(lastBlob); });
 
@@ -296,6 +308,7 @@ function keepNumbers(el, text) {
 function setRow(id, show) { $(id).hidden = !show; }
 
 function render(d, dataUrl) {
+  $('inquiry').hidden = true;
   home.hidden = true;
   result.hidden = false;
   say('');
@@ -373,7 +386,7 @@ function fillLastRow(grid = document.querySelector('.controls')) {
 const samplesGrid = document.querySelector('.samples');
 fillLastRow(samplesGrid);
 window.addEventListener('resize', () => {
-  fillLastRow(samplesGrid);
+  if (!home.hidden) fillLastRow(samplesGrid);
   if (!result.hidden) fillLastRow();
 });
 
@@ -398,7 +411,7 @@ function digitsText(d) {
   if (d.amount.value != null && d.scam.level !== 'high' && d.scam.level !== 'medium') parts.push(`금액, ${spell(d.amount.value)} 원.`);
   if (d.due.date) {
     const [y, m, day] = d.due.date.split('-');
-    parts.push(`기한, ${spell(y)} 년, ${spell(m)} 월, ${spell(day)} 일.`);
+    parts.push(`${d.doc_type === '채용공고' ? '마감' : '기한'}, ${spell(y)} 년, ${spell(m)} 월, ${spell(day)} 일.`);
   }
   if (d.phone) parts.push(`전화번호, ${spell(d.phone)}.`);
   return parts.join(' ');
@@ -407,8 +420,8 @@ function digitsText(d) {
 function ics(d) {
   const ymd = d.due.date.replace(/-/g, '');
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
-  const title = `${d.sender || SERVICE_NAME} ${d.doc_type === '채용공고' ? '지원 마감' : '기한'}`;
-  const desc = [d.summary, ...d.actions].join('\\n').replace(/[,;]/g, (c) => `\\${c}`);
+  const title = esc(`${d.sender || SERVICE_NAME} ${d.doc_type === '채용공고' ? '지원 마감' : '기한'}`);
+  const desc = esc([d.summary, ...d.actions].join('\n'));
   return [
     'BEGIN:VCALENDAR', 'VERSION:2.0', `PRODID:-//${SERVICE_NAME}//KO`, 'CALSCALE:GREGORIAN',
     'BEGIN:VEVENT',
@@ -421,7 +434,22 @@ function ics(d) {
     'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${title} 3일 전`, 'TRIGGER:-P3D', 'END:VALARM',
     'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${title} 1일 전`, 'TRIGGER:-P1D', 'END:VALARM',
     'END:VEVENT', 'END:VCALENDAR',
-  ].join('\r\n');
+  ].map(fold).join('\r\n') + '\r\n';
+}
+// RFC 5545 text: escape backslash, comma, semicolon and newlines
+const esc = (s) => s.replace(/[\\,;]/g, (c) => `\\${c}`).replace(/\r?\n/g, '\\n');
+// RFC 5545 folding: at most 75 octets per line, continuation lines start with one space
+function fold(line) {
+  const enc = new TextEncoder();
+  const out = [];
+  let cur = '', bytes = 0;
+  for (const ch of line) {
+    const n = enc.encode(ch).length;
+    if (bytes + n > (out.length ? 74 : 75)) { out.push(cur); cur = ''; bytes = 0; }
+    cur += ch; bytes += n;
+  }
+  out.push(cur);
+  return out.join('\r\n ');
 }
 
 // Events
@@ -441,8 +469,10 @@ document.querySelectorAll('[data-sample]').forEach((b) => b.addEventListener('cl
   }));
 }));
 
-$('b-replay').addEventListener('click', () => current && speak(speechText(current)));
-$('b-stop').addEventListener('click', () => { hush(); say('읽기를 멈췄어요.'); });
+// confirmation under the buttons; also spoken when auto-read is on
+const confirmMsg = (msg) => { say(msg); if (autoread.checked) speak(msg, 0, ''); };
+$('b-replay').addEventListener('click', () => { say(''); if (current) speak(speechText(current)); });
+$('b-stop').addEventListener('click', () => { hush(); say('읽기를 멈췄어요.'); }); // shown only: speaking it would undo the stop
 $('b-digits').addEventListener('click', () => current && speak(digitsText(current), 0.15));
 $('b-ics').addEventListener('click', () => {
   const a = Object.assign(document.createElement('a'), {
@@ -450,25 +480,25 @@ $('b-ics').addEventListener('click', () => {
     download: 'reminder.ics',
   });
   a.click();
-  say('일정 파일을 만들었어요. 파일을 열어 캘린더에 추가해야 알림이 와요.');
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  confirmMsg('일정 파일을 만들었어요. 파일을 열어 캘린더에 추가해야 알림이 와요.');
 });
 $('b-copy').addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(current.inquiry_message);
-    say('문의 문자를 복사했어요.');
+    $('inquiry').hidden = true;
+    confirmMsg('문의 문자를 복사했어요.');
   } catch {
-    say('복사하지 못했어요.');
+    // no clipboard (permission, in-app browser): show the message so it can be selected by hand
+    $('inquiry').textContent = current.inquiry_message;
+    $('inquiry').hidden = false;
+    confirmMsg('복사하지 못했어요. 아래 문의 문자를 길게 눌러 복사해 주세요.');
   }
 });
 $('b-again').addEventListener('click', () => {
   hush();
-  clearLive();
-  result.hidden = true;
-  home.hidden = false;
-  say('');
-  $('shoot').focus();
   unlockSpeech();
-  $('file').click(); // straight back to the camera
+  $('file').click(); // the result stays on screen if the camera is dismissed
 });
 $('b-clear').addEventListener('click', () => {
   hush();
@@ -480,6 +510,7 @@ $('b-clear').addEventListener('click', () => {
   $('preview').removeAttribute('src');
   $('loading-img').removeAttribute('src');
   $('loading-img').hidden = true;
+  $('inquiry').hidden = true;
   result.hidden = true;
   home.hidden = false;
   say(''); // focus lands on 사진 찍기; the confirmation goes to the screen reader only, no stray line under the card

@@ -67,7 +67,6 @@
     <button id="b-cancel" class="btn btn-outline btn-xl" type="button">취소</button>
   </section>
 
-  <p id="status" class="status" role="status" aria-live="polite"></p>
   <p id="sr-live" class="sr-only" aria-live="polite"></p>
 
   <section id="result" aria-labelledby="result-title" hidden>
@@ -103,6 +102,14 @@
       <button id="b-copy" class="btn btn-secondary" type="button">문자 복사</button>
       <button id="b-again" class="btn btn-secondary" type="button">다시 찍기</button>
       <button id="b-clear" class="btn btn-secondary" type="button">지우기</button>
+    </div>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+    <p id="inquiry" class="inquiry" hidden></p>
+    <p id="rate-label-result" class="rate-label">읽기 속도</p>
+    <div class="rate" role="group" aria-labelledby="rate-label-result">
+      <button class="btn btn-secondary" type="button" data-rate="0.8" aria-pressed="false">느리게</button>
+      <button class="btn btn-secondary" type="button" data-rate="1" aria-pressed="true">보통</button>
+      <button class="btn btn-secondary" type="button" data-rate="1.25" aria-pressed="false">빠르게</button>
     </div>
     <p class="secondary note">AI가 읽은 결과라서 중요한 내용은 기관에 한 번 더 확인하세요.</p>
     <p class="secondary note">돈을 내거나 지원하는 일은 대신 하지 않아요.</p>
