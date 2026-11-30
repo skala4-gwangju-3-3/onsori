@@ -1,5 +1,5 @@
-/* Visual theme adapted from Uiverse.io "Aether" components by uiverse-astronaut (MIT License) */
-/* Onsori base tokens: system font stack, 8px spacing scale, base font 18px for low vision. */
+/* Onsori styles. Visual theme adapted from Uiverse.io "Aether" components by uiverse-astronaut (MIT License). */
+/* Base tokens: system font stack, 8px spacing scale, base font 18px for low vision. */
 :root {
   color-scheme: light;
   --bg: #eef1f6;
@@ -8,7 +8,7 @@
   --border: #c9ced8;
   --border-subtle: #e3e7ee;
   --text: #1d1d1f;
-  --text-secondary: #5c5c61; /* darker than before: AA on the #eef1f6 page too */
+  --text-secondary: #5c5c61; /* AA contrast on the #eef1f6 page too */
   --accent: #0066cc;
   --accent-hover: #0055b0;
   --accent-subtle: #e8f1fb;

@@ -21,7 +21,7 @@ def bill(issuer, kind, person, amount, due_text, phone, extra_row=""):
 def scam(text):
     return f"""<div class="mark">가상 견본</div><div style="background:#f3f3f3;border-radius:18px;padding:26px 28px;font-size:21px;line-height:1.7">{text}</div>"""
 
-# name, html, truth(amount, due), kind, degrade
+# (name, html, true amount, true due date)
 V = [
   ("c01", bill("새빛에너지", "전기요금 청구서", "박서준", 47210, "2026년 12월 10일", "1600-0000"), 47210, "2026-12-10"),
   ("c02", bill("푸른가스", "도시가스 요금 고지서", "최유나", 32880, "2026. 12. 15.", "1600-1111"), 32880, "2026-12-15"),

@@ -1,5 +1,4 @@
-// POST { image: <base64>, media_type } -> checked, masked reading of one printed document.
-// Images and document text are never logged or stored.
+// POST { image: <base64>, media_type } -> checked, masked reading of one printed document; images and text are never logged or stored.
 
 const MODEL = 'claude-sonnet-5-5';
 const API = 'https://api.anthropic.com/v1/messages';
@@ -101,7 +100,7 @@ async function callClaude(system, schema, image, mediaType, prompt) {
   try { return JSON.parse(text); } catch { throw new Error('parse'); } // never surface model text
 }
 
-// ---- deterministic checks ----
+// Deterministic checks, exported for test/checks.mjs.
 export function todaySeoul(now = new Date()) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(now); // YYYY-MM-DD
 }

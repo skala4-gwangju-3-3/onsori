@@ -1,5 +1,4 @@
-"""Make "phone photo" versions of synthetic documents (가상 견본): desk background, perspective + rotation,
-uneven light, optional glare, mild blur, warm cast, JPEG q70.
+"""Make phone-photo style copies of synthetic documents (가상 견본): perspective, rotation, shadow, glare, blur, JPEG q70.
 Usage: python3 photo_variants.py <kpi_images_dir> <samples_dir> <out_dir>   -> pNN.jpg + truth.json"""
 import json, math, random, sys
 from pathlib import Path
