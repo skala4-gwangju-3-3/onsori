@@ -468,6 +468,7 @@ $('b-clear').addEventListener('click', () => {
   $('loading-img').hidden = true;
   result.hidden = true;
   home.hidden = false;
-  say('결과를 지웠어요.');
+  say(''); // focus lands on 사진 찍기; the confirmation goes to the screen reader only, no stray line under the card
+  announce('결과를 지웠어요.');
   $('shoot').focus();
 });
