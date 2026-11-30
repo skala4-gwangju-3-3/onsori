@@ -298,6 +298,8 @@ function render(d, dataUrl) {
   $('scam').hidden = !scamRisk;
   if (scamRisk) {
     $('scam-title').textContent = scamHigh ? '사기일 수 있어요' : '주의가 필요해요';
+    $('scam-title').classList.toggle('danger', scamHigh);
+    $('scam-title').classList.toggle('caution', !scamHigh);
     $('scam-advice').textContent = d.scam.advice;
     $('scam-reasons').replaceChildren(...d.scam.reasons.map((t) => Object.assign(document.createElement('li'), { textContent: t })));
   }
