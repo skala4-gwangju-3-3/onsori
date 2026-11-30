@@ -117,10 +117,12 @@ main:focus-visible, h2:focus-visible { outline: none; }
 .btn-outline { color: var(--accent); border-color: var(--accent); }
 .btn-xl { min-height: 64px; width: 100%; font-size: 22px; margin-top: var(--space-4); }
 /* Aether primary: white glass pill, ink label, filled chip with a camera icon */
-#shoot { position: relative; min-height: 72px; padding: 0 72px; font-size: 22px; font-weight: 700; background: #fff; color: var(--text); box-shadow: var(--glass-bevel-inset), var(--glass-shadow-raised); }
-#shoot:active { box-shadow: var(--glass-bevel-pressed); }
-#pick { margin-top: var(--space-2); }
+#shoot, #pick { position: relative; min-height: 72px; padding: 0 72px; font-size: 22px; font-weight: 700; background: #fff; color: var(--text); box-shadow: var(--glass-bevel-inset), var(--glass-shadow-raised); }
+#shoot:active, #pick:active { box-shadow: var(--glass-bevel-pressed); }
+/* secondary of the same family: same pill and border, resting shadow, outlined chip instead of a filled one */
+#pick { margin-top: var(--space-2); box-shadow: var(--glass-bevel-inset), var(--glass-shadow-resting); }
 .chip { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--accent); color: #fff; }
+.chip-alt { background: #fff; color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
 
 .sample-title { margin-top: var(--space-6); }
 .samples { list-style: none; padding: 0; margin: var(--space-2) 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--space-1); }
