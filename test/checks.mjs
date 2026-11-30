@@ -291,3 +291,48 @@ console.log('round 2 checks ok');
   assert.equal(am(120000, '12 만료일'), false); assert.equal(am(100000, '납부기한 12.10 만기'), false); assert.equal(am(50012, '5만 12월 10일'), false);
 }
 console.log('round 3 checks ok');
+
+// ---- round 4 ----
+{
+  const { dateMatches: dm, mask: mk, verifiedPhone: vp, amountMatches: am } = await import('../api/analyze.js');
+  const T = '2026-11-30';
+  // 1. no phone match starting right after "digit-" or "digit."
+  assert.equal(vp('010-15881234', '담당자 010-15881234'), null);
+  assert.equal(vp('0303-1588-1234', '0303-1588-1234'), null);
+  // 2. label before or time/weekday after makes a yearless M/D a date
+  assert.equal(dm('2026-12-20', '납부기한 12/20', T), true);
+  assert.equal(dm('2026-12-20', '12/20 18시까지', T), true);
+  assert.equal(dm('2026-12-20', '납기일 12.20', T), true);
+  assert.equal(dm('2026-12-20', '12. 20.(일)', T), true);
+  assert.equal(dm('2027-02-03', '2/3 이상', T), false);
+  assert.equal(dm('2027-01-03', '분납 1/3회차', T), false);
+  // 3. 만 + 천
+  assert.equal(am(52000, '5만2천원'), true); assert.equal(am(35000, '3만5천원'), true);
+  assert.equal(am(120000, '12 만료일'), false);
+  // 4. 원금/원서/원리금/원장 are not the currency
+  assert.equal(mk('주민등록번호 991231-1234567 원금 확인'), '주민등록번호 991231-******* 원금 확인');
+  assert.equal(mk('주민등록번호 991231-1234567 원서 제출'), '주민등록번호 991231-******* 원서 제출');
+  assert.equal(mk('계좌 110-123-456789 원리금'), '계좌 ********6789 원리금');
+  assert.equal(mk('계좌 110-123-456789 원장'), '계좌 ********6789 원장');
+  // normal shapes keep working
+  assert.equal(dm('2026-12-20', '2026.12.20', T), true);
+  assert.equal(dm('2026-12-20', '12월 20일까지', T), true);
+  assert.equal(am(52340, '52,340원'), true);
+  assert.equal(vp('1588-1234', '1588-1234'), '1588-1234');
+  assert.equal(vp('02-123-4567', '02-123-4567'), '02-123-4567');
+  assert.equal(vp('126', '126'), '126');
+  assert.equal(mk('보증금 100000-5000000원'), '보증금 100000-5000000원');
+}
+{
+  const { verifiedPhone: vp } = await import('../api/analyze.js');
+  // pieces of longer digit runs are never verified
+  assert.equal(vp('1577', '1577 1234'), null);
+  assert.equal(vp('1577', '1577 - 1234'), null);
+  assert.equal(vp('0303 1588 1234', '0303 1588 1234'), null);
+  assert.equal(vp('1588-1234-5678', '1588-1234-5678'), null);
+  assert.equal(vp('15428326.1266-1739', '15428326.1266-1739'), null);
+  assert.equal(vp('02-123-4567 09:00~18:00', '문의 02-123-4567 09:00~18:00'), '02-123-4567');
+  assert.equal(vp('1600-0000 24시간', '고객센터 1600-0000 24시간 상담'), '1600-0000');
+  assert.equal(vp('국번없이 126', '국세상담센터 국번없이 126'), '126');
+}
+console.log('round 4 checks ok');

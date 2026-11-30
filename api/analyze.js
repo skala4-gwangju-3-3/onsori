@@ -124,6 +124,8 @@ export function todaySeoul(now = new Date()) {
 const half = (s) => s.replace(/[０-９，．／－]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
 
 // every date printed in the quote (whole numbers only: "105일" is not "10일"); "26.12.10" and "12/10" count too
+const YEARLESS = new RegExp(String.raw`(?<![\d/.])(\d{1,2})\s*(?:월\s*(\d{1,2})\s*일|[/.]\s*(\d{1,2})(?!\d)(?=\.?\s*(?:까지|마감|\(|[월화수목금토일]요일|납부|기한|\d{1,2}\s*시)))`
+  + String.raw`|(?<=(?:기한|납기일?|마감일?|납부기한)\s*:?\s*)(\d{1,2})\s*[/.]\s*(\d{1,2})(?!\d)`, 'g');
 export function quoteDates(quote) {
   if (!quote) return [];
   const q = half(quote);
@@ -132,8 +134,8 @@ export function quoteDates(quote) {
   if (full.length) return full;
   // yearless: "M월 D일", or "M/D" / "M.D" only when followed by date context ("12/10까지", "12.10(목)");
   // fractions and counts ("1/3회차", "2/3 이상") and tails of longer dates ("1999/12/10") are not dates
-  return [...q.matchAll(/(?<![\d/.])(\d{1,2})\s*(?:월\s*(\d{1,2})\s*일|[/.]\s*(\d{1,2})(?!\d)(?=\s*(?:까지|마감|\(|[월화수목금토일]요일|납부|기한)))/g)]
-    .map((m) => ({ y: null, mo: +m[1], d: +(m[2] || m[3]) }));
+  // a label before ("납부기한 12/20", "납기일 12.20") or date words after ("12/20 18시까지", "12. 20.(일)") make it a date
+  return [...q.matchAll(YEARLESS)].map((m) => ({ y: null, mo: +(m[1] || m[4]), d: +(m[2] || m[3] || m[5]) }));
 }
 
 const validDay = (y, mo, d) => {
@@ -180,7 +182,8 @@ export function amountMatches(value, quote) {
   const num = (s) => Number(s.replace(/,/g, ''));
   const plain = (q.match(/\d[\d,]*/g) || []).map(num);
   // 만 counts only as part of an amount in 원 ("12 만료일", "12.10 만기" are not 120000)
-  const man = [...q.matchAll(/(?<![\d,])(\d[\d,]*)\s*만(?:\s*(\d[\d,]*))?\s*원/g)].map((m) => num(m[1]) * 10000 + (m[2] ? num(m[2]) : 0));
+  const man = [...q.matchAll(/(?<![\d,])(\d[\d,]*)\s*만(?:\s*(\d[\d,]*)\s*(천)?)?\s*원/g)]
+    .map((m) => num(m[1]) * 10000 + (m[2] ? num(m[2]) * (m[3] ? 1000 : 1) : 0)); // "5만2천원" = 52000
   return [...plain, ...man].includes(Number(value));
 }
 
@@ -196,7 +199,7 @@ const last4 = (digits) => `${'*'.repeat(digits.length - 4)}${digits.slice(-4)}`;
 const HOST = String.raw`(?<![@\w.-])(?:(?=[a-z0-9-]*[a-z])[a-z0-9-]+\.)+[a-z]{2,}`; // one way to split a label: linear time
 const LINK = new RegExp(String.raw`\bhttps?:\/\/[^\s)]+|${HOST}\/[^\s)]*`, 'gi');
 const LINK_STRICT = new RegExp(String.raw`\bwww\.[^\s)]+|${HOST}(?![\w-]|@)`, 'gi');
-const NOT_WON = String.raw`(?!\s*원(?![본하래천]))`; // digits right before 원 (the currency, not 원본/원래) are an amount
+const NOT_WON = String.raw`(?!\s*원(?![본하래천금서리장]))`; // digits right before 원 (the currency, not 원본/원래/원금/원서/원리금/원장) are an amount
 
 // keepPhone: the institution contact, the only phone number left readable.
 // strictLinks (scam medium/high): bare domains and www. hosts go too; a low-risk bill keeps its official site address.
@@ -242,7 +245,8 @@ export function rateLimited(ip, now = Date.now()) {
 // handled in verifiedPhone, and only when the whole value is that short number.
 // A number never absorbs trailing digits ("1600-0000 24시간", "02-123-4567 09:00").
 const PHONE_LONG = String.raw`\+82[-.\s]?\d{1,2}[-.\s]?\d{3,4}[-.\s]?\d{4}|050[2-8][-.\s]?\d{3,4}[-.\s]?\d{4}|\(?0\d{1,2}[-.\s)]\s?\d{3,4}[-.\s]\d{4}|0\d{9,10}|1[5-9]\d{2}[-.\s]?\d{4}`;
-const phoneRe = () => new RegExp(String.raw`(?<![\d+,]|\d\.)(?:${PHONE_LONG})(?!\d|,\d|\s*원(?![본하래천]))`, 'g');
+// never the tail or head of a longer digit run ("0303 1588 1234", "1588-1234-5678", "15428326.1266")
+const phoneRe = () => new RegExp(String.raw`(?<![\d+,]|\d[.\s-])(?:${PHONE_LONG})(?!\d|[,.-]\d|\s*원(?![본하래천금서리장]))`, 'g');
 const digitsOf = (s) => s.replace(/\D/g, '');
 
 // first printed number only ("02-123-4567(내선 2)" -> "02-123-4567"), and only if the quote prints that same number
@@ -253,7 +257,7 @@ export function verifiedPhone(value, quote) {
   const want = digitsOf(v[0]);
   // a short number must stand alone in the quote, never as a piece of a longer one ("0505-123-4567")
   const printed = want.length <= 4
-    ? [...half(quote).matchAll(/(?<![\d+,.-])1\d{2,3}(?![\d-]|,\d|\s*원(?![본하래천]))/g)].map((m) => m[0])
+    ? [...half(quote).matchAll(/(?<![\d+,.-])1\d{2,3}(?!\s*[\d-]|,\d|\s*원(?![본하래천금서리장]))/g)].map((m) => m[0])
     : half(quote).match(phoneRe()) || [];
   return printed.some((p) => digitsOf(p) === want) ? v[0] : null;
 }

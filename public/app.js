@@ -215,12 +215,13 @@ function loadingError(msg) {
   $('b-retry').hidden = !lastBlob; // nothing to retry after a failed sample download or an unreadable file
   $('b-cancel').textContent = '처음으로';
   $('loading-msg').focus();
-  if (autoread.checked) speak(msg);
+  if (autoread.checked) speak(msg, 0, ''); // focus already reads msg; no second copy in the live region
 }
 
 // Main flow
 // blob may be a promise (sample fetch), so the waiting screen shows on the tap itself
 async function analyze(blob) {
+  clearLive();
   if (busy) return;
   busy = true;
   const my = ++run;
