@@ -307,6 +307,20 @@ function keepNumbers(el, text) {
 
 function setRow(id, show) { $(id).hidden = !show; }
 
+// verification badges next to a value; text plus a check mark (never color alone), read together with the value
+const CHECK_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+const verifiedLabels = (v) => [v?.quote && '원문과 일치', v?.twice && '두 번 읽어 일치'].filter(Boolean);
+function addChips(el, labels) {
+  if (!labels.length) return;
+  const box = Object.assign(document.createElement('span'), { className: 'chips' });
+  for (const t of labels) {
+    const chip = Object.assign(document.createElement('span'), { className: 'vchip', innerHTML: CHECK_SVG });
+    chip.append(Object.assign(document.createElement('span'), { className: 'sr-only', textContent: ', ' }), t);
+    box.append(chip);
+  }
+  el.append(box);
+}
+
 function render(d, dataUrl) {
   $('inquiry').hidden = true;
   home.hidden = true;
@@ -341,13 +355,15 @@ function render(d, dataUrl) {
     due.innerHTML = unsure;
   } else if (d.due.date) {
     due.innerHTML = '';
-    due.append(dateKo(d.due.date), Object.assign(document.createElement('span'), { className: 'sub', textContent: ddayKo(d.due) }));
+    due.append(dateKo(d.due.date), Object.assign(document.createElement('span'), { className: 'sr-only', textContent: ', ' }),
+      Object.assign(document.createElement('span'), { className: 'sub', textContent: ddayKo(d.due) }));
+    addChips(due, verifiedLabels(d.verify?.due));
   }
   setRow('row-due', !d.due.certain || !!d.due.date);
 
   const amount = $('amount');
   if (!d.amount.certain) amount.innerHTML = unsure;
-  else if (d.amount.value != null) amount.textContent = won(d.amount.value);
+  else if (d.amount.value != null) { amount.textContent = won(d.amount.value); addChips(amount, verifiedLabels(d.verify?.amount)); }
   setRow('row-amount', !scamRisk && (!d.amount.certain || d.amount.value != null)); // a scam's "fee" is not a bill
 
   keepNumbers($('how'), d.how_to || '');
@@ -355,6 +371,7 @@ function render(d, dataUrl) {
   $('disability').textContent = d.disability_note || '';
   setRow('row-disability', !!d.disability_note);
   keepNumbers($('phone'), d.phone || '');
+  if (d.phone && d.verify?.phone?.quote) addChips($('phone'), ['원문에서 확인']);
   setRow('row-phone', !!d.phone);
 
   $('b-ics').hidden = !(d.due.certain && d.due.date && !d.due.overdue && !scamRisk);

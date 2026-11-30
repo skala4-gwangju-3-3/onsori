@@ -276,6 +276,8 @@ const noDigit = (s) => !/\d/.test(half(s));
 
 export function assemble(x, second, today) {
   const checks = [];
+  // per-field verification for the UI, built from the same checks (the checks strings stay as they are)
+  const verify = { amount: { quote: false, twice: false }, due: { quote: false, twice: false }, phone: { quote: false } };
   const amount = { value: x.amount_krw.value, quote: x.amount_krw.evidence_quote, certain: true };
   const due = { date: x.due_date.value, quote: x.due_date.evidence_quote, certain: true, dday: null, overdue: false };
   // a new photo helps when the picture is poor or the reading is shaky; a clean mismatch needs the institution instead
@@ -284,24 +286,24 @@ export function assemble(x, second, today) {
   if (amount.value != null) {
     if (!amountMatches(amount.value, amount.quote)) {
       amount.certain = false; checks.push('금액: 사진 속 글자와 숫자가 맞지 않아 확실하지 않아요.');
-    } else checks.push('금액: 사진 속 글자와 숫자가 맞아요.');
+    } else { verify.amount.quote = true; checks.push('금액: 사진 속 글자와 숫자가 맞아요.'); }
     if (x.amount_krw.confidence === 'low') { amount.certain = false; retake = true; }
   }
   if (due.date) {
     if (!dateMatches(due.date, due.quote, today)) {
       due.certain = false; checks.push('기한: 사진 속 날짜와 맞지 않아 확실하지 않아요.');
-    } else checks.push('기한: 사진 속 날짜와 맞아요.');
+    } else { verify.due.quote = true; checks.push('기한: 사진 속 날짜와 맞아요.'); }
     if (x.due_date.confidence === 'low') { due.certain = false; retake = true; }
   }
 
   if (second) {
     if (amount.value != null || second.amount_krw.value != null) {
       if (amount.value !== second.amount_krw.value) { amount.certain = false; retake = true; checks.push('금액: 두 번 읽은 값이 달라 확실하지 않아요.'); }
-      else checks.push('금액: 두 번 읽어 같은 값이 나왔어요.');
+      else { verify.amount.twice = true; checks.push('금액: 두 번 읽어 같은 값이 나왔어요.'); }
     }
     if (due.date || second.due_date.value) {
       if (due.date !== second.due_date.value) { due.certain = false; retake = true; checks.push('기한: 두 번 읽은 날짜가 달라 확실하지 않아요.'); }
-      else checks.push('기한: 두 번 읽어 같은 날짜가 나왔어요.');
+      else { verify.due.twice = true; checks.push('기한: 두 번 읽어 같은 날짜가 나왔어요.'); }
     }
   }
   // numbers read off a poor photo are never confirmed
@@ -321,9 +323,11 @@ export function assemble(x, second, today) {
     due.overdue = due.dday !== null && due.dday < 0;
     if (due.overdue) checks.push('기한: 오늘 기준으로 이미 지났어요.');
   }
-  // an unconfirmed value leaves nothing behind, not even the quote it was read from
+  // an unconfirmed value leaves nothing behind, not even the quote it was read from, and earns no badge
   if (!amount.certain) { amount.value = null; amount.quote = null; }
   if (!due.certain) { due.date = null; due.quote = null; }
+  if (amount.value == null) verify.amount = { quote: false, twice: false };
+  if (!due.date) verify.due = { quote: false, twice: false };
 
   const scamHigh = x.scam_risk.level === 'high';
   const scamRisk = scamHigh || x.scam_risk.level === 'medium';
@@ -376,6 +380,7 @@ export function assemble(x, second, today) {
     sensitive: x.contains_sensitive,
     inquiry_message: x.inquiry_message,
     checks,
+    verify: { ...verify, phone: { quote: !!phone } },
   };
   // the verified contact is returned as printed; every other field is masked
   return { ...maskDeep({ ...out, phone: null }, out.phone, scamRisk), phone: out.phone };

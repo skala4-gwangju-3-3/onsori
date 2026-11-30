@@ -380,3 +380,30 @@ console.log('visual review checks ok');
   assert.equal(ok.amount.quote, '청구 금액 58,320원'); assert.equal(ok.due.quote, '납부 기한 2026년 12월 10일');
 }
 console.log('frontend audit checks ok');
+
+// ---- verification badges: structured per-field verify ----
+{
+  const { assemble: as } = await import('../api/analyze.js');
+  const T = '2026-11-30';
+  const b = { doc_type: '공과금 고지서', sender: 'S', summary: '요약이에요.', actions: ['내세요.'],
+    due_date: { value: '2026-12-10', evidence_quote: '납부 기한 2026년 12월 10일', confidence: 'high' },
+    amount_krw: { value: 58320, evidence_quote: '청구 금액 58,320원', confidence: 'high' },
+    contact_phone: { value: '1600-0000', evidence_quote: '문의 1600-0000', confidence: 'high' }, how_to_pay_or_apply: null,
+    disability_accommodation_or_preference: null, scam_risk: { level: 'low', reasons: [] },
+    image_quality: { ok: true, problem: null, retake_hint: null }, contains_sensitive: [], inquiry_message: 'm' };
+  // confirmed, one read
+  assert.deepEqual(as(b, null, T).verify, { amount: { quote: true, twice: false }, due: { quote: true, twice: false }, phone: { quote: true } });
+  // confirmed, second read agrees
+  const twice = as({ ...b, amount_krw: { ...b.amount_krw, confidence: 'medium' } }, { amount_krw: b.amount_krw, due_date: b.due_date }, T);
+  assert.deepEqual(twice.verify.amount, { quote: true, twice: true }); assert.deepEqual(twice.verify.due, { quote: true, twice: true });
+  // quote mismatch: uncertain, no badge
+  const mis = as({ ...b, amount_krw: { ...b.amount_krw, value: 58230 } }, null, T);
+  assert.deepEqual(mis.verify.amount, { quote: false, twice: false }); assert.equal(mis.verify.due.quote, true);
+  // second read disagrees: uncertain, no badge even though the quote matched
+  const dis = as(b, { amount_krw: { ...b.amount_krw, value: 58000 }, due_date: b.due_date }, T);
+  assert.equal(dis.amount.certain, false); assert.deepEqual(dis.verify.amount, { quote: false, twice: false });
+  // poor photo: nothing confirmed; unverified phone: no phone badge
+  const blur = as({ ...b, image_quality: { ok: false, problem: 'p', retake_hint: 'h' }, contact_phone: { ...b.contact_phone, evidence_quote: '문의 1600-0001' } }, null, T);
+  assert.deepEqual(blur.verify, { amount: { quote: false, twice: false }, due: { quote: false, twice: false }, phone: { quote: false } });
+}
+console.log('verify badge checks ok');
