@@ -307,6 +307,43 @@ function keepNumbers(el, text) {
 
 function setRow(id, show) { $(id).hidden = !show; }
 
+// Glance card right under the title: due date with a D-day badge, and the amount, each with its verification chips.
+// Hidden for scam risk (the warning speaks instead) and when the document has neither value.
+function renderGlance(d, scamRisk) {
+  const label = d.doc_type === '채용공고' ? '마감' : '기한';
+  const unsure = () => Object.assign(document.createElement('span'), { className: 'unsure', textContent: '확실하지 않음' });
+  const due = $('glance-due'), amount = $('glance-amount');
+  $('glance-due-label').textContent = label;
+  due.replaceChildren(); amount.replaceChildren();
+  const showDue = !d.due.certain || !!d.due.date;
+  const showAmount = !d.amount.certain || d.amount.value != null;
+  if (!d.due.certain) due.append(unsure());
+  else if (d.due.date) {
+    const badge = onsoriDdayBadge(d.due.dday, label);
+    if (badge) {
+      const b = Object.assign(document.createElement('span'), { className: `dday ${badge.tone}` });
+      const shown = Object.assign(document.createElement('span'), { textContent: badge.text });
+      shown.setAttribute('aria-hidden', 'true'); // "D-10" is read as "10일 남음" instead
+      b.append(shown, Object.assign(document.createElement('span'), { className: 'sr-only', textContent: badge.sr }));
+      due.append(b, Object.assign(document.createElement('span'), { className: 'sr-only', textContent: ', ' }));
+    }
+    const [y, m, day] = d.due.date.split('-').map(Number);
+    const sameYear = y === Number((d.today || '').slice(0, 4));
+    due.append(Object.assign(document.createElement('span'), { className: 'big', textContent: `${sameYear ? '' : `${y}년 `}${m}월 ${day}일` }));
+    addChips(due, verifiedLabels(d.verify?.due));
+  }
+  if (!d.amount.certain) amount.append(unsure());
+  else if (d.amount.value != null) {
+    const text = won(d.amount.value);
+    amount.append(Object.assign(document.createElement('span'), { className: text.length > 9 ? 'big long' : 'big', textContent: text }));
+    addChips(amount, verifiedLabels(d.verify?.amount));
+  }
+  $('tile-due').hidden = !showDue;
+  $('tile-amount').hidden = !showAmount;
+  $('glance').hidden = scamRisk || (!showDue && !showAmount);
+  $('glance').classList.toggle('single', showDue !== showAmount); // one tile (a job posting has no amount) takes the full row
+}
+
 // verification badges next to a value; text plus a check mark (never color alone), read together with the value
 const CHECK_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 const verifiedLabels = (v) => [v?.quote && '원문과 일치', v?.twice && '두 번 읽어 일치'].filter(Boolean);
@@ -359,12 +396,13 @@ function render(d, dataUrl) {
       Object.assign(document.createElement('span'), { className: 'sub', textContent: ddayKo(d.due) }));
     addChips(due, verifiedLabels(d.verify?.due));
   }
-  setRow('row-due', !d.due.certain || !!d.due.date);
+  setRow('row-due', false); // shown in the glance card instead
 
   const amount = $('amount');
   if (!d.amount.certain) amount.innerHTML = unsure;
   else if (d.amount.value != null) { amount.textContent = won(d.amount.value); addChips(amount, verifiedLabels(d.verify?.amount)); }
-  setRow('row-amount', !scamRisk && (!d.amount.certain || d.amount.value != null)); // a scam's "fee" is not a bill
+  setRow('row-amount', false); // shown in the glance card instead
+  renderGlance(d, scamRisk);
 
   keepNumbers($('how'), d.how_to || '');
   setRow('row-how', !scamRisk && !!d.how_to);

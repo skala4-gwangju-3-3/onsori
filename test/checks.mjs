@@ -407,3 +407,18 @@ console.log('frontend audit checks ok');
   assert.deepEqual(blur.verify, { amount: { quote: false, twice: false }, due: { quote: false, twice: false }, phone: { quote: false } });
 }
 console.log('verify badge checks ok');
+
+// ---- glance card: D-day badge branches (public/dday.js, shared with the page) ----
+{
+  await import('../public/dday.js');
+  const badge = globalThis.onsoriDdayBadge;
+  assert.deepEqual(badge(10), { text: 'D-10', sr: '10일 남음', tone: 'neutral' });
+  assert.deepEqual(badge(4), { text: 'D-4', sr: '4일 남음', tone: 'neutral' });
+  assert.deepEqual(badge(3), { text: 'D-3', sr: '3일 남음', tone: 'warning' });
+  assert.deepEqual(badge(1), { text: 'D-1', sr: '1일 남음', tone: 'warning' });
+  assert.deepEqual(badge(0), { text: '오늘까지', sr: '오늘까지', tone: 'warning' });
+  assert.deepEqual(badge(-10), { text: '기한 지남', sr: '기한이 10일 지남', tone: 'danger' });
+  assert.deepEqual(badge(-2, '마감'), { text: '마감 지남', sr: '마감이 2일 지남', tone: 'danger' });
+  assert.equal(badge(null), null);
+}
+console.log('glance badge checks ok');
