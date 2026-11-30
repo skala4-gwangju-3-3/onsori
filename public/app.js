@@ -24,6 +24,24 @@ rateBtns.forEach((b) => b.addEventListener('click', () => {
   try { localStorage.setItem('onsori.rate', b.dataset.rate); } catch { /* not saved */ }
   if (!result.hidden && current) speak(speechText(current)); // hear the change right away
 }));
+// Low-vision mode: "글자 크게" (1.25x) and "고대비" (black, white, yellow). Home and result screens share each setting.
+const PREFS = { big: { cls: 'big', key: 'onsori.big', name: '글자 크게' }, contrast: { cls: 'hc', key: 'onsori.contrast', name: '고대비' } };
+function applyPref(pref, on, say = false) {
+  document.documentElement.classList.toggle(PREFS[pref].cls, on);
+  document.querySelectorAll(`[data-pref="${pref}"]`).forEach((s) => { s.checked = on; });
+  if (say) announce(`${PREFS[pref].name}를 ${on ? '켰어요' : '껐어요'}`);
+}
+for (const pref of Object.keys(PREFS)) {
+  let saved = null;
+  try { saved = localStorage.getItem(PREFS[pref].key); } catch { /* storage blocked */ }
+  const osDefault = pref === 'contrast' && window.matchMedia?.('(prefers-contrast: more)').matches;
+  applyPref(pref, saved ? saved === 'on' : !!osDefault);
+  document.querySelectorAll(`[data-pref="${pref}"]`).forEach((s) => s.addEventListener('change', () => {
+    applyPref(pref, s.checked, true);
+    try { localStorage.setItem(PREFS[pref].key, s.checked ? 'on' : 'off'); } catch { /* not saved */ }
+    if (!result.hidden) fillLastRow();
+  }));
+}
 autoread.addEventListener('change', () => {
   try { localStorage.setItem('onsori.autoread', autoread.checked ? 'on' : 'off'); } catch { /* not saved, still works this visit */ }
 });
@@ -319,18 +337,20 @@ function renderGlance(d, scamRisk) {
   const showAmount = !d.amount.certain || d.amount.value != null;
   if (!d.due.certain) due.append(unsure());
   else if (d.due.date) {
-    const badge = onsoriDdayBadge(d.due.dday, label);
-    if (badge) {
-      const b = Object.assign(document.createElement('span'), { className: `dday ${badge.tone}` });
-      const shown = Object.assign(document.createElement('span'), { textContent: badge.text });
-      shown.setAttribute('aria-hidden', 'true'); // "D-10" is read as "10일 남음" instead
-      b.append(shown, Object.assign(document.createElement('span'), { className: 'sr-only', textContent: badge.sr }));
-      due.append(b, Object.assign(document.createElement('span'), { className: 'sr-only', textContent: ', ' }));
-    }
     const [y, m, day] = d.due.date.split('-').map(Number);
     const sameYear = y === Number((d.today || '').slice(0, 4));
     due.append(Object.assign(document.createElement('span'), { className: 'big', textContent: `${sameYear ? '' : `${y}년 `}${m}월 ${day}일` }));
-    addChips(due, verifiedLabels(d.verify?.due));
+    // third row, same as the amount tile: D-day badge, then the verification chips
+    const badge = onsoriDdayBadge(d.due.dday, label);
+    let b = null;
+    if (badge) {
+      b = Object.assign(document.createElement('span'), { className: `dday ${badge.tone}` });
+      const shown = Object.assign(document.createElement('span'), { textContent: badge.text });
+      shown.setAttribute('aria-hidden', 'true'); // "D-10" is read as "10일 남음" instead
+      b.append(Object.assign(document.createElement('span'), { className: 'sr-only', textContent: ', ' }), shown,
+        Object.assign(document.createElement('span'), { className: 'sr-only', textContent: badge.sr }));
+    }
+    addChips(due, verifiedLabels(d.verify?.due), b);
   }
   if (!d.amount.certain) amount.append(unsure());
   else if (d.amount.value != null) {
@@ -347,9 +367,10 @@ function renderGlance(d, scamRisk) {
 // verification badges next to a value; text plus a check mark (never color alone), read together with the value
 const CHECK_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 const verifiedLabels = (v) => [v?.quote && '원문과 일치', v?.twice && '두 번 읽어 일치'].filter(Boolean);
-function addChips(el, labels) {
-  if (!labels.length) return;
+function addChips(el, labels, lead = null) {
+  if (!labels.length && !lead) return;
   const box = Object.assign(document.createElement('span'), { className: 'chips' });
+  if (lead) box.append(lead);
   for (const t of labels) {
     const chip = Object.assign(document.createElement('span'), { className: 'vchip', innerHTML: CHECK_SVG });
     chip.append(Object.assign(document.createElement('span'), { className: 'sr-only', textContent: ', ' }), t);
