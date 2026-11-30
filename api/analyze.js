@@ -71,28 +71,39 @@ const RECHECK_SCHEMA = {
 const RECHECK_SYSTEM = `서류 사진에서 두 가지만 다시 읽습니다: 사용자가 지켜야 할 기한(due_date, YYYY-MM-DD)과 내야 할 금액(amount_krw, 원 단위 정수).
 사진에 인쇄된 글자만 근거로 하고, evidence_quote에 인쇄된 그대로 옮깁니다. 안 보이거나 잘렸으면 null과 low로 답합니다. 추측하지 않습니다.`;
 
+// one retry, same model, about 1 s later on 429 / 5xx (529 = overloaded); every attempt gives up after 25 s
+async function post(body) {
+  for (let attempt = 0; ; attempt++) {
+    const r = await fetch(API, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': process.env.ANTHROPIC_API_KEY,
+        'anthropic-version': '2026-10-21',
+      },
+      body,
+      signal: AbortSignal.timeout(25000),
+    });
+    if (r.ok || attempt > 0 || !(r.status === 429 || r.status >= 500)) return r;
+    r.body?.cancel();
+    await new Promise((done) => setTimeout(done, 1000));
+  }
+}
+
 async function callClaude(system, schema, image, mediaType, prompt) {
-  const r = await fetch(API, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      'x-api-key': process.env.ANTHROPIC_API_KEY,
-      'anthropic-version': '2026-10-21',
-    },
-    body: JSON.stringify({
-      model: MODEL,
-      max_tokens: 4000,
-      system,
-      output_config: { effort: 'low', format: { type: 'json_schema', schema } },
-      messages: [{
-        role: 'user',
-        content: [
-          { type: 'image', source: { type: 'base64', media_type: mediaType, data: image } },
-          { type: 'text', text: prompt },
-        ],
-      }],
-    }),
-  });
+  const r = await post(JSON.stringify({
+    model: MODEL,
+    max_tokens: 4000,
+    system,
+    output_config: { effort: 'low', format: { type: 'json_schema', schema } },
+    messages: [{
+      role: 'user',
+      content: [
+        { type: 'image', source: { type: 'base64', media_type: mediaType, data: image } },
+        { type: 'text', text: prompt },
+      ],
+    }],
+  }));
   if (!r.ok) throw new Error(`upstream ${r.status}`);
   const msg = await r.json();
   if (msg.stop_reason === 'refusal' || msg.stop_reason === 'max_tokens') throw new Error(`stop ${msg.stop_reason}`);
@@ -105,13 +116,18 @@ export function todaySeoul(now = new Date()) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(now); // YYYY-MM-DD
 }
 
-// every date printed in the quote (whole numbers only: "105일" is not "10일")
+// full-width digits and marks to ASCII ("５８，３２０" -> "58,320")
+const half = (s) => s.replace(/[０-９，．／－]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+
+// every date printed in the quote (whole numbers only: "105일" is not "10일"); "26.12.10" and "12/10" count too
 export function quoteDates(quote) {
   if (!quote) return [];
-  const full = [...quote.matchAll(/(?<!\d)(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})(?!\d)/g)]
-    .map((m) => ({ y: +m[1], mo: +m[2], d: +m[3] }));
+  const q = half(quote);
+  const full = [...q.matchAll(/(?<!\d)(?:20)?(\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})(?!\d)/g)]
+    .map((m) => ({ y: 2000 + +m[1], mo: +m[2], d: +m[3] }));
   if (full.length) return full;
-  return [...quote.matchAll(/(?<!\d)(\d{1,2})\s*월\s*(\d{1,2})\s*일/g)].map((m) => ({ y: null, mo: +m[1], d: +m[2] }));
+  return [...q.matchAll(/(?<!\d)(\d{1,2})\s*(?:월\s*(\d{1,2})\s*일|\/\s*(\d{1,2})(?!\d))/g)]
+    .map((m) => ({ y: null, mo: +m[1], d: +(m[2] || m[3]) }));
 }
 
 export function dateMatches(value, quote) {
@@ -120,10 +136,14 @@ export function dateMatches(value, quote) {
   return quoteDates(quote).some((q) => (q.y === null || q.y === y) && q.mo === mo && q.d === d);
 }
 
-// exact match against one whole number in the quote ("126,540원" does not vouch for 26540)
+// exact match against one whole number in the quote ("126,540원" does not vouch for 26540); "12만 3,000원" reads as 123000
 export function amountMatches(value, quote) {
   if (value == null || !quote) return false;
-  return (quote.match(/\d[\d,]*/g) || []).some((n) => n.replace(/,/g, '') === String(value));
+  const q = half(quote);
+  const num = (s) => Number(s.replace(/,/g, ''));
+  const plain = (q.match(/\d[\d,]*/g) || []).map(num);
+  const man = [...q.matchAll(/(\d[\d,]*)\s*만(?:\s*(\d[\d,]*))?/g)].map((m) => num(m[1]) * 10000 + (m[2] ? num(m[2]) : 0));
+  return [...plain, ...man].includes(Number(value));
 }
 
 export function dday(value, today) {
@@ -139,14 +159,17 @@ export function mask(s, keepPhone = null) {
   if (typeof s !== 'string') return s;
   const keep = keepPhone ? keepPhone.replace(/\D/g, '') : null;
   return s
-    .replace(/https?:\/\/[^\s)]+/g, '문자 속 링크') // never hand back a clickable/readable URL
-    .replace(/\b(\d{6})\s?-\s?[1-4]\d{6}\b/g, '$1-*******') // resident registration number
+    // never hand back a clickable/readable URL: any scheme case, www. hosts, scheme-less links like bit.ly/abc
+    .replace(/(?:https?:\/\/|www\.)[^\s)]+|\b(?:[a-z0-9-]+\.)+[a-z]{2,}\/[^\s)]*/gi, '문자 속 링크')
+    .replace(/\b(\d{6})\s?-\s?[1-8]\d{6}\b/g, '$1-*******') // resident / foreign registration number
+    .replace(/\b(\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))\s?[1-8]\d{6}\b/g, '$1-*******') // same, no hyphen
     .replace(/\b\d{4} \d{4} \d{4} \d{4}\b/g, (m) => last4(m.replace(/\D/g, ''))) // card number with spaces
     .replace(/\b\d{2,6}(?:-\d{2,8}){2,4}\b/g, (m) => {
       const digits = m.replace(/-/g, '');
       if (/^0\d{1,2}-\d{3,4}-\d{4}$/.test(m)) return digits === keep ? m : m.replace(/\d(?=[\d-]*-)/g, '*'); // phone
       return digits.length < 11 ? m : last4(digits); // account / card: keep last 4
-    });
+    })
+    .replace(/\b\d{10,16}\b/g, (m) => (m === keep ? m : last4(m))); // bare account / card / phone digits
 }
 
 export function maskDeep(v, keepPhone = null) {
@@ -169,36 +192,63 @@ export function rateLimited(ip, now = Date.now()) {
   return recent.length > LIMIT;
 }
 
+// first printed number only ("02-123-4567(내선 2)" -> "02-123-4567"), and only if its digits are in the quote
+export function verifiedPhone(value, quote) {
+  const m = value && quote && half(value).match(/\+?\d[\d\s).-]*\d/);
+  if (!m) return null;
+  const digits = m[0].replace(/\D/g, '');
+  if (digits.length < 8 || digits.length > 12) return null;
+  return half(quote).replace(/\D/g, '').includes(digits) ? m[0] : null;
+}
+
 const RETAKE_DEFAULT = '글자가 잘 안 보여요. 서류 전체가 화면에 들어오게 하고, 밝은 곳에서 다시 찍어 주세요.';
+const CHECK_HINT = '숫자를 확실히 읽지 못했어요. 기한과 금액은 기관에 확인해 주세요.';
+const OVERDUE = '기한이 지났어요. 기관에 문의하세요.';
+const BILLS = ['공과금 고지서', '세금·보험료'];
+// a sentence ends with a Hangul syllable and . ! ?, so "2026. 12. 5." stays in one piece
+const sentences = (s) => s.split(/(?<=[가-힣][.!?])\s+/);
+const noDigit = (s) => !/\d/.test(s);
 
 export function assemble(x, second, today) {
   const checks = [];
   const amount = { value: x.amount_krw.value, quote: x.amount_krw.evidence_quote, certain: true };
   const due = { date: x.due_date.value, quote: x.due_date.evidence_quote, certain: true, dday: null, overdue: false };
+  // a new photo helps when the picture is poor or the reading is shaky; a clean mismatch needs the institution instead
+  let retake = !x.image_quality.ok;
 
   if (amount.value != null) {
     if (!amountMatches(amount.value, amount.quote)) {
       amount.certain = false; checks.push('금액: 사진 속 글자와 숫자가 맞지 않아 확실하지 않아요.');
     } else checks.push('금액: 사진 속 글자와 숫자가 맞아요.');
-    if (x.amount_krw.confidence === 'low') amount.certain = false;
+    if (x.amount_krw.confidence === 'low') { amount.certain = false; retake = true; }
+  } else if (BILLS.includes(x.doc_type)) {
+    amount.certain = false; checks.push('금액: 고지서인데 금액을 찾지 못해 확실하지 않아요.');
   }
   if (due.date) {
     if (!dateMatches(due.date, due.quote)) {
       due.certain = false; checks.push('기한: 사진 속 날짜와 맞지 않아 확실하지 않아요.');
     } else checks.push('기한: 사진 속 날짜와 맞아요.');
-    if (x.due_date.confidence === 'low') due.certain = false;
+    if (x.due_date.confidence === 'low') { due.certain = false; retake = true; }
   }
 
   if (second) {
     if (amount.value != null || second.amount_krw.value != null) {
-      if (amount.value !== second.amount_krw.value) { amount.certain = false; checks.push('금액: 두 번 읽은 값이 달라 확실하지 않아요.'); }
+      if (amount.value !== second.amount_krw.value) { amount.certain = false; retake = true; checks.push('금액: 두 번 읽은 값이 달라 확실하지 않아요.'); }
       else checks.push('금액: 두 번 읽어 같은 값이 나왔어요.');
     }
     if (due.date || second.due_date.value) {
-      if (due.date !== second.due_date.value) { due.certain = false; checks.push('기한: 두 번 읽은 날짜가 달라 확실하지 않아요.'); }
+      if (due.date !== second.due_date.value) { due.certain = false; retake = true; checks.push('기한: 두 번 읽은 날짜가 달라 확실하지 않아요.'); }
       else checks.push('기한: 두 번 읽어 같은 날짜가 나왔어요.');
     }
   }
+  // numbers read off a poor photo are never confirmed
+  if (!x.image_quality.ok) {
+    if (amount.value != null) amount.certain = false;
+    due.certain = false;
+    checks.push('사진: 글자가 잘 안 보여 숫자를 확정하지 않았어요.');
+  }
+  // on a retake, a missing date means "not readable", not "not there"
+  if (retake && !due.date) due.certain = false;
 
   if (due.date && due.certain) {
     due.dday = dday(due.date, today);
@@ -209,33 +259,46 @@ export function assemble(x, second, today) {
   if (!due.certain) due.date = null;
 
   const scamHigh = x.scam_risk.level === 'high';
-  const phoneOk = x.contact_phone.value && x.contact_phone.confidence !== 'low' && !scamHigh;
+  const scamRisk = scamHigh || x.scam_risk.level === 'medium';
+  const phone = x.contact_phone.confidence !== 'low' && !scamRisk
+    ? verifiedPhone(x.contact_phone.value, x.contact_phone.evidence_quote) : null;
   const uncertain = !amount.certain || !due.certain;
-  const status = !x.image_quality.ok || uncertain ? 'retake' : 'ok';
-  // unverified numbers must not come back through the free-text action list
-  let actions = x.actions;
+  const status = retake ? 'retake' : uncertain ? 'check' : 'ok';
+
+  let { actions, summary, how_to_pay_or_apply: howTo } = x;
+  // a passed deadline: no "pay by <date>" sentence survives
+  if (due.overdue) {
+    const fix = (list) => [...new Set(list.map((t) => (quoteDates(t).length ? OVERDUE : t)))];
+    actions = fix(actions);
+    if (howTo) howTo = fix(sentences(howTo)).join(' ');
+  }
+  // unverified numbers must not come back through free text
   if (uncertain) {
-    actions = actions.filter((a) => !/\d/.test(a));
-    if (!actions.length) actions = ['다시 찍은 뒤 기한과 금액을 확인하세요.'];
+    actions = actions.filter(noDigit);
+    if (!actions.length) actions = [status === 'retake' ? '다시 찍은 뒤 기한과 금액을 확인하세요.' : '기관에 기한과 금액을 확인하세요.'];
+    summary = sentences(summary).filter(noDigit).join(' ')
+      || `${x.sender ? `${x.sender}에서 보낸 ` : ''}${x.doc_type === '기타' ? '서류' : x.doc_type}예요.`;
+    if (howTo) howTo = sentences(howTo).filter(noDigit).join(' ') || null;
   }
 
   const out = {
     status,
-    retake_hint: status === 'retake' ? (x.image_quality.retake_hint || RETAKE_DEFAULT) : null,
+    retake_hint: status === 'retake' ? (x.image_quality.retake_hint || RETAKE_DEFAULT) : status === 'check' ? CHECK_HINT : null,
     today,
     doc_type: x.doc_type,
     sender: x.sender,
-    summary: x.summary,
+    summary,
     actions,
     due,
     amount,
-    phone: phoneOk ? x.contact_phone.value : null,
-    how_to: x.how_to_pay_or_apply,
+    phone,
+    how_to: howTo,
     disability_note: x.disability_accommodation_or_preference,
     scam: {
       level: x.scam_risk.level,
       reasons: x.scam_risk.reasons,
-      advice: scamHigh ? '문자나 종이에 적힌 링크를 누르거나 그 번호로 전화하지 마세요. 기관의 공식 번호를 직접 찾아 확인하세요.' : null,
+      advice: scamHigh ? '문자나 종이에 적힌 링크를 누르거나 그 번호로 전화하지 마세요. 기관의 공식 번호를 직접 찾아 확인하세요.'
+        : scamRisk ? '확실하지 않지만 주의가 필요해요. 링크를 누르거나 전화하기 전에 기관의 공식 번호로 먼저 확인하세요.' : null,
     },
     sensitive: x.contains_sensitive,
     inquiry_message: x.inquiry_message,
@@ -269,7 +332,7 @@ export default async function handler(req, res) {
       : null;
     return send(res, t0, 200, assemble(x, second, todaySeoul()));
   } catch (e) {
-    const reason = /^(upstream \d+|stop \w+|parse)$/.test(e.message) ? e.message : 'error';
+    const reason = e.name === 'TimeoutError' ? 'timeout' : /^(upstream \d+|stop \w+|parse)$/.test(e.message) ? e.message : 'error';
     return send(res, t0, 502, { error: '서류를 읽지 못했어요. 잠시 후 다시 해 주세요.' }, reason);
   }
 }
