@@ -103,7 +103,10 @@ assert.equal(mismatch.how_to, '자동이체도 돼요.');
 assert.ok(mismatch.actions.every((a) => !/\d/.test(a)));
 assert.equal(assemble({ ...base, amount_krw: { value: 120000, evidence_quote: '12만원', confidence: 'high' } }, null, '2026-11-23').status, 'ok');
 const noAmount = assemble({ ...base, amount_krw: { value: null, evidence_quote: null, confidence: 'medium' } }, null, '2026-11-23');
-assert.equal(noAmount.status, 'check'); assert.equal(noAmount.amount.certain, false);
+// round 2: a clean bill with no amount stays ok (a tax notice may print none); only a retake makes it uncertain
+assert.equal(noAmount.status, 'ok'); assert.equal(noAmount.amount.certain, true); assert.ok(noAmount.actions.length);
+const noAmountBlur = assemble({ ...base, amount_krw: { value: null, evidence_quote: null, confidence: 'medium' }, image_quality: { ok: false, problem: 'p', retake_hint: 'h' } }, null, '2026-11-23');
+assert.equal(noAmountBlur.status, 'retake'); assert.equal(noAmountBlur.amount.certain, false);
 assert.equal(assemble({ ...base, doc_type: '채용공고', amount_krw: { value: null, evidence_quote: null, confidence: 'high' } }, null, '2026-11-23').status, 'ok');
 
 // overdue: no dated instruction survives
@@ -144,3 +147,93 @@ assert.equal(res.code, 502); assert.equal(sent.length, 2);
 globalThis.fetch = realFetch;
 if (env === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = env;
 console.log('checks ok');
+
+// ---- round 2 (re-verification inputs) ----
+{
+  const { dateMatches: dm, mentionsDate, mask: mk, verifiedPhone: vp, assemble: as, post } = await import('../api/analyze.js');
+  // 1. yearless dates only vouch for the next occurrence within a year, and fractions are not dates
+  assert.equal(dm('2025-12-10', '12/10까지', '2026-11-30'), false);
+  assert.equal(dm('2026-12-10', '12/10까지', '2026-11-30'), true);
+  assert.equal(dm('2027-01-10', '1월 10일', '2026-11-30'), true);
+  assert.equal(dm('2026-11-15', '11월 15일', '2026-11-30'), false);
+  assert.equal(dm('2027-01-02', '1/2 페이지', '2026-11-30'), false);
+  assert.equal(dm('2027-03-04', '3/4분기', '2026-11-30'), false);
+  assert.equal(dm('2027-02-30', '2/30', '2026-11-30'), false);
+  assert.equal(dm('2025-12-10', '2025.12.10', '2026-11-30'), true); // a printed year still counts when overdue
+  const yearless = { doc_type: '공과금 고지서', sender: 'S', summary: '요약이에요.', actions: ['12월 10일까지 내세요.'],
+    due_date: { value: '2025-12-10', evidence_quote: '12/10까지', confidence: 'high' },
+    amount_krw: { value: 5000, evidence_quote: '5,000원', confidence: 'high' },
+    contact_phone: { value: null, evidence_quote: null, confidence: 'high' }, how_to_pay_or_apply: null,
+    disability_accommodation_or_preference: null, scam_risk: { level: 'low', reasons: [] },
+    image_quality: { ok: true, problem: null, retake_hint: null }, contains_sensitive: [], inquiry_message: 'm' };
+  const y1 = as(yearless, null, '2026-11-30');
+  assert.equal(y1.due.certain, false); assert.equal(y1.due.overdue, false); assert.equal(y1.status, 'check');
+
+  // 2. the verified contact survives masking whole
+  assert.equal(mk('문의 0507-1234-5678', '0507-1234-5678'), '문의 0507-1234-5678');
+  assert.equal(mk('문의 +82-10-1234-5678', '+82-10-1234-5678'), '문의 +82-10-1234-5678');
+  const c1 = as({ ...yearless, due_date: { value: '2026-12-10', evidence_quote: '2026.12.10', confidence: 'high' },
+    contact_phone: { value: '0507-1234-5678', evidence_quote: '문의 0507-1234-5678', confidence: 'high' } }, null, '2026-11-30');
+  assert.equal(c1.phone, '0507-1234-5678');
+  const c2 = as({ ...yearless, due_date: { value: '2026-12-10', evidence_quote: '2026.12.10', confidence: 'high' },
+    contact_phone: { value: '+82-10-1234-5678', evidence_quote: '+82-10-1234-5678', confidence: 'high' } }, null, '2026-11-30');
+  assert.equal(c2.phone, '+82-10-1234-5678');
+
+  // 3. phone shapes; trailing numbers are not absorbed
+  assert.equal(vp('1600-0000 24시간', '고객센터 1600-0000 24시간 상담'), '1600-0000');
+  assert.equal(vp('02-123-4567 09:00~18:00', '문의 02-123-4567 09:00~18:00'), '02-123-4567');
+  assert.equal(vp('126', '국세청 126'), '126');
+  assert.equal(vp('1355', '국민연금 1355'), '1355');
+  assert.equal(vp('126', '요금 1,126원'), null);
+  assert.equal(vp('(02)123-4567', '(02)123-4567'), '(02)123-4567');
+  { const t = Date.now(); mk('a-'.repeat(10000) + 'b', null, true); mk('a-'.repeat(10000)); assert.ok(Date.now() - t < 300, 'link regex must stay linear'); }
+  assert.equal(vp('010-1234-5678', '문의 010-1234-5679'), null);
+
+  // 4. full-width digits count as digits in the uncertain-number filter
+  const fw = as({ ...yearless, due_date: { value: '2026-12-10', evidence_quote: '2026.12.10', confidence: 'high' },
+    amount_krw: { value: 5000, evidence_quote: '4,000원', confidence: 'high' }, actions: ['５,０００원을 내세요.', '기관에 문의하세요.'] }, null, '2026-11-30');
+  assert.deepEqual(fw.actions, ['기관에 문의하세요.']);
+
+  // 5. overdue: only sentences about the due date (or "N일까지") are replaced; a later seizure date stays
+  assert.equal(mentionsDate('10일까지 내세요.', '2026-11-10'), true);
+  assert.equal(mentionsDate('12.10까지 내세요.', '2026-12-10'), true);
+  assert.equal(mentionsDate('12월 20일 이후 압류될 수 있어요.', '2026-12-10'), false);
+  const od = as({ ...yearless, summary: '11월 10일까지 내야 하는 고지서예요.',
+    due_date: { value: '2026-11-10', evidence_quote: '2026.11.10', confidence: 'high' },
+    actions: ['11월 10일까지 5,000원을 내세요.', '10일까지 못 내면 연체료가 붙어요.', '12월 20일 이후 압류될 수 있어요.'] }, null, '2026-11-30');
+  assert.equal(od.due.overdue, true);
+  assert.deepEqual(od.actions, ['기한이 지났어요. 기관에 문의하세요.', '12월 20일 이후 압류될 수 있어요.']);
+  assert.equal(od.summary, '기한이 지났어요. 기관에 문의하세요.');
+
+  // 6. no amount on a clean tax notice: ok, to-dos kept
+  const tax = as({ ...yearless, doc_type: '세금·보험료', due_date: { value: '2026-12-10', evidence_quote: '2026.12.10', confidence: 'high' },
+    amount_krw: { value: null, evidence_quote: null, confidence: 'high' } }, null, '2026-11-30');
+  assert.equal(tax.status, 'ok'); assert.ok(tax.actions.length);
+
+  // 8. masking: no false links or IDs on amounts; scam links masked even without a path
+  assert.equal(mk('요금은 www.kepco.co.kr 에서 확인'), '요금은 www.kepco.co.kr 에서 확인');
+  assert.equal(mk('요금은 www.kepco.co.kr 에서 확인', null, true), '요금은 문자 속 링크 에서 확인');
+  assert.equal(mk('사용량 123.kWh/월'), '사용량 123.kWh/월');
+  assert.equal(mk('보증금 100000-5000000원'), '보증금 100000-5000000원');
+  assert.equal(mk('총액 1234567890원'), '총액 1234567890원');
+  assert.equal(mk('주소 dlv-kr.top 접속', null, true), '주소 문자 속 링크 접속');
+  assert.equal(mk('이력서는 recruit@example.com 으로', null, true), '이력서는 recruit@example.com 으로');
+  assert.equal(mk('주민번호 ９９１２３１－１２３４５６７'), '주민번호 991231-*******');
+  assert.equal(mk('주민번호 991231–1234567'), '주민번호 991231-*******');
+  assert.equal(mk('결제 bit.ly/3kQ9aZ'), '결제 문자 속 링크');
+
+  // 9. scam medium/high: phone numbers and links never reach the to-do list
+  const sc = as({ ...yearless, scam_risk: { level: 'medium', reasons: ['r'] }, due_date: { value: null, evidence_quote: null, confidence: 'high' },
+    amount_krw: { value: null, evidence_quote: null, confidence: 'high' }, doc_type: '등기·택배 안내',
+    actions: ['070-1234-5678로 전화하세요.', 'dlv-kr.top 에서 신청하세요.', '1588-0000으로 확인하세요.'] }, null, '2026-11-30');
+  assert.ok(sc.actions.every((a) => !/\d{3,}/.test(a) && !/dlv-kr/.test(a)), JSON.stringify(sc.actions));
+
+  // 7. shared deadline: with under 10 s left the retry is skipped
+  const realFetch2 = globalThis.fetch; let calls = 0;
+  globalThis.fetch = async () => { calls++; return new Response('{}', { status: 503 }); };
+  calls = 0; await post('{}', Date.now() + 5000); assert.equal(calls, 1);
+  calls = 0; await post('{}', Date.now() + 40000); assert.equal(calls, 2);
+  await assert.rejects(post('{}', Date.now() - 1), { name: 'TimeoutError' });
+  globalThis.fetch = realFetch2;
+}
+console.log('round 2 checks ok');

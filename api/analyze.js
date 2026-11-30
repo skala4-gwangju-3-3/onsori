@@ -71,9 +71,12 @@ const RECHECK_SCHEMA = {
 const RECHECK_SYSTEM = `서류 사진에서 두 가지만 다시 읽습니다: 사용자가 지켜야 할 기한(due_date, YYYY-MM-DD)과 내야 할 금액(amount_krw, 원 단위 정수).
 사진에 인쇄된 글자만 근거로 하고, evidence_quote에 인쇄된 그대로 옮깁니다. 안 보이거나 잘렸으면 null과 low로 답합니다. 추측하지 않습니다.`;
 
-// one retry, same model, about 1 s later on 429 / 5xx (529 = overloaded); every attempt gives up after 25 s
-async function post(body) {
+// one retry, same model, about 1 s later on 429 / 5xx (529 = overloaded); each attempt gets min(25 s, time left)
+// before the request-wide deadline, and the retry is skipped when less than 10 s is left
+export async function post(body, deadline) {
   for (let attempt = 0; ; attempt++) {
+    const left = deadline - Date.now();
+    if (left <= 0) throw new DOMException('deadline', 'TimeoutError');
     const r = await fetch(API, {
       method: 'POST',
       headers: {
@@ -82,15 +85,16 @@ async function post(body) {
         'anthropic-version': '2026-10-21',
       },
       body,
-      signal: AbortSignal.timeout(25000),
+      signal: AbortSignal.timeout(Math.min(25000, left)),
     });
     if (r.ok || attempt > 0 || !(r.status === 429 || r.status >= 500)) return r;
+    if (deadline - Date.now() < 10000) return r;
     r.body?.cancel();
     await new Promise((done) => setTimeout(done, 1000));
   }
 }
 
-async function callClaude(system, schema, image, mediaType, prompt) {
+async function callClaude(system, schema, image, mediaType, prompt, deadline) {
   const r = await post(JSON.stringify({
     model: MODEL,
     max_tokens: 4000,
@@ -103,7 +107,7 @@ async function callClaude(system, schema, image, mediaType, prompt) {
         { type: 'text', text: prompt },
       ],
     }],
-  }));
+  }), deadline);
   if (!r.ok) throw new Error(`upstream ${r.status}`);
   const msg = await r.json();
   if (msg.stop_reason === 'refusal' || msg.stop_reason === 'max_tokens') throw new Error(`stop ${msg.stop_reason}`);
@@ -126,14 +130,45 @@ export function quoteDates(quote) {
   const full = [...q.matchAll(/(?<!\d)(?:20)?(\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})(?!\d)/g)]
     .map((m) => ({ y: 2000 + +m[1], mo: +m[2], d: +m[3] }));
   if (full.length) return full;
-  return [...q.matchAll(/(?<!\d)(\d{1,2})\s*(?:월\s*(\d{1,2})\s*일|\/\s*(\d{1,2})(?!\d))/g)]
+  // "1/2 페이지" and "3/4분기" are fractions, not dates
+  return [...q.matchAll(/(?<!\d)(\d{1,2})\s*(?:월\s*(\d{1,2})\s*일|\/\s*(\d{1,2})(?!\d)(?!\s*(?:페이지|쪽|분기|장)))/g)]
     .map((m) => ({ y: null, mo: +m[1], d: +(m[2] || m[3]) }));
 }
 
-export function dateMatches(value, quote) {
+const validDay = (y, mo, d) => {
+  const t = new Date(Date.UTC(y, mo - 1, d));
+  return t.getUTCMonth() === mo - 1 && t.getUTCDate() === d;
+};
+
+// a yearless quote ("12/10까지", "12월 5일") only vouches for its next occurrence: 0 <= D-day < 365
+export function dateMatches(value, quote, today = todaySeoul()) {
   if (!value) return false;
   const [y, mo, d] = value.split('-').map(Number);
-  return quoteDates(quote).some((q) => (q.y === null || q.y === y) && q.mo === mo && q.d === d);
+  if (!validDay(y, mo, d)) return false;
+  return quoteDates(quote).some((q) => {
+    if (q.mo !== mo || q.d !== d) return false;
+    if (q.y !== null) return q.y === y;
+    const dd = dday(value, today);
+    return dd !== null && dd >= 0 && dd < 365;
+  });
+}
+
+// every date a sentence mentions, with or without a year, plus a bare "10일까지"
+function mentionedDates(t) {
+  const q = half(t);
+  return [
+    ...[...q.matchAll(/(?<!\d)(?:20)?(\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})(?!\d)/g)]
+      .map((m) => ({ y: 2000 + +m[1], mo: +m[2], d: +m[3] })),
+    ...[...q.matchAll(/(?<![\d.])(\d{1,2})\s*(?:월\s*(\d{1,2})\s*일|[./]\s*(\d{1,2})(?=\s*까지))/g)]
+      .map((m) => ({ y: null, mo: +m[1], d: +(m[2] || m[3]) })),
+    ...[...q.matchAll(/(?<!월\s*)(?<![\d./])(\d{1,2})\s*일\s*까지/g)].map((m) => ({ y: null, mo: null, d: +m[1] })),
+  ];
+}
+
+// does the sentence point at this ISO date (and not at some other date such as a later seizure date)?
+export function mentionsDate(t, iso) {
+  const [y, mo, d] = iso.split('-').map(Number);
+  return mentionedDates(t).some((m) => (m.y === null || m.y === y) && (m.mo === null || m.mo === mo) && m.d === d);
 }
 
 // exact match against one whole number in the quote ("126,540원" does not vouch for 26540); "12만 3,000원" reads as 123000
@@ -154,28 +189,36 @@ export function dday(value, today) {
 
 const last4 = (digits) => `${'*'.repeat(digits.length - 4)}${digits.slice(-4)}`;
 
-// keepPhone: the institution contact, the only phone number left readable
-export function mask(s, keepPhone = null) {
+// a host needs a letter in every label and a 2+ letter TLD ("123.kWh/월" is not a link); never the domain of an e-mail
+const HOST = String.raw`(?<![@\w.-])(?:(?=[a-z0-9-]*[a-z])[a-z0-9-]+\.)+[a-z]{2,}`; // one way to split a label: linear time
+const LINK = new RegExp(String.raw`\bhttps?:\/\/[^\s)]+|${HOST}\/[^\s)]*`, 'gi');
+const LINK_STRICT = new RegExp(String.raw`\bwww\.[^\s)]+|${HOST}(?![\w-]|@)`, 'gi');
+const NOT_WON = String.raw`(?!\s*원)`; // digits right before 원 are an amount, never an ID
+
+// keepPhone: the institution contact, the only phone number left readable.
+// strictLinks (scam medium/high): bare domains and www. hosts go too; a low-risk bill keeps its official site address.
+export function mask(s, keepPhone = null, strictLinks = false) {
   if (typeof s !== 'string') return s;
   const keep = keepPhone ? keepPhone.replace(/\D/g, '') : null;
-  return s
-    // never hand back a clickable/readable URL: any scheme case, www. hosts, scheme-less links like bit.ly/abc
-    .replace(/(?:https?:\/\/|www\.)[^\s)]+|\b(?:[a-z0-9-]+\.)+[a-z]{2,}\/[^\s)]*/gi, '문자 속 링크')
-    .replace(/\b(\d{6})\s?-\s?[1-8]\d{6}\b/g, '$1-*******') // resident / foreign registration number
-    .replace(/\b(\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))\s?[1-8]\d{6}\b/g, '$1-*******') // same, no hyphen
+  let out = half(s).replace(LINK, '문자 속 링크');
+  if (strictLinks) out = out.replace(LINK_STRICT, '문자 속 링크');
+  return out
+    .replace(new RegExp(String.raw`\b(\d{6})\s?[-–—]\s?[1-8]\d{6}\b${NOT_WON}`, 'g'), '$1-*******') // resident / foreign number
+    .replace(new RegExp(String.raw`\b(\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))\s?[1-8]\d{6}\b${NOT_WON}`, 'g'), '$1-*******')
     .replace(/\b\d{4} \d{4} \d{4} \d{4}\b/g, (m) => last4(m.replace(/\D/g, ''))) // card number with spaces
-    .replace(/\b\d{2,6}(?:-\d{2,8}){2,4}\b/g, (m) => {
+    .replace(new RegExp(String.raw`\b\d{2,6}(?:-\d{2,8}){2,4}\b${NOT_WON}`, 'g'), (m) => {
       const digits = m.replace(/-/g, '');
-      if (/^0\d{1,2}-\d{3,4}-\d{4}$/.test(m)) return digits === keep ? m : m.replace(/\d(?=[\d-]*-)/g, '*'); // phone
+      if (digits === keep) return m; // the verified contact (0507-…, +82-…) stays whole
+      if (/^0\d{1,2}-\d{3,4}-\d{4}$/.test(m)) return m.replace(/\d(?=[\d-]*-)/g, '*'); // phone
       return digits.length < 11 ? m : last4(digits); // account / card: keep last 4
     })
-    .replace(/\b\d{10,16}\b/g, (m) => (m === keep ? m : last4(m))); // bare account / card / phone digits
+    .replace(new RegExp(String.raw`\b\d{10,16}\b${NOT_WON}`, 'g'), (m) => (m === keep ? m : last4(m))); // bare long digits
 }
 
-export function maskDeep(v, keepPhone = null) {
-  if (typeof v === 'string') return mask(v, keepPhone);
-  if (Array.isArray(v)) return v.map((x) => maskDeep(x, keepPhone));
-  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, maskDeep(x, keepPhone)]));
+export function maskDeep(v, keepPhone = null, strictLinks = false) {
+  if (typeof v === 'string') return mask(v, keepPhone, strictLinks);
+  if (Array.isArray(v)) return v.map((x) => maskDeep(x, keepPhone, strictLinks));
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, maskDeep(x, keepPhone, strictLinks)]));
   return v;
 }
 
@@ -192,13 +235,19 @@ export function rateLimited(ip, now = Date.now()) {
   return recent.length > LIMIT;
 }
 
-// first printed number only ("02-123-4567(내선 2)" -> "02-123-4567"), and only if its digits are in the quote
+// Korean phone shapes: +82, 0507, area/mobile, 15xx/16xx/18xx-xxxx; short public numbers (126, 1355) only when asked.
+// A number never absorbs trailing digits ("1600-0000 24시간", "02-123-4567 09:00").
+const PHONE_LONG = String.raw`\+82[-.\s]?\d{1,2}[-.\s]?\d{3,4}[-.\s]?\d{4}|0507[-.\s]?\d{3,4}[-.\s]?\d{4}|\(?0\d{1,2}[-.\s)]\s?\d{3,4}[-.\s]\d{4}|0\d{9,10}|1[5-9]\d{2}[-.\s]?\d{4}`;
+const phoneRe = (short) => new RegExp(String.raw`(?<![\d+,.])(?:${PHONE_LONG}${short ? '|1\\d{2,3}' : ''})(?!\d|,\d|\s*원)`, 'g');
+const digitsOf = (s) => s.replace(/\D/g, '');
+
+// first printed number only ("02-123-4567(내선 2)" -> "02-123-4567"), and only if the quote prints that same number
 export function verifiedPhone(value, quote) {
-  const m = value && quote && half(value).match(/\+?\d[\d\s).-]*\d/);
-  if (!m) return null;
-  const digits = m[0].replace(/\D/g, '');
-  if (digits.length < 8 || digits.length > 12) return null;
-  return half(quote).replace(/\D/g, '').includes(digits) ? m[0] : null;
+  if (!value || !quote) return null;
+  const v = half(value).match(phoneRe(true));
+  if (!v) return null;
+  const want = digitsOf(v[0]);
+  return (half(quote).match(phoneRe(true)) || []).some((p) => digitsOf(p) === want) ? v[0] : null;
 }
 
 const RETAKE_DEFAULT = '글자가 잘 안 보여요. 서류 전체가 화면에 들어오게 하고, 밝은 곳에서 다시 찍어 주세요.';
@@ -207,7 +256,7 @@ const OVERDUE = '기한이 지났어요. 기관에 문의하세요.';
 const BILLS = ['공과금 고지서', '세금·보험료'];
 // a sentence ends with a Hangul syllable and . ! ?, so "2026. 12. 5." stays in one piece
 const sentences = (s) => s.split(/(?<=[가-힣][.!?])\s+/);
-const noDigit = (s) => !/\d/.test(s);
+const noDigit = (s) => !/\d/.test(half(s));
 
 export function assemble(x, second, today) {
   const checks = [];
@@ -221,11 +270,9 @@ export function assemble(x, second, today) {
       amount.certain = false; checks.push('금액: 사진 속 글자와 숫자가 맞지 않아 확실하지 않아요.');
     } else checks.push('금액: 사진 속 글자와 숫자가 맞아요.');
     if (x.amount_krw.confidence === 'low') { amount.certain = false; retake = true; }
-  } else if (BILLS.includes(x.doc_type)) {
-    amount.certain = false; checks.push('금액: 고지서인데 금액을 찾지 못해 확실하지 않아요.');
   }
   if (due.date) {
-    if (!dateMatches(due.date, due.quote)) {
+    if (!dateMatches(due.date, due.quote, today)) {
       due.certain = false; checks.push('기한: 사진 속 날짜와 맞지 않아 확실하지 않아요.');
     } else checks.push('기한: 사진 속 날짜와 맞아요.');
     if (x.due_date.confidence === 'low') { due.certain = false; retake = true; }
@@ -247,8 +294,11 @@ export function assemble(x, second, today) {
     due.certain = false;
     checks.push('사진: 글자가 잘 안 보여 숫자를 확정하지 않았어요.');
   }
-  // on a retake, a missing date means "not readable", not "not there"
+  // on a retake, a missing date means "not readable", not "not there"; a bill with no amount likewise
   if (retake && !due.date) due.certain = false;
+  if (retake && amount.value == null && BILLS.includes(x.doc_type)) {
+    amount.certain = false; checks.push('금액: 고지서인데 금액을 읽지 못해 확실하지 않아요.');
+  }
 
   if (due.date && due.certain) {
     due.dday = dday(due.date, today);
@@ -266,12 +316,15 @@ export function assemble(x, second, today) {
   const status = retake ? 'retake' : uncertain ? 'check' : 'ok';
 
   let { actions, summary, how_to_pay_or_apply: howTo } = x;
-  // a passed deadline: no "pay by <date>" sentence survives
+  // a passed deadline: sentences about that date (or "N일까지") give way; other dates (a later seizure date) stay
   if (due.overdue) {
-    const fix = (list) => [...new Set(list.map((t) => (quoteDates(t).length ? OVERDUE : t)))];
+    const fix = (list) => [...new Set(list.map((t) => (mentionsDate(t, due.date) ? OVERDUE : t)))];
     actions = fix(actions);
     if (howTo) howTo = fix(sentences(howTo)).join(' ');
+    summary = fix(sentences(summary)).join(' ');
   }
+  // scam medium/high: no phone number survives in the to-do list (links are masked below)
+  if (scamRisk) actions = actions.map((t) => half(t).replace(phoneRe(false), '문자 속 번호'));
   // unverified numbers must not come back through free text
   if (uncertain) {
     actions = actions.filter(noDigit);
@@ -304,7 +357,8 @@ export function assemble(x, second, today) {
     inquiry_message: x.inquiry_message,
     checks,
   };
-  return maskDeep(out, out.phone);
+  // the verified contact is returned as printed; every other field is masked
+  return { ...maskDeep({ ...out, phone: null }, out.phone, scamRisk), phone: out.phone };
 }
 
 // Logs carry only status, latency and an error category: never images, document text or model output.
@@ -324,11 +378,12 @@ export default async function handler(req, res) {
   if (!process.env.ANTHROPIC_API_KEY) return send(res, t0, 500, { error: '지금은 서류를 읽을 수 없어요. 잠시 후 다시 해 주세요.' });
 
   try {
-    const x = await callClaude(SYSTEM, SCHEMA, image, mediaType, '이 서류를 읽어 주세요.');
+    const deadline = t0 + 45000; // shared by both reads and any retry; stays under maxDuration 60 s
+    const x = await callClaude(SYSTEM, SCHEMA, image, mediaType, '이 서류를 읽어 주세요.', deadline);
     const needSecond = (x.amount_krw.value != null && x.amount_krw.confidence !== 'high')
       || (x.due_date.value != null && x.due_date.confidence !== 'high');
     const second = needSecond
-      ? await callClaude(RECHECK_SYSTEM, RECHECK_SCHEMA, image, mediaType, '기한과 금액만 다시 읽어 주세요.')
+      ? await callClaude(RECHECK_SYSTEM, RECHECK_SCHEMA, image, mediaType, '기한과 금액만 다시 읽어 주세요.', deadline)
       : null;
     return send(res, t0, 200, assemble(x, second, todaySeoul()));
   } catch (e) {

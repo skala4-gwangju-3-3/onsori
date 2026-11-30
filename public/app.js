@@ -50,7 +50,7 @@ if ('speechSynthesis' in window) {
 let speechCheck = null;
 function speak(text, slower = 0) {
   if (!text) return;
-  if (!('speechSynthesis' in window)) { say(text); return; }
+  if (!('speechSynthesis' in window)) { announce(text); return; }
   speechSynthesis.cancel();
   clearTimeout(speechCheck);
   let started = false;
@@ -63,8 +63,8 @@ function speak(text, slower = 0) {
     if (i === 0) u.onstart = () => { started = true; };
     speechSynthesis.speak(u);
   });
-  // still silent after 2 s (blocked or muted engine): put the text in the status line instead
-  speechCheck = setTimeout(() => { if (!started) say(text); }, 2000);
+  // still silent after 2 s (blocked or muted engine): hand the text to the screen reader instead
+  speechCheck = setTimeout(() => { if (!started) announce(text); }, 2000);
 }
 function hush() {
   clearTimeout(speakTimer);
@@ -118,6 +118,12 @@ function speakAfter(ms, text) {
   speakTimer = setTimeout(() => speak(text), ms + 80);
 }
 const say = (msg) => { status.textContent = msg; };
+// screen-reader-only live region: long read-outs stay off the visible status line
+const announce = (msg) => {
+  const live = $('sr-live');
+  live.textContent = '';
+  setTimeout(() => { live.textContent = msg; }, 50); // clear first so the same text is announced again
+};
 
 // Formatting
 const won = (n) => `${n.toLocaleString('ko-KR')}원`;
@@ -163,8 +169,8 @@ const loading = $('loading'), steps = [...$('steps').children];
 const STEP_AT = [0, 1500, 4000];
 let run = 0; // bumped on every start and cancel, so a late answer from an old run is ignored
 let ctrl = null, tick = null, lastBlob = null;
-// voice when auto-read is on, else the status line so a screen reader reads it
-const notify = (msg, after = 0) => (autoread.checked ? speakAfter(after, msg) : say(msg));
+// voice when auto-read is on, else the hidden live region so a screen reader reads it
+const notify = (msg, after = 0) => (autoread.checked ? speakAfter(after, msg) : announce(msg));
 
 function showLoading() {
   home.hidden = true;
@@ -230,7 +236,7 @@ async function analyze(blob) {
     if (my !== run) return;
     $('loading-img').src = dataUrl;
     $('loading-img').hidden = false;
-    timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, 50000); // server: 25 s per upstream try, 60 s per request
+    timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, 55000); // server gives up at 45 s, function limit is 60 s
     const r = await fetch('/api/analyze', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -316,7 +322,7 @@ function render(d, dataUrl) {
   $('phone').textContent = d.phone || '';
   setRow('row-phone', !!d.phone);
 
-  $('b-ics').hidden = !(d.due.certain && d.due.date && !d.due.overdue && !scamHigh);
+  $('b-ics').hidden = !(d.due.certain && d.due.date && !d.due.overdue && !scamRisk);
   $('b-call').hidden = !d.phone || scamRisk;
   if (d.phone) $('b-call').href = `tel:${d.phone.replace(/[^\d+]/g, '')}`;
   $('b-digits').hidden = !((d.amount.value != null && !scamRisk) || d.due.date || d.phone);
@@ -329,7 +335,9 @@ function render(d, dataUrl) {
   fillLastRow();
   $('result-title').focus();
   const ms = signal(scamHigh ? 'scam' : d.status !== 'ok' ? 'retake' : 'ok');
-  notify(speechText(d), ms); // auto-read off: the status line carries scam, retake, due and amount to the screen reader
+  // focus already reads the summary, so the screen reader gets the rest: scam, retake, due date, amount, to-dos
+  if (autoread.checked) speakAfter(ms, speechText(d));
+  else announce(speechText(d, false));
 }
 
 // a button left alone on the last grid row stretches to fill it
@@ -347,11 +355,11 @@ window.addEventListener('resize', () => {
   if (!result.hidden) fillLastRow();
 });
 
-function speechText(d) {
+function speechText(d, withSummary = true) {
   const parts = [];
   if (d.status === 'retake') parts.push(`다시 찍어 주세요. ${d.retake_hint}`);
   if (d.status === 'check') parts.push(d.retake_hint);
-  parts.push(d.summary);
+  if (withSummary) parts.push(d.summary);
   if (d.scam.level === 'high') parts.push(`주의하세요. 사기일 수 있어요. ${d.scam.advice}`);
   if (d.scam.level === 'medium') parts.push(`주의가 필요해요. ${d.scam.advice}`);
   if (d.due.date && d.due.certain) parts.push(`${d.doc_type === '채용공고' ? '마감' : '기한'}은 ${dateKo(d.due.date)}, ${ddayKo(d.due)}.`);
