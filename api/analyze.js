@@ -130,8 +130,9 @@ export function quoteDates(quote) {
   const full = [...q.matchAll(/(?<!\d)(?:20)?(\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})(?!\d)/g)]
     .map((m) => ({ y: 2000 + +m[1], mo: +m[2], d: +m[3] }));
   if (full.length) return full;
-  // "1/2 페이지" and "3/4분기" are fractions, not dates
-  return [...q.matchAll(/(?<!\d)(\d{1,2})\s*(?:월\s*(\d{1,2})\s*일|\/\s*(\d{1,2})(?!\d)(?!\s*(?:페이지|쪽|분기|장)))/g)]
+  // yearless: "M월 D일", or "M/D" / "M.D" only when followed by date context ("12/10까지", "12.10(목)");
+  // fractions and counts ("1/3회차", "2/3 이상") and tails of longer dates ("1999/12/10") are not dates
+  return [...q.matchAll(/(?<![\d/.])(\d{1,2})\s*(?:월\s*(\d{1,2})\s*일|[/.]\s*(\d{1,2})(?!\d)(?=\s*(?:까지|마감|\(|[월화수목금토일]요일|납부|기한)))/g)]
     .map((m) => ({ y: null, mo: +m[1], d: +(m[2] || m[3]) }));
 }
 
@@ -140,7 +141,8 @@ const validDay = (y, mo, d) => {
   return t.getUTCMonth() === mo - 1 && t.getUTCDate() === d;
 };
 
-// a yearless quote ("12/10까지", "12월 5일") only vouches for its next occurrence: 0 <= D-day < 365
+// a yearless quote ("12/10까지", "12월 5일") only vouches for a date from 60 days ago to 180 days ahead;
+// a passed one stays passed (never "364일 남았어요"), anything further is left uncertain
 export function dateMatches(value, quote, today = todaySeoul()) {
   if (!value) return false;
   const [y, mo, d] = value.split('-').map(Number);
@@ -149,7 +151,7 @@ export function dateMatches(value, quote, today = todaySeoul()) {
     if (q.mo !== mo || q.d !== d) return false;
     if (q.y !== null) return q.y === y;
     const dd = dday(value, today);
-    return dd !== null && dd >= 0 && dd < 365;
+    return dd !== null && dd >= -60 && dd <= 180;
   });
 }
 
@@ -177,7 +179,8 @@ export function amountMatches(value, quote) {
   const q = half(quote);
   const num = (s) => Number(s.replace(/,/g, ''));
   const plain = (q.match(/\d[\d,]*/g) || []).map(num);
-  const man = [...q.matchAll(/(\d[\d,]*)\s*만(?:\s*(\d[\d,]*))?/g)].map((m) => num(m[1]) * 10000 + (m[2] ? num(m[2]) : 0));
+  // 만 counts only as part of an amount in 원 ("12 만료일", "12.10 만기" are not 120000)
+  const man = [...q.matchAll(/(?<![\d,])(\d[\d,]*)\s*만(?:\s*(\d[\d,]*))?\s*원/g)].map((m) => num(m[1]) * 10000 + (m[2] ? num(m[2]) : 0));
   return [...plain, ...man].includes(Number(value));
 }
 
@@ -193,7 +196,7 @@ const last4 = (digits) => `${'*'.repeat(digits.length - 4)}${digits.slice(-4)}`;
 const HOST = String.raw`(?<![@\w.-])(?:(?=[a-z0-9-]*[a-z])[a-z0-9-]+\.)+[a-z]{2,}`; // one way to split a label: linear time
 const LINK = new RegExp(String.raw`\bhttps?:\/\/[^\s)]+|${HOST}\/[^\s)]*`, 'gi');
 const LINK_STRICT = new RegExp(String.raw`\bwww\.[^\s)]+|${HOST}(?![\w-]|@)`, 'gi');
-const NOT_WON = String.raw`(?!\s*원)`; // digits right before 원 are an amount, never an ID
+const NOT_WON = String.raw`(?!\s*원(?![본하래천]))`; // digits right before 원 (the currency, not 원본/원래) are an amount
 
 // keepPhone: the institution contact, the only phone number left readable.
 // strictLinks (scam medium/high): bare domains and www. hosts go too; a low-risk bill keeps its official site address.
@@ -235,19 +238,24 @@ export function rateLimited(ip, now = Date.now()) {
   return recent.length > LIMIT;
 }
 
-// Korean phone shapes: +82, 0507, area/mobile, 15xx/16xx/18xx-xxxx; short public numbers (126, 1355) only when asked.
+// Korean phone shapes: +82, 0502-0508, area/mobile, 15xx/16xx/18xx-xxxx. Short public numbers (126, 1355) are
+// handled in verifiedPhone, and only when the whole value is that short number.
 // A number never absorbs trailing digits ("1600-0000 24시간", "02-123-4567 09:00").
-const PHONE_LONG = String.raw`\+82[-.\s]?\d{1,2}[-.\s]?\d{3,4}[-.\s]?\d{4}|0507[-.\s]?\d{3,4}[-.\s]?\d{4}|\(?0\d{1,2}[-.\s)]\s?\d{3,4}[-.\s]\d{4}|0\d{9,10}|1[5-9]\d{2}[-.\s]?\d{4}`;
-const phoneRe = (short) => new RegExp(String.raw`(?<![\d+,.])(?:${PHONE_LONG}${short ? '|1\\d{2,3}' : ''})(?!\d|,\d|\s*원)`, 'g');
+const PHONE_LONG = String.raw`\+82[-.\s]?\d{1,2}[-.\s]?\d{3,4}[-.\s]?\d{4}|050[2-8][-.\s]?\d{3,4}[-.\s]?\d{4}|\(?0\d{1,2}[-.\s)]\s?\d{3,4}[-.\s]\d{4}|0\d{9,10}|1[5-9]\d{2}[-.\s]?\d{4}`;
+const phoneRe = () => new RegExp(String.raw`(?<![\d+,]|\d\.)(?:${PHONE_LONG})(?!\d|,\d|\s*원(?![본하래천]))`, 'g');
 const digitsOf = (s) => s.replace(/\D/g, '');
 
 // first printed number only ("02-123-4567(내선 2)" -> "02-123-4567"), and only if the quote prints that same number
 export function verifiedPhone(value, quote) {
   if (!value || !quote) return null;
-  const v = half(value).match(phoneRe(true));
+  const v = half(value).match(phoneRe()) || half(value).match(/^\D*(1\d{2,3})\D*$/)?.slice(1);
   if (!v) return null;
   const want = digitsOf(v[0]);
-  return (half(quote).match(phoneRe(true)) || []).some((p) => digitsOf(p) === want) ? v[0] : null;
+  // a short number must stand alone in the quote, never as a piece of a longer one ("0505-123-4567")
+  const printed = want.length <= 4
+    ? [...half(quote).matchAll(/(?<![\d+,.-])1\d{2,3}(?![\d-]|,\d|\s*원(?![본하래천]))/g)].map((m) => m[0])
+    : half(quote).match(phoneRe()) || [];
+  return printed.some((p) => digitsOf(p) === want) ? v[0] : null;
 }
 
 const RETAKE_DEFAULT = '글자가 잘 안 보여요. 서류 전체가 화면에 들어오게 하고, 밝은 곳에서 다시 찍어 주세요.';
@@ -316,21 +324,22 @@ export function assemble(x, second, today) {
   const status = retake ? 'retake' : uncertain ? 'check' : 'ok';
 
   let { actions, summary, how_to_pay_or_apply: howTo } = x;
+  const plainSummary = `${x.sender ? `${x.sender}에서 보낸 ` : ''}${x.doc_type === '기타' ? '서류' : x.doc_type}예요.`;
   // a passed deadline: sentences about that date (or "N일까지") give way; other dates (a later seizure date) stay
   if (due.overdue) {
     const fix = (list) => [...new Set(list.map((t) => (mentionsDate(t, due.date) ? OVERDUE : t)))];
     actions = fix(actions);
-    if (howTo) howTo = fix(sentences(howTo)).join(' ');
-    summary = fix(sentences(summary)).join(' ');
+    // the fixed line is said once, in the to-do list; summary and how-to just drop those sentences
+    if (howTo) howTo = sentences(howTo).filter((t) => !mentionsDate(t, due.date)).join(' ') || null;
+    summary = sentences(summary).filter((t) => !mentionsDate(t, due.date)).join(' ') || plainSummary;
   }
   // scam medium/high: no phone number survives in the to-do list (links are masked below)
-  if (scamRisk) actions = actions.map((t) => half(t).replace(phoneRe(false), '문자 속 번호'));
+  if (scamRisk) actions = actions.map((t) => half(t).replace(phoneRe(), '문자 속 번호'));
   // unverified numbers must not come back through free text
   if (uncertain) {
     actions = actions.filter(noDigit);
     if (!actions.length) actions = [status === 'retake' ? '다시 찍은 뒤 기한과 금액을 확인하세요.' : '기관에 기한과 금액을 확인하세요.'];
-    summary = sentences(summary).filter(noDigit).join(' ')
-      || `${x.sender ? `${x.sender}에서 보낸 ` : ''}${x.doc_type === '기타' ? '서류' : x.doc_type}예요.`;
+    summary = sentences(summary).filter(noDigit).join(' ') || plainSummary;
     if (howTo) howTo = sentences(howTo).filter(noDigit).join(' ') || null;
   }
 

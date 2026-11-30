@@ -48,9 +48,10 @@ if ('speechSynthesis' in window) {
 }
 
 let speechCheck = null;
-function speak(text, slower = 0) {
+// srText: what the screen reader gets if speech fails (the result screen leaves out the summary focus already reads)
+function speak(text, slower = 0, srText = text) {
   if (!text) return;
-  if (!('speechSynthesis' in window)) { announce(text); return; }
+  if (!('speechSynthesis' in window)) { announce(srText); return; }
   speechSynthesis.cancel();
   clearTimeout(speechCheck);
   let started = false;
@@ -64,7 +65,7 @@ function speak(text, slower = 0) {
     speechSynthesis.speak(u);
   });
   // still silent after 2 s (blocked or muted engine): hand the text to the screen reader instead
-  speechCheck = setTimeout(() => { if (!started) announce(text); }, 2000);
+  speechCheck = setTimeout(() => { if (!started) announce(srText); }, 2000);
 }
 function hush() {
   clearTimeout(speakTimer);
@@ -113,17 +114,20 @@ function signal(kind) {
   }
   return Math.ceil((t - actx.currentTime) * 1000);
 }
-function speakAfter(ms, text) {
+function speakAfter(ms, text, srText = text) {
   clearTimeout(speakTimer);
-  speakTimer = setTimeout(() => speak(text), ms + 80);
+  speakTimer = setTimeout(() => speak(text, 0, srText), ms + 80);
 }
 const say = (msg) => { status.textContent = msg; };
 // screen-reader-only live region: long read-outs stay off the visible status line
+let liveTimer = null;
 const announce = (msg) => {
-  const live = $('sr-live');
-  live.textContent = '';
-  setTimeout(() => { live.textContent = msg; }, 50); // clear first so the same text is announced again
+  clearTimeout(liveTimer);
+  $('sr-live').textContent = '';
+  liveTimer = setTimeout(() => { $('sr-live').textContent = msg; }, 50); // clear first so the same text is announced again
 };
+// leaving a result (clear, retake, cancel) must not leave its read-out behind
+const clearLive = () => { clearTimeout(liveTimer); clearTimeout(speechCheck); $('sr-live').textContent = ''; };
 
 // Formatting
 const won = (n) => `${n.toLocaleString('ko-KR')}원`;
@@ -262,6 +266,7 @@ async function analyze(blob) {
 }
 
 $('b-cancel').addEventListener('click', () => {
+  clearLive();
   run++;
   ctrl?.abort();
   busy = false;
@@ -336,7 +341,7 @@ function render(d, dataUrl) {
   $('result-title').focus();
   const ms = signal(scamHigh ? 'scam' : d.status !== 'ok' ? 'retake' : 'ok');
   // focus already reads the summary, so the screen reader gets the rest: scam, retake, due date, amount, to-dos
-  if (autoread.checked) speakAfter(ms, speechText(d));
+  if (autoread.checked) speakAfter(ms, speechText(d), speechText(d, false));
   else announce(speechText(d, false));
 }
 
@@ -440,6 +445,7 @@ $('b-copy').addEventListener('click', async () => {
 });
 $('b-again').addEventListener('click', () => {
   hush();
+  clearLive();
   result.hidden = true;
   home.hidden = false;
   say('');
@@ -449,6 +455,7 @@ $('b-again').addEventListener('click', () => {
 });
 $('b-clear').addEventListener('click', () => {
   hush();
+  clearLive();
   current = null;
   lastBlob = null;
   ['retake-hint', 'doc-type', 'result-title', 'scam-advice', 'due', 'amount', 'how', 'disability', 'phone'].forEach((id) => { $(id).textContent = ''; });

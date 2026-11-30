@@ -113,7 +113,7 @@ assert.equal(assemble({ ...base, doc_type: '채용공고', amount_krw: { value: 
 const overdue = assemble({ ...base, actions: ['12월 10일까지 58,320원을 내세요.', '2026. 12. 10.까지 은행에 내세요.', '자동이체도 돼요.'],
   how_to_pay_or_apply: '12월 10일까지 은행에서 내세요. 자동이체도 돼요.' }, null, '2026-12-12');
 assert.deepEqual(overdue.actions, ['기한이 지났어요. 기관에 문의하세요.', '자동이체도 돼요.']);
-assert.equal(overdue.how_to, '기한이 지났어요. 기관에 문의하세요. 자동이체도 돼요.');
+assert.equal(overdue.how_to, '자동이체도 돼요.'); // round 3: the fixed line lives in the to-do list only
 assert.deepEqual(assemble(base, null, '2026-11-23').actions, ['a']);
 
 // scam medium: no call, a milder warning
@@ -155,7 +155,7 @@ console.log('checks ok');
   assert.equal(dm('2025-12-10', '12/10까지', '2026-11-30'), false);
   assert.equal(dm('2026-12-10', '12/10까지', '2026-11-30'), true);
   assert.equal(dm('2027-01-10', '1월 10일', '2026-11-30'), true);
-  assert.equal(dm('2026-11-15', '11월 15일', '2026-11-30'), false);
+  assert.equal(dm('2026-11-15', '11월 15일', '2026-11-30'), true); // round 3: a recently passed yearless date stays passed
   assert.equal(dm('2027-01-02', '1/2 페이지', '2026-11-30'), false);
   assert.equal(dm('2027-03-04', '3/4분기', '2026-11-30'), false);
   assert.equal(dm('2027-02-30', '2/30', '2026-11-30'), false);
@@ -203,7 +203,7 @@ console.log('checks ok');
     actions: ['11월 10일까지 5,000원을 내세요.', '10일까지 못 내면 연체료가 붙어요.', '12월 20일 이후 압류될 수 있어요.'] }, null, '2026-11-30');
   assert.equal(od.due.overdue, true);
   assert.deepEqual(od.actions, ['기한이 지났어요. 기관에 문의하세요.', '12월 20일 이후 압류될 수 있어요.']);
-  assert.equal(od.summary, '기한이 지났어요. 기관에 문의하세요.');
+  assert.equal(od.summary, 'S에서 보낸 공과금 고지서예요.'); // round 3: the fixed line is said once, in the to-do list
 
   // 6. no amount on a clean tax notice: ok, to-dos kept
   const tax = as({ ...yearless, doc_type: '세금·보험료', due_date: { value: '2026-12-10', evidence_quote: '2026.12.10', confidence: 'high' },
@@ -237,3 +237,57 @@ console.log('checks ok');
   globalThis.fetch = realFetch2;
 }
 console.log('round 2 checks ok');
+
+// ---- round 3 (final verification inputs) ----
+{
+  const { dateMatches: dm, mask: mk, verifiedPhone: vp, amountMatches: am, assemble: as } = await import('../api/analyze.js');
+  // 1. short-number fallback never verifies a fragment of a longer number
+  assert.equal(vp('0505-123-4567', '문의 0505-123-4567'), '0505-123-4567');
+  assert.equal(vp('0503-1234-5678', '문의 0503-1234-5678'), '0503-1234-5678');
+  assert.equal(vp('1577 - 1234', '문의 1577 - 1234'), null);
+  assert.equal(vp('T.02-123-4567', 'T.02-123-4567'), '02-123-4567');
+  assert.equal(vp('02-123-4567', 'TEL.02-123-4567'), '02-123-4567');
+  assert.equal(vp('123', '문의 0505-123-4567'), null);
+  assert.equal(vp('1355', '국민연금 1355'), '1355');
+  for (const v of ['0505-123-4567', '0503-1234-5678', 'T.02-123-4567']) assert.ok(!['123', '1234'].includes(vp(v, `문의 ${v}`)));
+
+  // 2. yearless dates: allow-listed shapes only, -60..+180 days, a passed one stays passed
+  const T = '2026-11-30';
+  assert.equal(dm('2026-12-10', '1999/12/10', T), false);
+  assert.equal(dm('2027-01-03', '분납 1/3회차', T), false);
+  assert.equal(dm('2027-02-03', '2/3 이상', T), false);
+  assert.equal(dm('2026-12-10', '12/10(목)', T), true);
+  assert.equal(dm('2026-12-10', '12.10 마감', T), true);
+  assert.equal(dm('2026-12-10', '12/10', T), false); // no date context
+  assert.equal(dm('2026-11-29', '11/29까지', T), true);
+  assert.equal(dm('2027-11-29', '11/29까지', T), false); // never "364일 남았어요"
+  assert.equal(dm('2027-07-01', '7월 1일', T), false); // beyond 180 days
+  assert.equal(dm('2026-12-10', '2026.12.10', T), true);
+  const base3 = { doc_type: '공과금 고지서', sender: 'S', summary: '요약이에요.', actions: ['11월 29일까지 내세요.'],
+    due_date: { value: '2026-11-29', evidence_quote: '11/29까지', confidence: 'high' },
+    amount_krw: { value: 5000, evidence_quote: '5,000원', confidence: 'high' },
+    contact_phone: { value: null, evidence_quote: null, confidence: 'high' }, how_to_pay_or_apply: null,
+    disability_accommodation_or_preference: null, scam_risk: { level: 'low', reasons: [] },
+    image_quality: { ok: true, problem: null, retake_hint: null }, contains_sensitive: [], inquiry_message: 'm' };
+  const passed = as(base3, null, T);
+  assert.equal(passed.due.overdue, true); assert.equal(passed.due.dday, -1);
+  const far = as({ ...base3, due_date: { value: '2027-11-29', evidence_quote: '11/29까지', confidence: 'high' } }, null, T);
+  assert.equal(far.due.certain, false); assert.equal(far.due.date, null);
+
+  // 3. 원본/원래 is not the currency: IDs next to it are still masked
+  assert.equal(mk('주민등록번호 991231-1234567 원본 지참'), '주민등록번호 991231-******* 원본 지참');
+  assert.equal(mk('계좌 110-123-456789 원래 계좌'), '계좌 ********6789 원래 계좌');
+  assert.equal(mk('보증금 100000-5000000원'), '보증금 100000-5000000원');
+
+  // 5. overdue: the fixed line appears once; summary falls back to sender + type
+  const od3 = as({ ...base3, summary: '11월 29일까지 내야 해요.', how_to_pay_or_apply: '11월 29일까지 은행에 내세요.' }, null, T);
+  const all = [od3.summary, od3.how_to || '', ...od3.actions].join(' ');
+  assert.equal(all.split('기한이 지났어요').length - 1, 1);
+  assert.equal(od3.summary, 'S에서 보낸 공과금 고지서예요.'); assert.equal(od3.how_to, null);
+
+  // 6. 만-amount parsing stays linear on long digit runs
+  { const t = Date.now(); am(1, '1,'.repeat(20000) + '만'); am(1, '1'.repeat(40000) + '만'); assert.ok(Date.now() - t < 300, 'man regex must stay linear'); }
+  assert.equal(am(120000, '12만원'), true); assert.equal(am(123000, '12만 3,000원'), true);
+  assert.equal(am(120000, '12 만료일'), false); assert.equal(am(100000, '납부기한 12.10 만기'), false); assert.equal(am(50012, '5만 12월 10일'), false);
+}
+console.log('round 3 checks ok');
