@@ -336,3 +336,30 @@ console.log('round 3 checks ok');
   assert.equal(vp('국번없이 126', '국세상담센터 국번없이 126'), '126');
 }
 console.log('round 4 checks ok');
+
+// ---- visual review fixes ----
+{
+  const { assemble: as } = await import('../api/analyze.js');
+  const T = '2026-11-30';
+  const b = { doc_type: '공과금 고지서', sender: 'S', summary: '전기요금 청구서예요.',
+    actions: ['12월 10일까지 58,320원을 내세요.', '기한이 지나면 연체료 1.5%가 더해지니 기한 안에 내세요.', '자동이체를 신청하면 할인받을 수 있어요.'],
+    due_date: { value: '2026-12-10', evidence_quote: '납부 기한 2026년 12월 10일', confidence: 'high' },
+    amount_krw: { value: 58320, evidence_quote: '청구 금액 58,320원', confidence: 'high' },
+    contact_phone: { value: '1600-0000', evidence_quote: '1600-0000', confidence: 'high' }, how_to_pay_or_apply: '기한 전에 은행에서 내세요. 자동이체도 돼요.',
+    disability_accommodation_or_preference: null, scam_risk: { level: 'low', reasons: [] },
+    image_quality: { ok: true, problem: null, retake_hint: null }, contains_sensitive: [], inquiry_message: 'm' };
+  // only the amount is unconfirmed: the hint and fallback name only the amount
+  const amt = as({ ...b, amount_krw: { ...b.amount_krw, value: 58230 } }, null, T);
+  assert.equal(amt.status, 'check'); assert.equal(amt.retake_hint, '숫자를 확실히 읽지 못했어요. 금액은 기관에 확인해 주세요.');
+  const dueOnly = as({ ...b, due_date: { ...b.due_date, evidence_quote: '납부 기한 2026년 12월 11일' } }, null, T);
+  assert.equal(dueOnly.retake_hint, '숫자를 확실히 읽지 못했어요. 기한은 기관에 확인해 주세요.');
+  const both = as({ ...b, actions: ['12월 10일까지 58,230원을 내세요.'], amount_krw: { ...b.amount_krw, value: 58230 }, due_date: { ...b.due_date, evidence_quote: '납부 기한 2026년 12월 11일' } }, null, T);
+  assert.equal(both.retake_hint, '숫자를 확실히 읽지 못했어요. 기한과 금액은 기관에 확인해 주세요.');
+  assert.deepEqual(both.actions, ['기관에 기한과 금액을 확인하세요.']);
+  // overdue: "기한 안에 / 기한 전에" sentences are stale too
+  const od = as({ ...b, due_date: { value: '2026-11-20', evidence_quote: '납부 기한 2026년 11월 20일', confidence: 'high' },
+    actions: ['11월 20일까지 58,320원을 내세요.', '기한이 지나면 연체료 1.5%가 더해지니 기한 안에 내세요.', '자동이체를 신청하면 할인받을 수 있어요.'] }, null, T);
+  assert.deepEqual(od.actions, ['기한이 지났어요. 기관에 문의하세요.', '자동이체를 신청하면 할인받을 수 있어요.']);
+  assert.equal(od.how_to, '자동이체도 돼요.');
+}
+console.log('visual review checks ok');

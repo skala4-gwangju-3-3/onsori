@@ -279,6 +279,20 @@ $('b-cancel').addEventListener('click', () => {
 });
 $('b-retry').addEventListener('click', () => { unlockSpeech(); analyze(lastBlob); });
 
+// phone numbers never break at their hyphen ("1577-" / "0000"); the text itself is unchanged for screen readers
+const PHONE_IN_TEXT = /\+?\d{2,4}(?:[-.]\d{3,4}){1,2}/g;
+function keepNumbers(el, text) {
+  const parts = [];
+  let at = 0;
+  for (const m of text.matchAll(PHONE_IN_TEXT)) {
+    parts.push(text.slice(at, m.index), Object.assign(document.createElement('span'), { className: 'nowrap', textContent: m[0] }));
+    at = m.index + m[0].length;
+  }
+  parts.push(text.slice(at));
+  el.replaceChildren(...parts);
+  return el;
+}
+
 function setRow(id, show) { $(id).hidden = !show; }
 
 function render(d, dataUrl) {
@@ -304,7 +318,7 @@ function render(d, dataUrl) {
     $('scam-reasons').replaceChildren(...d.scam.reasons.map((t) => Object.assign(document.createElement('li'), { textContent: t })));
   }
 
-  $('actions').replaceChildren(...d.actions.map((t) => Object.assign(document.createElement('li'), { textContent: t })));
+  $('actions').replaceChildren(...d.actions.map((t) => keepNumbers(document.createElement('li'), t)));
   setRow('row-actions', d.actions.length > 0);
 
   const due = $('due');
@@ -323,11 +337,11 @@ function render(d, dataUrl) {
   else if (d.amount.value != null) amount.textContent = won(d.amount.value);
   setRow('row-amount', !scamRisk && (!d.amount.certain || d.amount.value != null)); // a scam's "fee" is not a bill
 
-  $('how').textContent = d.how_to || '';
+  keepNumbers($('how'), d.how_to || '');
   setRow('row-how', !scamRisk && !!d.how_to);
   $('disability').textContent = d.disability_note || '';
   setRow('row-disability', !!d.disability_note);
-  $('phone').textContent = d.phone || '';
+  keepNumbers($('phone'), d.phone || '');
   setRow('row-phone', !!d.phone);
 
   $('b-ics').hidden = !(d.due.certain && d.due.date && !d.due.overdue && !scamRisk);

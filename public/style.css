@@ -93,6 +93,7 @@ main:focus-visible, h2:focus-visible { outline: none; }
 }
 .secondary { color: var(--text-secondary); }
 .danger { color: var(--danger); }
+.nowrap { white-space: nowrap; }
 .caution { color: var(--warning); } /* scam risk medium: same layout as high, milder color */
 .lead { font-size: 20px; line-height: 30px; margin-top: var(--space-2); }
 .note { margin-top: var(--space-2); font-size: 16px; }

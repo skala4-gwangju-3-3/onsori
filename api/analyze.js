@@ -263,7 +263,11 @@ export function verifiedPhone(value, quote) {
 }
 
 const RETAKE_DEFAULT = '글자가 잘 안 보여요. 서류 전체가 화면에 들어오게 하고, 밝은 곳에서 다시 찍어 주세요.';
-const CHECK_HINT = '숫자를 확실히 읽지 못했어요. 기한과 금액은 기관에 확인해 주세요.';
+// the hint names only what is actually unconfirmed
+const checkWhat = (amountOk, dueOk) => (!amountOk && !dueOk ? '기한과 금액' : !amountOk ? '금액' : '기한');
+const CHECK_HINT = (what) => `숫자를 확실히 읽지 못했어요. ${what}은 기관에 확인해 주세요.`;
+// after the deadline, "pay within the deadline" sentences are as stale as the date itself
+const WITHIN_DUE = /기한\s*(?:안에|전에|까지|내에?|내로)/;
 const OVERDUE = '기한이 지났어요. 기관에 문의하세요.';
 const BILLS = ['공과금 고지서', '세금·보험료'];
 // a sentence ends with a Hangul syllable and . ! ?, so "2026. 12. 5." stays in one piece
@@ -331,25 +335,27 @@ export function assemble(x, second, today) {
   const plainSummary = `${x.sender ? `${x.sender}에서 보낸 ` : ''}${x.doc_type === '기타' ? '서류' : x.doc_type}예요.`;
   // a passed deadline: sentences about that date (or "N일까지") give way; other dates (a later seizure date) stay
   if (due.overdue) {
-    const fix = (list) => [...new Set(list.map((t) => (mentionsDate(t, due.date) ? OVERDUE : t)))];
+    const stale = (t) => mentionsDate(t, due.date) || WITHIN_DUE.test(t);
+    const fix = (list) => [...new Set(list.map((t) => (stale(t) ? OVERDUE : t)))];
     actions = fix(actions);
     // the fixed line is said once, in the to-do list; summary and how-to just drop those sentences
-    if (howTo) howTo = sentences(howTo).filter((t) => !mentionsDate(t, due.date)).join(' ') || null;
-    summary = sentences(summary).filter((t) => !mentionsDate(t, due.date)).join(' ') || plainSummary;
+    if (howTo) howTo = sentences(howTo).filter((t) => !stale(t)).join(' ') || null;
+    summary = sentences(summary).filter((t) => !stale(t)).join(' ') || plainSummary;
   }
   // scam medium/high: no phone number survives in the to-do list (links are masked below)
   if (scamRisk) actions = actions.map((t) => half(t).replace(phoneRe(), '문자 속 번호'));
   // unverified numbers must not come back through free text
   if (uncertain) {
     actions = actions.filter(noDigit);
-    if (!actions.length) actions = [status === 'retake' ? '다시 찍은 뒤 기한과 금액을 확인하세요.' : '기관에 기한과 금액을 확인하세요.'];
+    const what = checkWhat(amount.certain, due.certain);
+    if (!actions.length) actions = [status === 'retake' ? `다시 찍은 뒤 ${what}을 확인하세요.` : `기관에 ${what}을 확인하세요.`];
     summary = sentences(summary).filter(noDigit).join(' ') || plainSummary;
     if (howTo) howTo = sentences(howTo).filter(noDigit).join(' ') || null;
   }
 
   const out = {
     status,
-    retake_hint: status === 'retake' ? (x.image_quality.retake_hint || RETAKE_DEFAULT) : status === 'check' ? CHECK_HINT : null,
+    retake_hint: status === 'retake' ? (x.image_quality.retake_hint || RETAKE_DEFAULT) : status === 'check' ? CHECK_HINT(checkWhat(amount.certain, due.certain)) : null,
     today,
     doc_type: x.doc_type,
     sender: x.sender,
