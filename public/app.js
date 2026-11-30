@@ -43,28 +43,50 @@ function pickVoice() {
 if ('speechSynthesis' in window) {
   pickVoice();
   speechSynthesis.addEventListener('voiceschanged', pickVoice);
+} else { // in-app browsers: no voice, so results go to the screen and the status line
+  $('autoread-note').textContent = '이 브라우저에서는 소리로 읽어 드릴 수 없어요. 결과는 화면 글자로 보여 드려요.';
 }
 
+let speechCheck = null;
 function speak(text, slower = 0) {
-  if (!('speechSynthesis' in window) || !text) return;
+  if (!text) return;
+  if (!('speechSynthesis' in window)) { say(text); return; }
   speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = 'ko-KR';
-  if (koVoice) u.voice = koVoice;
-  u.rate = rate - slower;
-  speechSynthesis.speak(u);
+  clearTimeout(speechCheck);
+  let started = false;
+  // one utterance per sentence, queued in order: desktop Chrome cuts a long one off after about 15 s
+  text.replace(/([가-힣][.!?])\s+/g, '$1\n').split('\n').forEach((part, i) => {
+    const u = new SpeechSynthesisUtterance(part);
+    u.lang = 'ko-KR';
+    if (koVoice) u.voice = koVoice;
+    u.rate = rate - slower;
+    if (i === 0) u.onstart = () => { started = true; };
+    speechSynthesis.speak(u);
+  });
+  // still silent after 2 s (blocked or muted engine): put the text in the status line instead
+  speechCheck = setTimeout(() => { if (!started) say(text); }, 2000);
+}
+function hush() {
+  clearTimeout(speakTimer);
+  clearTimeout(speechCheck);
+  window.speechSynthesis?.cancel();
 }
 function unlockSpeech() { // iOS needs the first utterance and the AudioContext inside a tap
   if ('speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance(''));
   try {
     actx = actx || new (window.AudioContext || window.webkitAudioContext)();
-    if (actx.state === 'suspended') actx.resume();
+    resumeAudio();
   } catch { actx = null; }
 }
 
 // Signal tones and vibration: always on, also for screen reader users.
 let actx = null;
 let speakTimer = null;
+// iOS leaves the context 'interrupted' or 'suspended' after the camera, a call or a locked screen
+function resumeAudio() {
+  try { if (actx && (actx.state === 'suspended' || actx.state === 'interrupted')) actx.resume().catch(() => {}); } catch { /* no audio */ }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') resumeAudio(); });
 const SIGNALS = {
   start: { tones: [660], vib: null },
   ok: { tones: [660, 880], vib: 50 },
@@ -170,8 +192,7 @@ function showLoading() {
 }
 function stopLoading() {
   clearInterval(tick);
-  clearTimeout(speakTimer);
-  window.speechSynthesis?.cancel();
+  hush();
   $('steps').setAttribute('aria-busy', 'false');
 }
 function loadingError(msg) {
@@ -181,6 +202,7 @@ function loadingError(msg) {
   ['loader', 'steps', 'elapsed'].forEach((id) => { $(id).hidden = true; });
   $('loading-msg').textContent = msg;
   $('loading-error').hidden = false;
+  $('b-retry').hidden = !lastBlob; // nothing to retry after a failed sample download or an unreadable file
   $('b-cancel').textContent = '처음으로';
   $('loading-msg').focus();
   if (autoread.checked) speak(msg);
@@ -192,17 +214,23 @@ async function analyze(blob) {
   if (busy) return;
   busy = true;
   const my = ++run;
-  window.speechSynthesis?.cancel();
+  hush();
   say('');
   showLoading();
   notify('사진을 받았어요. 10초쯤 걸려요.', signal('start'));
   ctrl = new AbortController();
+  let timer = null, timedOut = false;
   try {
+    lastBlob = null; // a failed sample download must not leave the previous photo behind for "다시 해 보기"
     lastBlob = await blob;
-    const { dataUrl, base64 } = await toJpeg(lastBlob);
+    const { dataUrl, base64 } = await toJpeg(lastBlob).catch(() => {
+      lastBlob = null;
+      throw new Error('사진을 열지 못했어요. 다른 사진으로 해 주세요.');
+    });
     if (my !== run) return;
     $('loading-img').src = dataUrl;
     $('loading-img').hidden = false;
+    timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, 50000); // server: 25 s per upstream try, 60 s per request
     const r = await fetch('/api/analyze', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -211,20 +239,18 @@ async function analyze(blob) {
     });
     const data = await r.json().catch(() => ({}));
     if (my !== run) return;
+    if (timedOut) throw new Error();
     if (!r.ok) throw new Error(data.error || (r.status === 413 ? '사진이 너무 커요.' : '서류를 읽지 못했어요. 잠시 후 다시 해 주세요.'));
-    // on a retake, a missing date (or a missing amount on a bill) means "not readable", not "not there"
-    if (data.status === 'retake') {
-      if (!data.due.date) data.due.certain = false;
-      if (data.amount.value == null && ['공과금 고지서', '세금·보험료'].includes(data.doc_type)) data.amount.certain = false;
-    }
     current = data;
     stopLoading();
     loading.hidden = true;
     render(data, dataUrl);
   } catch (e) {
     if (my !== run) return;
-    loadingError(e.message && /[가-힣]/.test(e.message) ? e.message : '연결이 끊겼어요. 잠시 후 다시 해 주세요.');
+    loadingError(timedOut ? '시간이 너무 오래 걸려요. 잠시 후 다시 해 주세요.'
+      : e.message && /[가-힣]/.test(e.message) ? e.message : '연결이 끊겼어요. 잠시 후 다시 해 주세요.');
   } finally {
+    clearTimeout(timer);
     if (my === run) busy = false;
   }
 }
@@ -248,14 +274,18 @@ function render(d, dataUrl) {
   result.hidden = false;
   say('');
 
-  $('retake').hidden = d.status !== 'retake';
+  // retake: the photo is poor; check: the photo is fine but a number did not match, so ask the institution
+  $('retake').hidden = d.status === 'ok';
+  $('retake-title').textContent = d.status === 'check' ? '기관에 확인해 주세요' : '다시 찍어 주세요';
   $('retake-hint').textContent = d.retake_hint || '';
   $('doc-type').textContent = d.sender ? `${d.doc_type} · ${d.sender}` : d.doc_type;
   $('result-title').textContent = d.summary;
 
   const scamHigh = d.scam.level === 'high';
-  $('scam').hidden = !scamHigh;
-  if (scamHigh) {
+  const scamRisk = scamHigh || d.scam.level === 'medium'; // medium: same blocks, milder words
+  $('scam').hidden = !scamRisk;
+  if (scamRisk) {
+    $('scam-title').textContent = scamHigh ? '사기일 수 있어요' : '주의가 필요해요';
     $('scam-advice').textContent = d.scam.advice;
     $('scam-reasons').replaceChildren(...d.scam.reasons.map((t) => Object.assign(document.createElement('li'), { textContent: t })));
   }
@@ -265,8 +295,9 @@ function render(d, dataUrl) {
 
   const due = $('due');
   $('due-label').textContent = d.doc_type === '채용공고' ? '마감' : '기한';
+  const unsure = `<span class="unsure">확실하지 않음. ${d.status === 'check' ? '기관에 확인하세요' : '다시 찍어 주세요'}</span>`;
   if (!d.due.certain) {
-    due.innerHTML = '<span class="unsure">확실하지 않음. 다시 찍어 주세요</span>';
+    due.innerHTML = unsure;
   } else if (d.due.date) {
     due.innerHTML = '';
     due.append(dateKo(d.due.date), Object.assign(document.createElement('span'), { className: 'sub', textContent: ddayKo(d.due) }));
@@ -274,21 +305,21 @@ function render(d, dataUrl) {
   setRow('row-due', !d.due.certain || !!d.due.date);
 
   const amount = $('amount');
-  if (!d.amount.certain) amount.innerHTML = '<span class="unsure">확실하지 않음. 다시 찍어 주세요</span>';
+  if (!d.amount.certain) amount.innerHTML = unsure;
   else if (d.amount.value != null) amount.textContent = won(d.amount.value);
-  setRow('row-amount', !scamHigh && (!d.amount.certain || d.amount.value != null)); // a scam's "fee" is not a bill
+  setRow('row-amount', !scamRisk && (!d.amount.certain || d.amount.value != null)); // a scam's "fee" is not a bill
 
   $('how').textContent = d.how_to || '';
-  setRow('row-how', !scamHigh && !!d.how_to);
+  setRow('row-how', !scamRisk && !!d.how_to);
   $('disability').textContent = d.disability_note || '';
   setRow('row-disability', !!d.disability_note);
   $('phone').textContent = d.phone || '';
   setRow('row-phone', !!d.phone);
 
   $('b-ics').hidden = !(d.due.certain && d.due.date && !d.due.overdue && !scamHigh);
-  $('b-call').hidden = !d.phone;
+  $('b-call').hidden = !d.phone || scamRisk;
   if (d.phone) $('b-call').href = `tel:${d.phone.replace(/[^\d+]/g, '')}`;
-  $('b-digits').hidden = !((d.amount.value != null && !scamHigh) || d.due.date || d.phone);
+  $('b-digits').hidden = !((d.amount.value != null && !scamRisk) || d.due.date || d.phone);
   $('b-copy').hidden = !d.inquiry_message;
 
   $('checks').replaceChildren(...(d.checks.length ? d.checks : ['확인할 숫자가 없는 서류예요.'])
@@ -297,8 +328,8 @@ function render(d, dataUrl) {
 
   fillLastRow();
   $('result-title').focus();
-  const ms = signal(d.scam.level === 'high' ? 'scam' : d.status === 'retake' ? 'retake' : 'ok');
-  if (autoread.checked) speakAfter(ms, speechText(d));
+  const ms = signal(scamHigh ? 'scam' : d.status !== 'ok' ? 'retake' : 'ok');
+  notify(speechText(d), ms); // auto-read off: the status line carries scam, retake, due and amount to the screen reader
 }
 
 // a button left alone on the last grid row stretches to fill it
@@ -319,20 +350,22 @@ window.addEventListener('resize', () => {
 function speechText(d) {
   const parts = [];
   if (d.status === 'retake') parts.push(`다시 찍어 주세요. ${d.retake_hint}`);
+  if (d.status === 'check') parts.push(d.retake_hint);
   parts.push(d.summary);
   if (d.scam.level === 'high') parts.push(`주의하세요. 사기일 수 있어요. ${d.scam.advice}`);
+  if (d.scam.level === 'medium') parts.push(`주의가 필요해요. ${d.scam.advice}`);
   if (d.due.date && d.due.certain) parts.push(`${d.doc_type === '채용공고' ? '마감' : '기한'}은 ${dateKo(d.due.date)}, ${ddayKo(d.due)}.`);
   if (!d.due.certain) parts.push('기한은 확실하지 않아요.');
-  const scamHigh = d.scam.level === 'high';
-  if (!scamHigh && d.amount.value != null && d.amount.certain) parts.push(`금액은 ${won(d.amount.value)}이에요.`);
-  if (!scamHigh && !d.amount.certain) parts.push('금액은 확실하지 않아요.');
+  const scamRisk = d.scam.level === 'high' || d.scam.level === 'medium';
+  if (!scamRisk && d.amount.value != null && d.amount.certain) parts.push(`금액은 ${won(d.amount.value)}이에요.`);
+  if (!scamRisk && !d.amount.certain) parts.push('금액은 확실하지 않아요.');
   if (d.actions.length) parts.push(`해야 할 일. ${d.actions.join(' ')}`);
   return parts.join(' ');
 }
 
 function digitsText(d) {
   const parts = [];
-  if (d.amount.value != null && d.scam.level !== 'high') parts.push(`금액, ${spell(d.amount.value)} 원.`);
+  if (d.amount.value != null && d.scam.level !== 'high' && d.scam.level !== 'medium') parts.push(`금액, ${spell(d.amount.value)} 원.`);
   if (d.due.date) {
     const [y, m, day] = d.due.date.split('-');
     parts.push(`기한, ${spell(y)} 년, ${spell(m)} 월, ${spell(day)} 일.`);
@@ -363,18 +396,23 @@ function ics(d) {
 
 // Events
 $('shoot').addEventListener('click', () => { unlockSpeech(); $('file').click(); });
-$('file').addEventListener('change', (e) => {
+$('pick').addEventListener('click', () => { unlockSpeech(); $('album').click(); });
+[$('file'), $('album')].forEach((input) => input.addEventListener('change', (e) => {
+  resumeAudio(); // the camera app may have interrupted the AudioContext
   const f = e.target.files[0];
   e.target.value = '';
   if (f) analyze(f);
-});
+}));
 document.querySelectorAll('[data-sample]').forEach((b) => b.addEventListener('click', async () => {
   unlockSpeech();
-  analyze(fetch(`samples/${b.dataset.sample}`).then((r) => r.blob()));
+  analyze(fetch(`samples/${b.dataset.sample}`).then((r) => {
+    if (!r.ok) throw new Error();
+    return r.blob();
+  }));
 }));
 
 $('b-replay').addEventListener('click', () => current && speak(speechText(current)));
-$('b-stop').addEventListener('click', () => { clearTimeout(speakTimer); window.speechSynthesis?.cancel(); say('읽기를 멈췄어요.'); });
+$('b-stop').addEventListener('click', () => { hush(); say('읽기를 멈췄어요.'); });
 $('b-digits').addEventListener('click', () => current && speak(digitsText(current), 0.15));
 $('b-ics').addEventListener('click', () => {
   const a = Object.assign(document.createElement('a'), {
@@ -382,7 +420,7 @@ $('b-ics').addEventListener('click', () => {
     download: 'reminder.ics',
   });
   a.click();
-  say('일정 파일을 만들었어요. 3일 전과 1일 전에 알려 드려요.');
+  say('일정 파일을 만들었어요. 파일을 열어 캘린더에 추가해야 알림이 와요.');
 });
 $('b-copy').addEventListener('click', async () => {
   try {
@@ -393,7 +431,7 @@ $('b-copy').addEventListener('click', async () => {
   }
 });
 $('b-again').addEventListener('click', () => {
-  window.speechSynthesis?.cancel();
+  hush();
   result.hidden = true;
   home.hidden = false;
   say('');
@@ -402,12 +440,14 @@ $('b-again').addEventListener('click', () => {
   $('file').click(); // straight back to the camera
 });
 $('b-clear').addEventListener('click', () => {
-  clearTimeout(speakTimer);
-  window.speechSynthesis?.cancel();
+  hush();
   current = null;
+  lastBlob = null;
   ['retake-hint', 'doc-type', 'result-title', 'scam-advice', 'due', 'amount', 'how', 'disability', 'phone'].forEach((id) => { $(id).textContent = ''; });
   ['scam-reasons', 'actions', 'checks'].forEach((id) => $(id).replaceChildren());
   $('preview').removeAttribute('src');
+  $('loading-img').removeAttribute('src');
+  $('loading-img').hidden = true;
   result.hidden = true;
   home.hidden = false;
   say('결과를 지웠어요.');
