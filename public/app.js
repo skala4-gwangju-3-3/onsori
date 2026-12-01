@@ -565,44 +565,72 @@ function fold(line) {
 
 // Events
 // In-app camera with framing guidance. Frames are checked on the device; nothing is sent before the shot.
-// Without getUserMedia, or when the camera is refused, the plain file input (capture) takes over.
-const cam = { stream: null, timer: null, okRun: 0, lastHint: '', lastAt: 0, front: false };
-const small = document.createElement('canvas');
+// Without getUserMedia the plain file input (capture) opens inside the tap; after a refusal, a separate button does.
+const cam = { stream: null, timer: null, opening: false, history: [], runState: '', run: 0, said: '', saidAt: 0, toneState: '', front: false };
+const small = document.createElement('canvas'), cropCanvas = document.createElement('canvas');
+const BACKDROP = () => [document.querySelector('header'), home, document.querySelector('footer')];
+function setInert(on) { BACKDROP().forEach((el) => { if (el) el.inert = on; }); } // focus stays in the camera dialog
 async function openCamera() {
   const stream = await navigator.mediaDevices.getUserMedia({
     video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false,
   });
+  if (cam.stream) { stream.getTracks().forEach((t) => t.stop()); return; } // a second stream never leaks
   cam.stream = stream;
-  cam.front = stream.getVideoTracks()[0]?.getSettings?.().facingMode === 'user';
+  const track = stream.getVideoTracks()[0];
+  cam.front = track?.getSettings?.().facingMode === 'user';
+  track?.addEventListener('ended', () => { cancelCamera(); announce('카메라가 꺼졌어요. 다시 사진 찍기를 눌러 주세요'); });
   const v = $('cam-video');
   v.srcObject = stream;
   v.classList.toggle('mirror', cam.front);
   $('camera').hidden = false;
+  setInert(true);
   enterScreen('camera');
   await v.play();
-  Object.assign(cam, { okRun: 0, lastHint: '', lastAt: 0 });
+  Object.assign(cam, { history: [], runState: '', run: 0, said: '', saidAt: 0, toneState: '' });
   $('cam-hint').focus();
   cam.timer = setInterval(checkFrame, 250);
 }
 function closeCamera() {
-  $('cam-denied').hidden = true;
-  $('cam-shot').hidden = false;
   clearInterval(cam.timer);
   cam.timer = null;
   cam.stream?.getTracks().forEach((t) => t.stop());
   cam.stream = null;
   $('cam-video').srcObject = null;
+  $('cam-denied').hidden = true;
+  $('cam-shot').hidden = false;
   $('camera').hidden = true;
+  setInert(false);
 }
-// big text on screen; voice (auto-read on) or the live region (off); the same line at most every 2.5 s
-function guide(hint, kind) {
-  $('cam-hint').textContent = hint;
+function cancelCamera() {
+  closeCamera();
+  leaveScreen();
+  $('shoot').focus();
+}
+// never interrupt: a line already being spoken is heard to the end
+function speakOnce(text) {
+  if (!('speechSynthesis' in window)) { announce(text); return true; }
+  if (speechSynthesis.speaking) return false;
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'ko-KR';
+  if (koVoice) u.voice = koVoice;
+  u.rate = rate;
+  speechSynthesis.speak(u);
+  return true;
+}
+// guidance after a state holds for two frames; a tone only when the state changes; the same line again after 2.5 s
+function guide(r) {
+  cam.run = r.state === cam.runState ? cam.run + 1 : 1;
+  cam.runState = r.state;
+  if (cam.run < 2) return;
+  $('cam-hint').textContent = r.hint;
+  if (r.state !== cam.toneState) {
+    cam.toneState = r.state;
+    signal(r.state === 'ok' ? 'cam_ok' : ['dark', 'blur', 'none'].includes(r.state) ? 'cam_issue' : 'cam_move');
+  }
   const now = Date.now();
-  if (hint === cam.lastHint && now - cam.lastAt < 2500) return;
-  cam.lastHint = hint;
-  cam.lastAt = now;
-  signal(kind);
-  if (autoread.checked) speak(hint, 0, hint); else announce(hint);
+  if (r.hint === cam.said && now - cam.saidAt < 2500) return;
+  const spoken = autoread.checked ? speakOnce(r.hint) : (announce(r.hint), true);
+  if (spoken) { cam.said = r.hint; cam.saidAt = now; }
 }
 function drawBox(r) {
   const c = $('cam-box'), v = $('cam-video');
@@ -622,39 +650,59 @@ function drawBox(r) {
   ctx.strokeStyle = r.state === 'ok' ? '#ffd400' : '#ffffff';
   ctx.strokeRect(x, dy + r.box.y * ph, bw, r.box.h * ph);
 }
+// sharpness on a center crop of the full-resolution frame (the small frame hides blur)
+function cropSharpness(v) {
+  const cw = Math.min(480, Math.round(v.videoWidth * 0.4)), ch = Math.min(480, Math.round(v.videoHeight * 0.4));
+  cropCanvas.width = cw;
+  cropCanvas.height = ch;
+  const ctx = cropCanvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(v, (v.videoWidth - cw) / 2, (v.videoHeight - ch) / 2, cw, ch, 0, 0, cw, ch);
+  return onsoriSharpness(ctx.getImageData(0, 0, cw, ch).data, cw, ch);
+}
 function checkFrame() {
   const v = $('cam-video');
-  if (!v.videoWidth) return;
+  if (!cam.stream || !v.videoWidth || document.hidden) return;
   const w = 160, h = Math.round((160 * v.videoHeight) / v.videoWidth);
   small.width = w;
   small.height = h;
   const ctx = small.getContext('2d', { willReadFrequently: true });
   ctx.drawImage(v, 0, 0, w, h);
-  const r = onsoriAnalyzeFrame(ctx.getImageData(0, 0, w, h).data, w, h, { front: cam.front });
+  let r = onsoriAnalyzeFrame(ctx.getImageData(0, 0, w, h).data, w, h, { front: cam.front });
+  if (r.state === 'ok') {
+    const sharp = cropSharpness(v);
+    if (sharp < onsoriSharpMin) r = { ...r, state: 'blur', hint: '흔들렸어요. 잠시 멈춰 주세요', sharpness: sharp };
+    else r = { ...r, sharpness: sharp };
+  }
   drawBox(r);
-  cam.okRun = r.state === 'ok' ? cam.okRun + 1 : 0;
-  if (cam.okRun >= 4) { takeShot(true); return; } // about one second of a good frame
-  guide(r.hint, r.state === 'ok' ? 'cam_ok' : ['dark', 'blur', 'none'].includes(r.state) ? 'cam_issue' : 'cam_move');
+  cam.history.push(r);
+  if (cam.history.length > 8) cam.history.shift();
+  if (onsoriReadyToShoot(cam.history)) { takeShot(true); return; } // four steady good frames, about one second
+  guide(r);
 }
 // full-resolution frame from the live video, then the usual resize and /api/analyze
 async function takeShot(auto) {
   const v = $('cam-video');
-  if (!cam.stream || !v.videoWidth) return;
+  const stream = cam.stream;
+  if (!stream || !v.videoWidth) return;
   clearInterval(cam.timer);
   cam.timer = null;
   if (auto) {
     signal('cam_shot');
-    if (autoread.checked) speak('찍을게요', 0, '찍을게요'); else announce('찍을게요');
+    if (autoread.checked) speakOnce('찍을게요'); else announce('찍을게요');
   }
   const c = Object.assign(document.createElement('canvas'), { width: v.videoWidth, height: v.videoHeight });
   c.getContext('2d').drawImage(v, 0, 0);
   const blob = await new Promise((done) => c.toBlob(done, 'image/jpeg', 0.92));
+  if (cam.stream !== stream) return; // cancelled, sent back or hidden while encoding: nothing leaves the phone
   closeCamera();
   if (blob) setTimeout(() => analyze(blob), auto ? 700 : 0); // let "찍을게요" be heard first
 }
-$('shoot').addEventListener('click', async () => {
+// "사진 찍기", "새로 찍기": the in-app camera, or the file input when the browser has no camera API
+async function startCapture() {
   unlockSpeech();
+  if (cam.opening || cam.stream) return; // a double tap never opens a second camera
   if (onsoriCameraPlan({ hasGetUserMedia: !!navigator.mediaDevices?.getUserMedia }) === 'file-now') { $('file').click(); return; }
+  cam.opening = true;
   try {
     await openCamera();
   } catch {
@@ -665,24 +713,25 @@ $('shoot').addEventListener('click', async () => {
     $('cam-denied').hidden = false;
     $('cam-shot').hidden = true;
     $('camera').hidden = false;
+    setInert(true);
     enterScreen('camera');
     $('cam-fallback').focus();
-    announce('카메라를 열 수 없어요. 기본 카메라로 찍기 버튼을 눌러 주세요');
+    notify('카메라를 열 수 없어요. 기본 카메라로 찍기 버튼을 눌러 주세요');
+  } finally {
+    cam.opening = false;
   }
-});
+}
+$('shoot').addEventListener('click', startCapture);
 $('cam-fallback').addEventListener('click', () => {
   closeCamera();
   leaveScreen();
   $('file').click(); // a fresh tap: the system camera through the file input
 });
 $('cam-shot').addEventListener('click', () => takeShot(false));
-$('cam-cancel').addEventListener('click', () => {
-  closeCamera();
-  leaveScreen();
-  hush();
-  $('shoot').focus();
-});
+$('cam-cancel').addEventListener('click', () => { hush(); cancelCamera(); });
 $('camera').addEventListener('keydown', (e) => { if (e.key === 'Escape') $('cam-cancel').click(); });
+// leaving the app (lock screen, app switch): close the camera so nothing is captured unseen
+document.addEventListener('visibilitychange', () => { if (document.hidden && !$('camera').hidden) { hush(); cancelCamera(); } });
 $('pick').addEventListener('click', () => { unlockSpeech(); $('album').click(); });
 [$('file'), $('album')].forEach((input) => input.addEventListener('change', (e) => {
   resumeAudio(); // the camera app may have interrupted the AudioContext
@@ -724,12 +773,8 @@ $('b-copy').addEventListener('click', async () => {
     confirmMsg('복사하지 못했어요. 아래 문의 문자를 길게 눌러 복사해 주세요.');
   }
 });
-$('b-retake-shoot').addEventListener('click', () => { hush(); unlockSpeech(); $('file').click(); });
-$('b-again').addEventListener('click', () => {
-  hush();
-  unlockSpeech();
-  $('file').click(); // the result stays on screen if the camera is dismissed
-});
+$('b-retake-shoot').addEventListener('click', () => { hush(); startCapture(); });
+$('b-again').addEventListener('click', () => { hush(); startCapture(); }); // the result stays if the camera is dismissed
 $('b-clear').addEventListener('click', () => {
   leaveScreen();
   hush();

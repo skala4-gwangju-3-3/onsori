@@ -467,52 +467,87 @@ console.log('regression checks ok');
 }
 console.log('mobile ux checks ok');
 
-// ---- camera assist: analyzeFrame on synthetic 160x120 frames (public/frame.js, shared with the page) ----
+// ---- camera assist: analyzeFrame / sharpness / readyToShoot on synthetic frames (public/frame.js) ----
 {
   await import('../public/frame.js');
-  const analyze = globalThis.onsoriAnalyzeFrame;
-  const W = 160, H = 120;
-  // gray desk, white sheet with printed lines; optional box blur to imitate shake
-  function frame({ x0, x1, y0, y1, bg = 60, paper = 230, ink = 40, blur = 0 } = {}) {
+  const { onsoriAnalyzeFrame: analyze, onsoriSharpness: sharp, onsoriReadyToShoot: ready, onsoriSharpMin: SHARP_MIN } = globalThis;
+  // scene: desk luma, sheets (rect with printed lines), optional lighting function, dark/bright blobs, noise, blur, motion
+  function scene(W, H, { bg = 60, papers = [], light = null, blobs = [], noise = 0, blur = 0, motion = 0, seed = 7 } = {}) {
     let L = new Float32Array(W * H).fill(bg);
-    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-      const line = (y - y0) % 4 === 2 && x > x0 + 3 && x < x1 - 3 && (x - x0) % 23 !== 0;
-      L[y * W + x] = line ? ink : paper;
+    for (const p of papers) {
+      const x0 = Math.round(p.cx - p.w / 2), x1 = Math.round(p.cx + p.w / 2), y0 = Math.round(p.cy - p.h / 2), y1 = Math.round(p.cy + p.h / 2);
+      for (let y = Math.max(0, y0); y <= Math.min(H - 1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(W - 1, x1); x++) {
+        const lw = p.lw ?? 1, per = (p.gap ?? 5) * lw; // stroke thickness: 1 px in the small frame, a few px at full resolution
+        const line = (y - y0) % per >= 2 * lw && (y - y0) % per < 3 * lw && x > x0 + 4 && x < x1 - 4 && (x - x0) % (17 * lw) >= lw;
+        L[y * W + x] = line ? (p.ink ?? 40) : (p.lum ?? 230);
+      }
     }
-    for (let k = 0; k < blur; k++) {
+    if (light) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) L[y * W + x] *= light(x / W, y / H);
+    for (const b of blobs) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (((x - b.cx) / b.rx) ** 2 + ((y - b.cy) / b.ry) ** 2 <= 1) L[y * W + x] = b.lum;
+    const box = (r, horizOnly) => {
       const o = new Float32Array(W * H);
       for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
         let sum = 0, c = 0;
-        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = horizOnly ? 0 : -r; dy <= (horizOnly ? 0 : r); dy++) for (let dx = -r; dx <= r; dx++) {
           const yy = y + dy, xx = x + dx;
           if (yy >= 0 && yy < H && xx >= 0 && xx < W) { sum += L[yy * W + xx]; c++; }
         }
         o[y * W + x] = sum / c;
       }
       L = o;
-    }
+    };
+    for (let k = 0; k < blur; k++) box(1, false);
+    if (motion) box(motion, true);
+    let r = seed;
+    const rnd = () => { r = (r * 1103515245 + 12345) % 2147483648; return r / 2147483648; };
+    if (noise) for (let i = 0; i < W * H; i++) L[i] += (rnd() + rnd() + rnd() - 1.5) * 2 * noise;
     const d = new Uint8ClampedArray(W * H * 4);
     for (let i = 0; i < W * H; i++) { d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = L[i]; d[i * 4 + 3] = 255; }
     return d;
   }
-  const run = (o, opt) => analyze(frame(o), W, H, opt);
-  const center = run({ x0: 30, x1: 130, y0: 20, y1: 100 });
-  assert.equal(center.state, 'ok', JSON.stringify(center));
-  assert.equal(run({ x0: 0, x1: 90, y0: 20, y1: 100 }).hint, '휴대폰을 왼쪽으로');
-  assert.equal(run({ x0: 70, x1: 159, y0: 20, y1: 100 }).hint, '휴대폰을 오른쪽으로');
-  assert.equal(run({ x0: 30, x1: 130, y0: 0, y1: 70 }).hint, '휴대폰을 위로');
-  assert.equal(run({ x0: 30, x1: 130, y0: 50, y1: 119 }).hint, '휴대폰을 아래로');
-  assert.equal(run({ x0: 0, x1: 90, y0: 0, y1: 70 }).hint, '휴대폰을 왼쪽 위로');
-  // front camera: the image is the mirror of what the user sees
-  assert.equal(run({ x0: 0, x1: 90, y0: 20, y1: 100 }, { front: true }).hint, '휴대폰을 오른쪽으로');
-  assert.equal(run({ x0: 60, x1: 100, y0: 45, y1: 75 }).state, 'near');
-  assert.equal(run({ x0: 0, x1: 159, y0: 0, y1: 119 }).state, 'far');
-  assert.equal(run({ x0: 0, x1: 159, y0: 20, y1: 100 }).state, 'far'); // wider than the view
-  assert.equal(run({ x0: 30, x1: 130, y0: 20, y1: 100, bg: 15, paper: 45, ink: 10 }).state, 'dark');
-  const blurred = run({ x0: 30, x1: 130, y0: 20, y1: 100, blur: 3 });
-  assert.equal(blurred.state, 'blur', JSON.stringify(blurred));
-  assert.equal(analyze(frame({ x0: 0, x1: -1, y0: 0, y1: -1 }), W, H).state, 'none');
-  assert.ok(center.sharpness > blurred.sharpness * 2, `${center.sharpness} vs ${blurred.sharpness}`);
+  const W = 160, H = 120, run = (o, opt) => analyze(scene(W, H, o), W, H, opt);
+  const C = { cx: 80, cy: 60, w: 100, h: 90 };
+  // framing
+  assert.equal(run({ papers: [C] }).state, 'ok');
+  assert.equal(run({ papers: [{ ...C, cx: 40 }] }).hint, '휴대폰을 왼쪽으로 옮겨 주세요');
+  assert.equal(run({ papers: [{ ...C, cx: 120 }] }).hint, '휴대폰을 오른쪽으로 옮겨 주세요');
+  assert.equal(run({ papers: [{ ...C, cy: 30 }] }).hint, '휴대폰을 위쪽으로 밀어 주세요');
+  assert.equal(run({ papers: [{ ...C, cy: 90 }] }).hint, '휴대폰을 아래쪽으로 내려 주세요');
+  assert.equal(run({ papers: [{ ...C, cx: 40, cy: 30 }] }).hint, '휴대폰을 왼쪽 위쪽으로 옮겨 주세요');
+  assert.equal(run({ papers: [{ ...C, cx: 40 }] }, { front: true }).hint, '휴대폰을 오른쪽으로 옮겨 주세요');
+  // cut side in shadow, under a finger, or under a dark band still counts as cut (QA 3)
+  assert.equal(run({ papers: [{ ...C, cx: 40 }], light: (x) => (x < 0.15 ? 0.5 : 1) }).state, 'cut');
+  assert.equal(run({ papers: [{ ...C, cx: 40 }], light: (x) => 0.55 + 0.45 * x }).state, 'cut');
+  assert.equal(run({ papers: [{ ...C, cy: 90 }], light: (x, y) => (y > 0.75 ? 0.5 : 1) }).state, 'cut');
+  assert.equal(run({ papers: [{ ...C, cy: 30 }], blobs: [{ cx: 80, cy: 0, rx: 60, ry: 6, lum: 90 }] }).state, 'cut');
+  // bright desks and dark paper (QA 4): Otsu, the desk is the border class
+  assert.equal(run({ bg: 215, papers: [{ ...C, lum: 245, ink: 40 }] }).state, 'ok');
+  assert.equal(run({ bg: 170, papers: [{ ...C, lum: 235 }] }).state, 'ok');
+  assert.equal(run({ bg: 200, papers: [{ ...C, lum: 110, ink: 20 }] }).state, 'ok');
+  assert.equal(run({ bg: 215, papers: [{ ...C, cx: 40, lum: 245 }] }).state, 'cut');
+  assert.equal(run({ bg: 215, noise: 6 }).state, 'none'); // no sheet on a white desk: never "조금 멀리"
+  assert.equal(run({ bg: 170, noise: 8 }).state, 'none');
+  assert.equal(run({ bg: 60, blobs: [{ cx: 80, cy: 60, rx: 25, ry: 25, lum: 240 }] }).state, 'none'); // glare, no print
+  // size (QA 5): wide sheet and A4 portrait pass; a small one is "closer"; a full view is "farther"
+  assert.equal(run({ papers: [{ cx: 80, cy: 60, w: 130, h: 50 }] }).state, 'ok');
+  assert.equal(run({ papers: [{ cx: 80, cy: 60, w: 64, h: 92 }] }).state, 'ok');
+  assert.equal(run({ papers: [{ cx: 80, cy: 60, w: 50, h: 40 }] }).state, 'near');
+  assert.equal(run({ papers: [{ cx: 80, cy: 60, w: 170, h: 130 }] }).state, 'far');
+  assert.equal(run({ bg: 15, papers: [{ ...C, lum: 45, ink: 10 }] }).state, 'dark');
+  // sharpness on a "full-resolution" crop (QA 2): sharp passes; blur, sideways shake, blur + noise do not
+  const S = 240, crop = (o) => sharp(scene(S, S, { papers: [{ cx: 120, cy: 120, w: 260, h: 260, lw: 3, gap: 3 }], ...o }), S, S);
+  const sharpVal = crop({});
+  assert.ok(sharpVal >= SHARP_MIN, `sharp ${sharpVal}`);
+  for (const [name, o] of [['blur 6', { blur: 6 }], ['shake 41', { motion: 20 }], ['blur 4 + noise 8', { blur: 4, noise: 8 }], ['blur 4 + noise 15', { blur: 4, noise: 15 }]]) {
+    const v = crop(o);
+    assert.ok(v < SHARP_MIN, `${name}: ${v} should be under ${SHARP_MIN}`);
+  }
+  // stability gate: four ok frames whose box moved 2 px or less
+  const okAt = (dx) => ({ state: 'ok', boxPx: { x0: 30 + dx, x1: 130 + dx, y0: 15, y1: 105 } });
+  assert.equal(ready([okAt(0), okAt(1), okAt(0), okAt(2)]), true);
+  assert.equal(ready([okAt(0), okAt(4), okAt(0), okAt(4)]), false); // jitter
+  assert.equal(ready([okAt(0), okAt(0), { state: 'cut', boxPx: okAt(0).boxPx }, okAt(0)]), false);
+  assert.equal(ready([okAt(0), okAt(0), okAt(0)]), false);
 }
 console.log('camera frame checks ok');
 

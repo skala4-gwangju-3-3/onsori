@@ -328,3 +328,15 @@ html.hc .cam-privacy { background: var(--hc-bg); border: 2px solid var(--hc-text
 html.big .cam-hint { font-size: 22px; line-height: 30px; } /* already 1.25x from the page zoom */
 .cam-denied { position: relative; z-index: 1; padding: 24px 16px 0; }
 .cam-denied[hidden], #cam-shot[hidden] { display: none; }
+/* camera screen: white outline cancel (contrast 21:1 on black), white focus ring, a compact layout on short landscape screens */
+.camera .btn-outline { background: transparent; color: #fff; border: 2px solid #fff; box-shadow: none; }
+.camera :focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+html.hc .camera .btn-outline { color: var(--hc-accent); border-color: var(--hc-accent); }
+html.hc .camera :focus-visible { outline-color: var(--hc-accent); }
+@media (max-height: 460px) {
+  .camera { overflow-y: auto; }
+  .cam-hint { margin: 8px 12px 4px; padding: 6px 12px; font-size: 20px; line-height: 26px; }
+  .cam-privacy { font-size: 13px; line-height: 18px; }
+  .cam-actions { grid-template-columns: 1fr 1fr; padding: 8px 12px; }
+  #cam-shot, .cam-actions .btn { min-height: 48px; font-size: 18px; }
+}
