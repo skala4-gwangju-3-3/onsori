@@ -22,7 +22,7 @@ try { const saved = Number(localStorage.getItem('onsori.rate')); if ([0.8, 1, 1.
 rateBtns.forEach((b) => b.addEventListener('click', () => {
   setRate(Number(b.dataset.rate));
   try { localStorage.setItem('onsori.rate', b.dataset.rate); } catch { /* not saved */ }
-  if (!result.hidden && current) speak(speechText(current)); // hear the change right away
+  if (!result.hidden && current && autoread.checked) speak(speechText(current)); // hear the change right away
 }));
 // Low-vision mode: "글자 크게" (1.25x) and "고대비" (black, white, yellow). Home and result screens share each setting.
 const PREFS = { big: { cls: 'big', key: 'onsori.big', name: '글자 크게' }, contrast: { cls: 'hc', key: 'onsori.contrast', name: '고대비' } };
@@ -62,7 +62,7 @@ function pickVoice() {
 }
 if ('speechSynthesis' in window) {
   pickVoice();
-  speechSynthesis.addEventListener('voiceschanged', pickVoice);
+  speechSynthesis.addEventListener?.('voiceschanged', pickVoice); // Safari 15 and older: no addEventListener here
 } else { // in-app browsers: no voice, so results go to the screen and the status line
   $('autoread-note').textContent = '이 브라우저에서는 소리로 읽어 드릴 수 없어요. 결과는 화면 글자로 보여 드려요.';
 }
@@ -138,7 +138,10 @@ function speakAfter(ms, text, srText = text) {
   clearTimeout(speakTimer);
   speakTimer = setTimeout(() => speak(text, 0, srText), ms + 80);
 }
-const say = (msg) => { status.textContent = msg; };
+const say = (msg) => {
+  status.textContent = msg;
+  if (msg && !result.hidden) status.scrollIntoView({ block: 'nearest' }); // the confirmation sits under the buttons
+};
 // screen-reader-only live region: long read-outs stay off the visible status line
 let liveTimer = null;
 const announce = (msg) => {
@@ -192,13 +195,25 @@ async function toJpeg(blob) {
 // steps advance on a clock (0s, 1.5s, 4s), not on real server progress
 const loading = $('loading'), steps = [...$('steps').children];
 const STEP_AT = [0, 1500, 4000];
-const STAGE_NAMES = ['사진을 확인하고 있어요', '글자를 읽고 있어요', '숫자를 확인하고 있어요'];
+const STAGE_NAMES = ['사진 확인 중', '글자 확인 중', '숫자 확인 중'];
 let run = 0; // bumped on every start and cancel, so a late answer from an old run is ignored
 let ctrl = null, tick = null, lastBlob = null, loadingAt = 0;
 // voice when auto-read is on, else the hidden live region so a screen reader reads it
 const notify = (msg, after = 0) => (autoread.checked ? speakAfter(after, msg) : announce(msg));
 
+// Android back: loading and result are history entries, so back returns home instead of leaving the site
+function enterScreen(name) {
+  if (history.state?.onsori) history.replaceState({ onsori: name }, '');
+  else history.pushState({ onsori: name }, '');
+}
+const leaveScreen = () => { if (history.state?.onsori) history.replaceState(null, ''); };
+window.addEventListener('popstate', () => {
+  if (!loading.hidden) { run++; ctrl?.abort(); busy = false; stopLoading(); loading.hidden = true; home.hidden = false; $('shoot').focus(); }
+  if (!result.hidden) $('b-clear').click();
+});
+
 function showLoading() {
+  enterScreen('loading');
   home.hidden = true;
   result.hidden = true;
   loading.hidden = false;
@@ -220,8 +235,7 @@ function showLoading() {
       li.classList.toggle('done', i < at);
       li.querySelector('.step-state').textContent = i < at ? ', 끝남' : '';
     });
-    $('stage-name').textContent = STAGE_NAMES[at];
-    $('stage-count').textContent = `${at + 1}/${STAGE_NAMES.length}단계`;
+    $('stage-name').textContent = `${at + 1}/${STAGE_NAMES.length}단계 · ${STAGE_NAMES[at]}`;
     $('elapsed').textContent = `${Math.floor(ms / 1000)}초 지났어요`;
     if (!nudged && ms >= 8000) { nudged = true; notify('조금만 더 기다려 주세요.'); }
   };
@@ -301,6 +315,7 @@ async function analyze(blob) {
 }
 
 $('b-cancel').addEventListener('click', () => {
+  if (!($('loading-error').hidden && Date.now() - loadingAt < 600)) leaveScreen();
   // the second tap of a double tap on a sample lands here; ignore it while reading has only just started
   if ($('loading-error').hidden && Date.now() - loadingAt < 600) return;
   const wasReading = $('loading-error').hidden;
@@ -318,7 +333,7 @@ $('b-cancel').addEventListener('click', () => {
 $('b-retry').addEventListener('click', () => { unlockSpeech(); analyze(lastBlob); });
 
 // phone numbers never break at their hyphen ("1577-" / "0000"); the text itself is unchanged for screen readers
-const PHONE_IN_TEXT = /\+?\d{2,4}(?:[-.]\d{3,4}){1,2}/g;
+const PHONE_IN_TEXT = /\+?\d{2,4}(?:[-.]\d{3,4}){1,2}|\d{1,3}(?:,\d{3})+원?/g; // phone numbers and amounts ("126,540원")
 function keepNumbers(el, text) {
   const parts = [];
   let at = 0;
@@ -390,6 +405,7 @@ function addChips(el, labels, lead = null) {
 }
 
 function render(d, dataUrl) {
+  enterScreen('result');
   $('inquiry').hidden = true;
   home.hidden = true;
   result.hidden = false;
@@ -454,7 +470,8 @@ function render(d, dataUrl) {
   $('preview').src = dataUrl;
 
   fillLastRow();
-  $('result-title').focus();
+  // a retake starts at its instruction; otherwise at the summary
+  (d.status === 'retake' ? $('retake-title') : $('result-title')).focus();
   const ms = signal(scamHigh ? 'scam' : d.status !== 'ok' ? 'retake' : 'ok');
   // focus already reads the summary, so the screen reader gets the rest: scam, retake, due date, amount, to-dos
   if (autoread.checked) speakAfter(ms, speechText(d), speechText(d, false));
@@ -478,12 +495,14 @@ window.addEventListener('resize', () => {
 
 function speechText(d, withSummary = true) {
   const parts = [];
-  if (d.status === 'retake') parts.push(`다시 찍어 주세요. ${d.retake_hint}`);
+  // a retake ends at the instruction: one clear direction, "다시 찍어" said once
+  if (d.status === 'retake') return /찍어/.test(d.retake_hint || '') ? d.retake_hint : `다시 찍어 주세요. ${d.retake_hint || ''}`.trim();
   if (d.status === 'check') parts.push(d.retake_hint);
   if (withSummary) parts.push(d.summary);
   if (d.scam.level === 'high') parts.push(`주의하세요. 사기일 수 있어요. ${d.scam.advice}`);
-  if (d.scam.level === 'medium') parts.push(`주의가 필요해요. ${d.scam.advice}`);
+  if (d.scam.level === 'medium') parts.push(d.scam.advice); // the advice already opens with "주의가 필요해요"
   const scamRisk = d.scam.level === 'high' || d.scam.level === 'medium'; // the screen hides due and amount then, so does the voice
+  if (d.doc_type === '채용공고' && d.disability_note) parts.push(`장애인 지원. ${d.disability_note}`);
   if (!scamRisk && d.due.date && d.due.certain) parts.push(`${d.doc_type === '채용공고' ? '마감' : '기한'}은 ${dateKo(d.due.date)}, ${ddayKo(d.due)}.`);
   if (!scamRisk && !d.due.certain) parts.push('기한은 확실하지 않아요.');
   if (!scamRisk && d.amount.value != null && d.amount.certain) parts.push(`금액은 ${won(d.amount.value)}이에요.`);
@@ -581,12 +600,14 @@ $('b-copy').addEventListener('click', async () => {
     confirmMsg('복사하지 못했어요. 아래 문의 문자를 길게 눌러 복사해 주세요.');
   }
 });
+$('b-retake-shoot').addEventListener('click', () => { hush(); unlockSpeech(); $('file').click(); });
 $('b-again').addEventListener('click', () => {
   hush();
   unlockSpeech();
   $('file').click(); // the result stays on screen if the camera is dismissed
 });
 $('b-clear').addEventListener('click', () => {
+  leaveScreen();
   hush();
   clearLive();
   current = null;

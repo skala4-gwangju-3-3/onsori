@@ -270,7 +270,8 @@ export function verifiedPhone(value, quote) {
   return printed.some((p) => digitsOf(p) === want) ? v[0] : null;
 }
 
-const RETAKE_DEFAULT = '글자가 잘 안 보여요. 서류 전체가 화면에 들어오게 하고, 밝은 곳에서 다시 찍어 주세요.';
+// told by hand position, not by what the screen shows
+const RETAKE_DEFAULT = '글자가 잘 안 보여요. 휴대폰을 서류 가운데에 댔다가 한 뼘 반 들어 올린 뒤 찍어 주세요.';
 // the hint names only what is actually unconfirmed
 const checkWhat = (amountOk, dueOk) => (!amountOk && !dueOk ? '기한과 금액' : !amountOk ? '금액' : '기한');
 const CHECK_HINT = (what) => `숫자를 확실히 읽지 못했어요. ${what}은 기관에 확인해 주세요.`;
@@ -319,7 +320,7 @@ export function assemble(x, second, today) {
   if (!x.image_quality.ok) {
     if (amount.value != null) amount.certain = false;
     due.certain = false;
-    for (let i = checks.length - 1; i >= 0; i--) if (/맞아요|같은 (?:값|날짜)가 나왔어요/.test(checks[i])) checks.splice(i, 1);
+    for (let i = checks.length - 1; i >= 0; i--) if (/맞아요|같은 (?:값이|날짜가) 나왔어요/.test(checks[i])) checks.splice(i, 1);
     checks.push('사진: 사진이 흐려 숫자를 확정하지 않았어요.');
   }
   // on a retake, a missing date means "not readable", not "not there"; a bill with no amount likewise

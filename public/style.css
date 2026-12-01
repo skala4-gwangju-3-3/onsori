@@ -20,7 +20,7 @@
   --glow-b: 0 10px 20px 0 #fff inset, 0 20px 10px 0 #f28c28 inset, 0 40px 60px 0 var(--accent-deep) inset;
   --focus-ring: 3px solid var(--accent-deep);
   --glass: rgba(255, 255, 255, 0.75);
-  --glass-line: #c3c8d2; /* visible button edge for low vision */
+  --glass-line: #767b85; /* button edge at 3:1 or more against white, for low vision */
   --glass-blur: blur(20px) saturate(180%);
   --glass-bevel-inset: inset 1.5px 1.5px 0 0 rgba(255, 255, 255, 0.9), inset -1px -1px 0 0 rgba(255, 255, 255, 0.55), inset 0 0 0 1px rgba(15, 23, 42, 0.04);
   --glass-shadow-resting: 0 1px 2px rgba(15, 23, 42, 0.04), 0 12px 28px -10px rgba(15, 23, 42, 0.16);
@@ -154,7 +154,6 @@ main:focus-visible, h2:focus-visible { outline: none; }
 @keyframes wave { 0%, 100% { transform: scaleY(0.35); } 50% { transform: scaleY(1); } }
 .stage { margin-top: var(--space-3); text-align: center; font-size: 24px; line-height: 32px; font-weight: 800; }
 .stage[hidden] { display: none; }
-.stage-count { display: block; margin-top: 2px; font-size: 18px; line-height: 26px; font-weight: 600; color: var(--text-secondary); }
 .progress-row { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); margin-top: var(--space-3); }
 .loading-img { display: block; flex: none; width: 88px; max-height: 120px; object-fit: cover; object-position: top; margin-top: 0; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); }
 .loading-img[hidden] { display: none; }
@@ -209,7 +208,7 @@ main:focus-visible, h2:focus-visible { outline: none; }
 .glance.single { grid-template-columns: 1fr; }
 @media (max-width: 374px) { .glance { grid-template-columns: 1fr; } }
 
-.controls { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--space-1); margin-top: var(--space-4); }
+.controls { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: var(--space-1); margin-top: var(--space-4); }
 .controls .btn { width: 100%; }
 .controls [hidden] { display: none; }
 
@@ -221,7 +220,7 @@ main:focus-visible, h2:focus-visible { outline: none; }
 .preview img { display: block; max-width: 100%; max-height: 360px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); }
 .preview figcaption { margin-top: var(--space-1); font-size: 16px; }
 
-.toggle { display: flex; align-items: center; gap: 12px; min-height: 48px; margin-top: var(--space-3); font-size: 20px; font-weight: 600; cursor: pointer; }
+.toggle { touch-action: manipulation; display: flex; align-items: center; gap: 12px; min-height: 48px; margin-top: var(--space-3); font-size: 20px; font-weight: 600; cursor: pointer; }
 .toggle input { -webkit-appearance: none; appearance: none; flex: none; display: grid; place-content: center; width: 30px; height: 30px; margin: 0; border: 2px solid #767b85; border-radius: 9px; background: var(--glass); box-shadow: var(--glass-bevel-inset); cursor: pointer; }
 .toggle input::after { content: ""; width: 8px; height: 15px; margin-top: -3px; border: solid #fff; border-width: 0 3px 3px 0; transform: rotate(45deg); opacity: 0; }
 .toggle input:checked { background: var(--accent-deep); border-color: var(--accent-deep); box-shadow: var(--glass-bevel-pressed); }
@@ -252,6 +251,9 @@ html.big body { zoom: 1.25; }
 /* at 1.25x the two big buttons may need two lines, and the glance tiles stack */
 html.big #shoot, html.big #pick { padding: 0 66px 0 16px; font-size: 19px; line-height: 1.25; white-space: normal; }
 html.big .glance { grid-template-columns: 1fr; }
+/* result buttons stay two per row at 1.25x on a 360px phone: tighter padding, labels may wrap */
+html.big .controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+html.big .controls .btn { padding: 0 8px; white-space: normal; line-height: 1.2; }
 html.big .progress-row { flex-direction: column; } /* steps keep one line each; the thumbnail goes below */
 
 /* 고대비: black page, white text, yellow accent, thick white edges. Danger stays a light red, caution is yellow,
@@ -298,3 +300,11 @@ html.hc .loading-img, html.hc .preview img { border: 2px solid var(--hc-text); }
 /* speed buttons never overflow: labels may shrink or wrap inside their third */
 .rate .btn { min-width: 0; padding: 0 6px; white-space: normal; line-height: 1.2; }
 html.big .rate .btn { font-size: 15px; }
+/* 150-200% browser zoom (layout 300px or less): labels wrap, the icon chips go, glance tiles stack */
+@media (max-width: 300px) {
+  #shoot, #pick { padding: 12px 16px; white-space: normal; line-height: 1.25; }
+  .chip { display: none; }
+  .glance { grid-template-columns: 1fr; }
+  .glance .big { white-space: normal; }
+  .rate { grid-template-columns: 1fr; border-radius: var(--radius-md); }
+}

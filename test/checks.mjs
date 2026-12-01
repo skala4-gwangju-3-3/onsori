@@ -449,3 +449,20 @@ console.log('glance badge checks ok');
   assert.equal(bad.due.certain, false); assert.equal(bad.due.date, null);
 }
 console.log('regression checks ok');
+
+// ---- mobile / blind UX audit ----
+{
+  const { assemble: as } = await import('../api/analyze.js');
+  const b = { doc_type: '공과금 고지서', sender: 'S', summary: '요약이에요.', actions: ['내세요.'],
+    due_date: { value: '2026-12-10', evidence_quote: '납부 기한 2026년 12월 10일', confidence: 'medium' },
+    amount_krw: { value: 58320, evidence_quote: '청구 금액 58,320원', confidence: 'medium' },
+    contact_phone: { value: null, evidence_quote: null, confidence: 'high' }, how_to_pay_or_apply: null,
+    disability_accommodation_or_preference: null, scam_risk: { level: 'low', reasons: [] },
+    image_quality: { ok: false, problem: 'p', retake_hint: null }, contains_sensitive: [], inquiry_message: 'm' };
+  // a poor photo with an agreeing second read: no "same value" line survives
+  const r = as(b, { amount_krw: b.amount_krw, due_date: b.due_date }, '2026-11-30');
+  assert.ok(!r.checks.some((c) => /맞아요|같은 (값이|날짜가) 나왔어요/.test(c)), JSON.stringify(r.checks));
+  // the default retake hint is told by hand position
+  assert.equal(r.retake_hint, '글자가 잘 안 보여요. 휴대폰을 서류 가운데에 댔다가 한 뼘 반 들어 올린 뒤 찍어 주세요.');
+}
+console.log('mobile ux checks ok');
