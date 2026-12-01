@@ -515,3 +515,13 @@ console.log('mobile ux checks ok');
   assert.ok(center.sharpness > blurred.sharpness * 2, `${center.sharpness} vs ${blurred.sharpness}`);
 }
 console.log('camera frame checks ok');
+
+// ---- camera assist: what "사진 찍기" does when the camera cannot open ----
+{
+  await import('../public/frame.js');
+  const plan = globalThis.onsoriCameraPlan;
+  assert.equal(plan({ hasGetUserMedia: false }), 'file-now'); // still inside the tap
+  assert.equal(plan({ hasGetUserMedia: true }), 'camera');
+  assert.equal(plan({ hasGetUserMedia: true, failed: true }), 'fallback-button'); // never auto-open the file input later
+}
+console.log('camera fallback checks ok');

@@ -58,6 +58,9 @@
     <canvas id="cam-box" aria-hidden="true"></canvas>
     <p id="cam-hint" class="cam-hint" tabindex="-1">서류를 화면에 비춰 주세요</p>
     <p class="cam-privacy">사진은 찍기 전까지 휴대폰 안에서만 확인해요.</p>
+    <div id="cam-denied" class="cam-denied" hidden>
+      <button id="cam-fallback" class="btn btn-primary btn-xl" type="button">기본 카메라로 찍기</button>
+    </div>
     <div class="cam-actions">
       <button id="cam-shot" class="btn btn-primary btn-xl" type="button">지금 찍기</button>
       <button id="cam-cancel" class="btn btn-outline btn-xl" type="button">취소</button>

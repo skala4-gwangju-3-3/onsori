@@ -585,6 +585,8 @@ async function openCamera() {
   cam.timer = setInterval(checkFrame, 250);
 }
 function closeCamera() {
+  $('cam-denied').hidden = true;
+  $('cam-shot').hidden = false;
   clearInterval(cam.timer);
   cam.timer = null;
   cam.stream?.getTracks().forEach((t) => t.stop());
@@ -652,13 +654,26 @@ async function takeShot(auto) {
 }
 $('shoot').addEventListener('click', async () => {
   unlockSpeech();
-  if (!navigator.mediaDevices?.getUserMedia) { $('file').click(); return; }
+  if (onsoriCameraPlan({ hasGetUserMedia: !!navigator.mediaDevices?.getUserMedia }) === 'file-now') { $('file').click(); return; }
   try {
     await openCamera();
   } catch {
+    // refused or no camera: never open the file input from here (the tap's activation may have expired);
+    // show a big button in the camera's place and let the next tap open the system camera
     closeCamera();
-    $('file').click(); // refused or no camera: the system camera through the file input
+    $('cam-hint').textContent = '카메라를 열 수 없어요';
+    $('cam-denied').hidden = false;
+    $('cam-shot').hidden = true;
+    $('camera').hidden = false;
+    enterScreen('camera');
+    $('cam-fallback').focus();
+    announce('카메라를 열 수 없어요. 기본 카메라로 찍기 버튼을 눌러 주세요');
   }
+});
+$('cam-fallback').addEventListener('click', () => {
+  closeCamera();
+  leaveScreen();
+  $('file').click(); // a fresh tap: the system camera through the file input
 });
 $('cam-shot').addEventListener('click', () => takeShot(false));
 $('cam-cancel').addEventListener('click', () => {

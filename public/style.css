@@ -323,3 +323,5 @@ html.big .rate .btn { font-size: 15px; }
 html.hc .cam-hint { background: var(--hc-bg); border: 3px solid var(--hc-accent); color: var(--hc-accent); }
 html.hc .cam-privacy { background: var(--hc-bg); border: 2px solid var(--hc-text); }
 html.big .cam-hint { font-size: 22px; line-height: 30px; } /* already 1.25x from the page zoom */
+.cam-denied { position: relative; z-index: 1; padding: 24px 16px 0; }
+.cam-denied[hidden], #cam-shot[hidden] { display: none; }

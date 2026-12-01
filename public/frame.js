@@ -70,5 +70,13 @@
     return { ...base, box, sharpness: Math.round(sharpness), state: 'ok', hint: HINTS.ok };
   }
 
+  // What "사진 찍기" does: the in-app camera; with no getUserMedia, the file input right away (still inside the tap);
+  // after a refusal or failure, a separate button, because opening the file input later may be blocked by the browser
+  function cameraPlan({ hasGetUserMedia, failed = false }) {
+    if (!hasGetUserMedia) return 'file-now';
+    return failed ? 'fallback-button' : 'camera';
+  }
+
   globalThis.onsoriAnalyzeFrame = analyzeFrame;
+  globalThis.onsoriCameraPlan = cameraPlan;
 })();
