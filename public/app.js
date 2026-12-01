@@ -113,6 +113,11 @@ const SIGNALS = {
   ok: { tones: [660, 880], vib: 50 },
   retake: { tones: [880, 520], vib: [80, 60, 80] },
   scam: { tones: [330, 330], dur: 0.18, vib: [200, 100, 200] },
+  // camera guidance: one high blip when framed, a mid blip to move, a low one for light/shake, a rising run on capture
+  cam_ok: { tones: [880], dur: 0.08, vib: 30 },
+  cam_move: { tones: [660], dur: 0.08, vib: null },
+  cam_issue: { tones: [440], dur: 0.1, vib: [40] },
+  cam_shot: { tones: [660, 880, 1100], dur: 0.08, vib: 60 },
 };
 // plays the signal and returns how long it lasts (ms), so speech can start after it
 function signal(kind) {
@@ -208,6 +213,7 @@ function enterScreen(name) {
 }
 const leaveScreen = () => { if (history.state?.onsori) history.replaceState(null, ''); };
 window.addEventListener('popstate', () => {
+  if (!$('camera').hidden) { closeCamera(); $('shoot').focus(); }
   if (!loading.hidden) { run++; ctrl?.abort(); busy = false; stopLoading(); loading.hidden = true; home.hidden = false; $('shoot').focus(); }
   if (!result.hidden) $('b-clear').click();
 });
@@ -558,7 +564,110 @@ function fold(line) {
 }
 
 // Events
-$('shoot').addEventListener('click', () => { unlockSpeech(); $('file').click(); });
+// In-app camera with framing guidance. Frames are checked on the device; nothing is sent before the shot.
+// Without getUserMedia, or when the camera is refused, the plain file input (capture) takes over.
+const cam = { stream: null, timer: null, okRun: 0, lastHint: '', lastAt: 0, front: false };
+const small = document.createElement('canvas');
+async function openCamera() {
+  const stream = await navigator.mediaDevices.getUserMedia({
+    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false,
+  });
+  cam.stream = stream;
+  cam.front = stream.getVideoTracks()[0]?.getSettings?.().facingMode === 'user';
+  const v = $('cam-video');
+  v.srcObject = stream;
+  v.classList.toggle('mirror', cam.front);
+  $('camera').hidden = false;
+  enterScreen('camera');
+  await v.play();
+  Object.assign(cam, { okRun: 0, lastHint: '', lastAt: 0 });
+  $('cam-hint').focus();
+  cam.timer = setInterval(checkFrame, 250);
+}
+function closeCamera() {
+  clearInterval(cam.timer);
+  cam.timer = null;
+  cam.stream?.getTracks().forEach((t) => t.stop());
+  cam.stream = null;
+  $('cam-video').srcObject = null;
+  $('camera').hidden = true;
+}
+// big text on screen; voice (auto-read on) or the live region (off); the same line at most every 2.5 s
+function guide(hint, kind) {
+  $('cam-hint').textContent = hint;
+  const now = Date.now();
+  if (hint === cam.lastHint && now - cam.lastAt < 2500) return;
+  cam.lastHint = hint;
+  cam.lastAt = now;
+  signal(kind);
+  if (autoread.checked) speak(hint, 0, hint); else announce(hint);
+}
+function drawBox(r) {
+  const c = $('cam-box'), v = $('cam-video');
+  const dpr = window.devicePixelRatio || 1;
+  c.width = c.clientWidth * dpr;
+  c.height = c.clientHeight * dpr;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+  if (!r.box || !v.videoWidth) return;
+  // the video is letterboxed (object-fit: contain): map the normalized box into the shown picture
+  const s = Math.min(c.width / v.videoWidth, c.height / v.videoHeight);
+  const pw = v.videoWidth * s, ph = v.videoHeight * s, dx = (c.width - pw) / 2, dy = (c.height - ph) / 2;
+  let x = dx + r.box.x * pw;
+  const bw = r.box.w * pw;
+  if (cam.front) x = c.width - x - bw;
+  ctx.lineWidth = 4 * dpr;
+  ctx.strokeStyle = r.state === 'ok' ? '#ffd400' : '#ffffff';
+  ctx.strokeRect(x, dy + r.box.y * ph, bw, r.box.h * ph);
+}
+function checkFrame() {
+  const v = $('cam-video');
+  if (!v.videoWidth) return;
+  const w = 160, h = Math.round((160 * v.videoHeight) / v.videoWidth);
+  small.width = w;
+  small.height = h;
+  const ctx = small.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(v, 0, 0, w, h);
+  const r = onsoriAnalyzeFrame(ctx.getImageData(0, 0, w, h).data, w, h, { front: cam.front });
+  drawBox(r);
+  cam.okRun = r.state === 'ok' ? cam.okRun + 1 : 0;
+  if (cam.okRun >= 4) { takeShot(true); return; } // about one second of a good frame
+  guide(r.hint, r.state === 'ok' ? 'cam_ok' : ['dark', 'blur', 'none'].includes(r.state) ? 'cam_issue' : 'cam_move');
+}
+// full-resolution frame from the live video, then the usual resize and /api/analyze
+async function takeShot(auto) {
+  const v = $('cam-video');
+  if (!cam.stream || !v.videoWidth) return;
+  clearInterval(cam.timer);
+  cam.timer = null;
+  if (auto) {
+    signal('cam_shot');
+    if (autoread.checked) speak('찍을게요', 0, '찍을게요'); else announce('찍을게요');
+  }
+  const c = Object.assign(document.createElement('canvas'), { width: v.videoWidth, height: v.videoHeight });
+  c.getContext('2d').drawImage(v, 0, 0);
+  const blob = await new Promise((done) => c.toBlob(done, 'image/jpeg', 0.92));
+  closeCamera();
+  if (blob) setTimeout(() => analyze(blob), auto ? 700 : 0); // let "찍을게요" be heard first
+}
+$('shoot').addEventListener('click', async () => {
+  unlockSpeech();
+  if (!navigator.mediaDevices?.getUserMedia) { $('file').click(); return; }
+  try {
+    await openCamera();
+  } catch {
+    closeCamera();
+    $('file').click(); // refused or no camera: the system camera through the file input
+  }
+});
+$('cam-shot').addEventListener('click', () => takeShot(false));
+$('cam-cancel').addEventListener('click', () => {
+  closeCamera();
+  leaveScreen();
+  hush();
+  $('shoot').focus();
+});
+$('camera').addEventListener('keydown', (e) => { if (e.key === 'Escape') $('cam-cancel').click(); });
 $('pick').addEventListener('click', () => { unlockSpeech(); $('album').click(); });
 [$('file'), $('album')].forEach((input) => input.addEventListener('change', (e) => {
   resumeAudio(); // the camera app may have interrupted the AudioContext

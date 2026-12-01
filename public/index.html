@@ -53,6 +53,17 @@
     </ul>
   </section>
 
+  <section id="camera" class="camera" role="dialog" aria-modal="true" aria-labelledby="cam-hint" hidden>
+    <video id="cam-video" playsinline muted></video>
+    <canvas id="cam-box" aria-hidden="true"></canvas>
+    <p id="cam-hint" class="cam-hint" tabindex="-1">서류를 화면에 비춰 주세요</p>
+    <p class="cam-privacy">사진은 찍기 전까지 휴대폰 안에서만 확인해요.</p>
+    <div class="cam-actions">
+      <button id="cam-shot" class="btn btn-primary btn-xl" type="button">지금 찍기</button>
+      <button id="cam-cancel" class="btn btn-outline btn-xl" type="button">취소</button>
+    </div>
+  </section>
+
   <section id="loading" aria-labelledby="loading-title" hidden>
     <h2 id="loading-title" class="t-display" tabindex="-1">서류를 읽고 있어요</h2>
     <div id="loader" class="wave" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
@@ -141,6 +152,7 @@
 
 <footer class="wrap foot"><span data-service-name>온소리</span> | 문의: <a href="https://github.com/kimddong23">github.com/kimddong23</a></footer>
 <script src="dday.js"></script>
+<script src="frame.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

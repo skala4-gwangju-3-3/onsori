@@ -466,3 +466,52 @@ console.log('regression checks ok');
   assert.equal(r.retake_hint, '글자가 잘 안 보여요. 휴대폰을 서류 가운데에 댔다가 한 뼘 반 들어 올린 뒤 찍어 주세요.');
 }
 console.log('mobile ux checks ok');
+
+// ---- camera assist: analyzeFrame on synthetic 160x120 frames (public/frame.js, shared with the page) ----
+{
+  await import('../public/frame.js');
+  const analyze = globalThis.onsoriAnalyzeFrame;
+  const W = 160, H = 120;
+  // gray desk, white sheet with printed lines; optional box blur to imitate shake
+  function frame({ x0, x1, y0, y1, bg = 60, paper = 230, ink = 40, blur = 0 } = {}) {
+    let L = new Float32Array(W * H).fill(bg);
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const line = (y - y0) % 4 === 2 && x > x0 + 3 && x < x1 - 3 && (x - x0) % 23 !== 0;
+      L[y * W + x] = line ? ink : paper;
+    }
+    for (let k = 0; k < blur; k++) {
+      const o = new Float32Array(W * H);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        let sum = 0, c = 0;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const yy = y + dy, xx = x + dx;
+          if (yy >= 0 && yy < H && xx >= 0 && xx < W) { sum += L[yy * W + xx]; c++; }
+        }
+        o[y * W + x] = sum / c;
+      }
+      L = o;
+    }
+    const d = new Uint8ClampedArray(W * H * 4);
+    for (let i = 0; i < W * H; i++) { d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = L[i]; d[i * 4 + 3] = 255; }
+    return d;
+  }
+  const run = (o, opt) => analyze(frame(o), W, H, opt);
+  const center = run({ x0: 30, x1: 130, y0: 20, y1: 100 });
+  assert.equal(center.state, 'ok', JSON.stringify(center));
+  assert.equal(run({ x0: 0, x1: 90, y0: 20, y1: 100 }).hint, '휴대폰을 왼쪽으로');
+  assert.equal(run({ x0: 70, x1: 159, y0: 20, y1: 100 }).hint, '휴대폰을 오른쪽으로');
+  assert.equal(run({ x0: 30, x1: 130, y0: 0, y1: 70 }).hint, '휴대폰을 위로');
+  assert.equal(run({ x0: 30, x1: 130, y0: 50, y1: 119 }).hint, '휴대폰을 아래로');
+  assert.equal(run({ x0: 0, x1: 90, y0: 0, y1: 70 }).hint, '휴대폰을 왼쪽 위로');
+  // front camera: the image is the mirror of what the user sees
+  assert.equal(run({ x0: 0, x1: 90, y0: 20, y1: 100 }, { front: true }).hint, '휴대폰을 오른쪽으로');
+  assert.equal(run({ x0: 60, x1: 100, y0: 45, y1: 75 }).state, 'near');
+  assert.equal(run({ x0: 0, x1: 159, y0: 0, y1: 119 }).state, 'far');
+  assert.equal(run({ x0: 0, x1: 159, y0: 20, y1: 100 }).state, 'far'); // wider than the view
+  assert.equal(run({ x0: 30, x1: 130, y0: 20, y1: 100, bg: 15, paper: 45, ink: 10 }).state, 'dark');
+  const blurred = run({ x0: 30, x1: 130, y0: 20, y1: 100, blur: 3 });
+  assert.equal(blurred.state, 'blur', JSON.stringify(blurred));
+  assert.equal(analyze(frame({ x0: 0, x1: -1, y0: 0, y1: -1 }), W, H).state, 'none');
+  assert.ok(center.sharpness > blurred.sharpness * 2, `${center.sharpness} vs ${blurred.sharpness}`);
+}
+console.log('camera frame checks ok');
