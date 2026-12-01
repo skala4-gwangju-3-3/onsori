@@ -228,7 +228,7 @@ python3 samples-src/kpi_run.py <base_url> <kpi_images_dir> <out_json>
 
 ## 크레딧과 라이선스
 
-- Uiverse.io "AI Loader" by dexter-st (MIT License): 읽는 중 화면의 원형 로더. `public/style.css`의 `.onsori-loader*` 규칙과 `public/index.html`의 `#loader` 마크업에 맞게 고쳐 썼습니다.
+- Uiverse.io "AI Loader" by dexter-st (MIT License): 예선판의 읽는 중 화면 원형 로더에 사용했고, 본선판에서는 직접 만든 소리 파형 로더로 교체했습니다.
 - Uiverse.io "Aether" components by uiverse-astronaut (MIT License): 유리 질감 테마. `public/style.css`의 화면 카드, pill 버튼, 사진 찍기 버튼의 카메라 칩, 자동 읽기 상자, 읽기 속도 버튼에 맞게 고쳐 썼습니다.
 - 두 출처는 `public/style.css` 주석에도 적어 두었습니다.
 - Anthropic API: 서류 판독에 Claude Sonnet 5.5(`claude-sonnet-5-5`)를 사용합니다.

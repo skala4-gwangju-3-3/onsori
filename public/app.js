@@ -192,6 +192,7 @@ async function toJpeg(blob) {
 // steps advance on a clock (0s, 1.5s, 4s), not on real server progress
 const loading = $('loading'), steps = [...$('steps').children];
 const STEP_AT = [0, 1500, 4000];
+const STAGE_NAMES = ['사진을 확인하고 있어요', '글자를 읽고 있어요', '숫자를 확인하고 있어요'];
 let run = 0; // bumped on every start and cancel, so a late answer from an old run is ignored
 let ctrl = null, tick = null, lastBlob = null, loadingAt = 0;
 // voice when auto-read is on, else the hidden live region so a screen reader reads it
@@ -204,7 +205,7 @@ function showLoading() {
   $('loading-title').textContent = '서류를 읽고 있어요';
   $('loading-error').hidden = true;
   $('b-cancel').textContent = '취소';
-  ['loader', 'steps', 'elapsed'].forEach((id) => { $(id).hidden = false; });
+  ['loader', 'stage', 'steps', 'elapsed'].forEach((id) => { $(id).hidden = false; });
   $('loading-img').hidden = true;
   $('steps').setAttribute('aria-busy', 'true');
   $('loading-title').focus();
@@ -214,7 +215,13 @@ function showLoading() {
   const update = () => {
     const ms = Date.now() - t0;
     const at = STEP_AT.filter((t) => ms >= t).length - 1;
-    steps.forEach((li, i) => (i === at ? li.setAttribute('aria-current', 'step') : li.removeAttribute('aria-current')));
+    steps.forEach((li, i) => {
+      if (i === at) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+      li.classList.toggle('done', i < at);
+      li.querySelector('.step-state').textContent = i < at ? ', 끝남' : '';
+    });
+    $('stage-name').textContent = STAGE_NAMES[at];
+    $('stage-count').textContent = `${at + 1}/${STAGE_NAMES.length}단계`;
     $('elapsed').textContent = `${Math.floor(ms / 1000)}초 지났어요`;
     if (!nudged && ms >= 8000) { nudged = true; notify('조금만 더 기다려 주세요.'); }
   };
@@ -231,7 +238,7 @@ function loadingError(msg) {
   stopLoading();
   say('');
   $('loading-title').textContent = '읽지 못했어요';
-  ['loader', 'steps', 'elapsed'].forEach((id) => { $(id).hidden = true; });
+  ['loader', 'stage', 'steps', 'elapsed'].forEach((id) => { $(id).hidden = true; });
   $('loading-msg').textContent = msg;
   $('loading-error').hidden = false;
   $('b-retry').hidden = !lastBlob; // nothing to retry after a failed sample download or an unreadable file

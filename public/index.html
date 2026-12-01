@@ -54,13 +54,16 @@
 
   <section id="loading" aria-labelledby="loading-title" hidden>
     <h2 id="loading-title" class="t-display" tabindex="-1">서류를 읽고 있어요</h2>
-    <div id="loader" class="onsori-loader-wrapper" aria-hidden="true"><span class="onsori-loader-letter">읽</span><span class="onsori-loader-letter">는</span><span class="onsori-loader-letter">중</span><div class="onsori-loader"></div></div>
-    <img id="loading-img" class="loading-img" alt="방금 찍은 서류 사진" hidden>
-    <ol id="steps" class="steps" aria-busy="true">
-      <li>사진 확인</li>
-      <li>글자 읽기</li>
-      <li>숫자 확인</li>
-    </ol>
+    <div id="loader" class="wave" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+    <p id="stage" class="stage"><span id="stage-name">사진을 확인하고 있어요</span><span id="stage-count" class="stage-count">1/3단계</span></p>
+    <div class="progress-row">
+      <ol id="steps" class="steps" aria-busy="true">
+        <li>사진 확인<span class="sr-only step-state"></span></li>
+        <li>글자 읽기<span class="sr-only step-state"></span></li>
+        <li>숫자 확인<span class="sr-only step-state"></span></li>
+      </ol>
+      <img id="loading-img" class="loading-img" alt="방금 찍은 서류 사진" hidden>
+    </div>
     <p id="elapsed" class="secondary note"></p>
     <div id="loading-error" hidden>
       <p id="loading-msg" class="lead" tabindex="-1"></p>
