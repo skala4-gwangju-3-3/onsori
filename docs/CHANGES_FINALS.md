@@ -185,3 +185,11 @@
 | 로딩 단계 문구를 "2/3단계 · 글자 확인 중" 한 줄로, '다시 찍기' → '새로 찍기', 보조 버튼 테두리 #767b85(3:1 이상), 채용공고 음성에 장애인 지원 문구, 사기 주의 음성의 "주의가 필요해요" 중복 제거, 토글 라벨 touch-action | 같은 말 반복과 낮은 테두리 대비를 정리했습니다 | B | 0aedde7 |
 
 검증: npm test(흐린 사진 일치 문구, 손 기준 기본 안내 assert 추가). Pixel 7(Chromium)·iPhone 14(WebKit) 에뮬에서 A1(addEventListener 없음), A2, A3(195px), A5(결과·로딩에서 뒤로가기), 자동 읽기 위치, 다시 찍기 흐름 모두 통과, axe 0건. 캡처: 작업기록/screens/finals/sheet_mob.png. 프롬프트·모델·스키마 sha256 동일, 실호출 없음.
+
+## 브라우저 강제 다크 모드 차단
+
+| 항목 | 이유 | 규정 분류 | 커밋 |
+|---|---|---|---|
+| `<meta name="color-scheme" content="light only">`와 `:root { color-scheme: light only }` | Chromium 강제 다크(WebContentsForceDark, 삼성 인터넷·크롬 자동 다크)에서 화면 전체가 반전돼 주 버튼(검정 채움)과 보조 버튼이 구분되지 않고 사진 찍기 버튼이 어둡게 깨졌습니다. 고대비는 우리 테마 그대로 유지됩니다 | B | 8e484ff |
+
+검증: `--enable-features=WebContentsForceDark --blink-settings=forceDarkModeEnabled=true`로 띄운 Chromium에서 수정 전(반전)·수정 후(원래 색)·수정 후 고대비를 캡처: 작업기록/screens/finals/sheet_dark.png. 실기기(삼성 인터넷) 확인은 아직입니다.
