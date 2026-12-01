@@ -1,7 +1,9 @@
 // Camera framing check on a small RGBA frame, done on the device; a classic script (sets a global) shared with npm test.
 (() => {
   const DARK_MEAN = 55; // average luma below this: too dark to read
-  const BLUR_VAR = 120; // Laplacian variance inside the paper below this: blurred (tune on real devices)
+  // Laplacian variance inside the paper below this: blurred. Fake-camera measurement on the bill sample at 640x480:
+  // Gaussian blur 4 -> 118, 3 -> 276, 2 -> 728, 1 -> 1958, sharp -> 3224, so 400 rejects 3+ and keeps readable 2
+  const BLUR_VAR = 400;
   const NEAR_AREA = 0.22; // paper box smaller than this share of the frame: move closer
   const EDGE = 2; // px from the frame border that counts as "touching"
 
