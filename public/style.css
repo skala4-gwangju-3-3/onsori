@@ -1,7 +1,7 @@
 /* Onsori styles. Visual theme adapted from Uiverse.io "Aether" components by uiverse-astronaut (MIT License). */
 /* Base tokens: system font stack, 8px spacing scale, base font 18px for low vision. */
 :root {
-  color-scheme: light;
+  color-scheme: light only; /* "only" opts out of the browser's forced dark mode */
   --bg: #eef1f6;
   --bg-subtle: #f3f5f9;
   --surface: #ffffff;
