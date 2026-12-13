@@ -1,6 +1,7 @@
 // Decisions the page makes, kept apart from the DOM so npm test can run them: what a reading shows and says and in
-// what order (danger first), the recount when the date changes, which tap is the second of a double tap, the life of
-// one photo's job, and the words for a failure. A classic script (sets a global), like prefs.js.
+// what order (danger first), which day it is for a reading and what changes once its deadline has passed, which tap
+// is the second of a double tap, the life of one photo's job, and the words for a failure. A classic script (sets a
+// global), like prefs.js.
 (() => {
   const DOC_TYPES = ['공과금 고지서', '세금·보험료', '등기·택배 안내', '채용공고', '기타'];
 
@@ -24,6 +25,8 @@
   const RISK_CLOSING = '금액과 기한은 읽어 드리지 않아요.';
   const RISK_INQUIRY = '안녕하세요. 저는 시각장애가 있어 서류를 직접 확인하기 어렵습니다. 귀 기관 이름으로 온 안내를 받았는데 진짜인지 확인하고 싶습니다. 제 앞으로 보낸 안내가 실제로 있는지 알려 주시면 감사하겠습니다.';
   const OVERDUE = '기한이 지났어요. 기관에 문의하세요.'; // the server's line for a passed deadline (api/analyze.js)
+  const OVERDUE_BILL = '금액이 달라졌을 수 있으니 내기 전에 기관에 확인하세요.'; // ours, for a bill: a late fee changes what is owed
+  const BILLS = ['공과금 고지서', '세금·보험료'];
 
   // Formatting
   const won = (n) => `${n.toLocaleString('ko-KR')}원`;
@@ -114,23 +117,57 @@
   const shiftDate = (iso, days) => new Date(utc(iso) + days * 86400000).toISOString().slice(0, 10);
   const sentences = (s) => s.replace(/([가-힣][.!?])\s+/g, '$1\n').split('\n');
 
-  // The reading as of `today`: the day count, whether the deadline has passed and, when it passed while the result
-  // was open, the dated instructions with it ("12월 5일까지 내세요" gives way to the server's fixed line, as on a fresh read).
-  // Returns the same object when nothing changes.
+  // After the deadline (the paper was read late, or the day passed while the result was open) its own instructions
+  // are out of date, and the server only takes out the ones that name the date (api/analyze.js): "서둘러 내세요" would
+  // still follow "기한이 지났어요". So the to-do list starts over from fixed lines: ask the institution and, for a bill,
+  // check the amount before paying. Of what the model wrote only two kinds of sentence come back, and only when they
+  // neither name the old date nor hurry: whom to ask ("…로 문의하세요", with no word for paying or applying in it) and
+  // what is possible ("…신청할 수 있어요"). The how-to keeps its "can" sentences only; the summary loses any sentence
+  // that tells the reader to do something. Anything phrased another way is left out rather than guessed at.
+  // Returns the same object when there is nothing to change.
+  const BEFORE_DUE = /(기한|기일|마감|납기)[은이을]?\s*(안에|전에|까지|내에?|내로|지나면|지나기|넘기면|넘으면|놓치면)/;
+  const HURRY = /서둘러|서두르|빨리|얼른|즉시|당장|바로|오늘 안|늦지 않게|미루지|잊지 말|놓치지/;
+  const ASK = /(문의|물어보)[^.!?]*세요[.!]?$/; // whom to ask
+  const PAY = /납부하|납부해|입금|이체|송금|결제|제출|지원하|지원해|신청하|신청해|접수|내거나|내고|내세요|내야|내면|보내/; // paying or applying, in any form
+  const CAN = /(수 있어요|수 있습니다|도 돼요|도 됩니다|가능해요|가능합니다)[.!]?$/; // what is possible
+  const ORDER = /(세요|십시오|바랍니다|바라요|야 해요|야 합니다|야 돼요|야 됩니다|면 돼요|면 됩니다)[.!]?$/; // tells the reader to act
+  function pastDue(d) {
+    if (!d.due || !d.due.date || !d.due.certain || !d.due.overdue) return d;
+    const [, mo, day] = d.due.date.split('-').map(Number);
+    const dated = new RegExp(`(^|\\D)0?${mo}\\s*(월|[./])\\s*0?${day}(\\D|$)|(^|\\D)0?${day}\\s*일\\s*까지`);
+    const stale = (t) => dated.test(t) || BEFORE_DUE.test(t) || HURRY.test(t);
+    const fixed = BILLS.includes(d.doc_type) ? [OVERDUE, OVERDUE_BILL] : [OVERDUE];
+    const kept = d.actions.filter((t) => !stale(t) && ((ASK.test(t) && !PAY.test(t)) || CAN.test(t)));
+    const actions = [...new Set([...fixed, ...kept])];
+    const how_to = d.how_to ? sentences(d.how_to).filter((t) => !stale(t) && CAN.test(t)).join(' ') || null : d.how_to;
+    const summary = sentences(d.summary).filter((t) => !stale(t) && !ORDER.test(t)).join(' ')
+      || `${d.sender ? `${d.sender}에서 보낸 ` : ''}${d.doc_type === '기타' ? '서류' : d.doc_type}예요.`;
+    if (how_to === d.how_to && summary === d.summary && actions.join('\n') === d.actions.join('\n')) return d;
+    return { ...d, actions, how_to, summary };
+  }
+
+  // The reading as of `today`: the day count, whether the deadline has passed and, once it has, the to-dos that go
+  // with that (pastDue). Returns the same object when nothing changes.
   function recount(d, today) {
-    if (!d.due || !d.due.date || !d.due.certain || !today || today === d.today) return d;
-    const dday = dayDiff(d.due.date, today);
-    const out = { ...d, today, due: { ...d.due, dday, overdue: dday < 0 } };
-    if (dday < 0 && !d.due.overdue) {
-      const [, mo, day] = d.due.date.split('-').map(Number);
-      const dated = new RegExp(`(^|\\D)0?${mo}\\s*(월|[./])\\s*0?${day}(\\D|$)|(^|\\D)0?${day}\\s*일\\s*까지`);
-      const stale = (t) => dated.test(t) || /기한\s*(안에|전에|까지|내에?|내로)/.test(t);
-      const live = (s) => sentences(s).filter((t) => !stale(t)).join(' ');
-      out.actions = [...new Set(d.actions.map((t) => (stale(t) ? OVERDUE : t)))];
-      out.how_to = d.how_to ? live(d.how_to) || null : d.how_to;
-      out.summary = live(d.summary) || `${d.sender ? `${d.sender}에서 보낸 ` : ''}${d.doc_type === '기타' ? '서류' : d.doc_type}예요.`;
+    let out = d;
+    if (d.due && d.due.date && d.due.certain && today && today !== d.today) {
+      const dday = dayDiff(d.due.date, today);
+      out = { ...d, today, due: { ...d.due, dday, overdue: dday < 0 } };
     }
-    return out;
+    return pastDue(out);
+  }
+
+  // Which day it is for a reading. stamped: the server's date on it. sent, then: this device's date when the photo
+  // went out and when the reading came back. now: this device's date now. (All Asia/Seoul days.)
+  // On arrival the server's date is taken as right, with one exception: the device's date changed while the request
+  // was out, so the answer crossed midnight and the device's date is the day. From then on the day moves with the
+  // days that pass on this device, so a wrong device clock cannot rewrite the reading. A device that was one day
+  // behind on arrival (a slow clock just before midnight) catches up first: that is not a day passing.
+  // Never earlier than the day on arrival.
+  function dayNow(stamped, sent, then, now) {
+    const base = sent !== then && (stamped === sent || stamped === then) ? then : stamped;
+    if (dayDiff(base, then) === 1) return now > base ? now : base;
+    return shiftDate(base, Math.max(0, dayDiff(now, then)));
   }
 
   // Double tap: is this click the second tap of the tap at `from` (the one that changed the screen)? Only a pointer
@@ -141,21 +178,26 @@
     return !!from && e.detail > 0 && Math.hypot(e.clientX - from.x, e.clientY - from.y) <= TAP_RADIUS;
   }
 
-  // One photo on its way to being read. Each step asks alive(n) before the next, and end() cancels both the pause
-  // before sending and the request itself: after cancel, back or leaving the app, nothing more goes out.
+  // One photo on its way to being read, from the tap that asks for it (사진 찍기 included, before the camera is even
+  // open) until its answer. Each step asks alive(n) before the next, and end() cancels both the pause before sending
+  // and the request itself: after cancel, back or leaving the app, nothing more goes out. unsent: a job is under way
+  // and its photo has not left the phone yet (sent(n) marks the moment it does).
   function jobs() {
-    let id = 0, timer = null, release = null, ctrl = null;
+    let id = 0, timer = null, release = null, ctrl = null, open = false;
     function end() {
       id++;
+      open = false;
       clearTimeout(timer);
       timer = null;
       if (release) { release(false); release = null; }
       if (ctrl) { ctrl.abort(); ctrl = null; }
     }
     return {
-      start() { end(); ctrl = new AbortController(); return id; },
+      start() { end(); ctrl = new AbortController(); open = true; return id; },
       end,
       alive: (n) => n === id,
+      sent(n) { if (n === id) open = false; },
+      get unsent() { return open; },
       abort() { if (ctrl) ctrl.abort(); }, // stops the request but keeps the job: a timeout still gets its error screen
       get signal() { return ctrl ? ctrl.signal : undefined; },
       get waiting() { return timer !== null; },
@@ -183,5 +225,5 @@
     return kind === 'sample' ? '견본 파일을 불러오지 못했어요. 다른 견본으로 해 주세요.' : '서버에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.';
   }
 
-  globalThis.onsoriCore = { DOC_TYPES, SAFE, OVERDUE, won, dateKo, ddayKo, spell, view, speech, digits, dayDiff, shiftDate, recount, repeatTap, TAP_RADIUS, jobs, shortHint, failText };
+  globalThis.onsoriCore = { DOC_TYPES, SAFE, OVERDUE, OVERDUE_BILL, won, dateKo, ddayKo, spell, view, speech, digits, dayDiff, shiftDate, dayNow, pastDue, recount, repeatTap, TAP_RADIUS, jobs, shortHint, failText };
 })();

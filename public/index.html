@@ -1,5 +1,7 @@
 <!doctype html>
-<!-- Single page: home, settings, camera, loading and result screens; behavior in app.js, styles in style.css. -->
+<!-- Single page: home, settings, the question before the first photo is sent, camera, loading and result screens;
+     behavior in app.js (rules in core.js), styles in style.css. The page starts locked: the buttons marked disabled
+     here are switched on by the last lines of app.js, so nothing looks ready when a script did not arrive. -->
 <html lang="ko">
 <head>
 <meta charset="utf-8">
@@ -38,24 +40,26 @@
 <a class="skip" href="#main">본문으로 건너뛰기</a>
 <header class="top">
   <h1 class="brand"><a class="brand-link" href="/" aria-label="온소리 첫 화면으로"><img class="brand-logo" src="/logo.png" width="35" height="40" alt=""><span>온(溫)소리</span></a></h1>
-  <button id="b-settings" class="btn btn-secondary btn-sm" type="button" aria-label="설정: 글자 크기, 화면 색, 소리"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-settings"/></svg>설정</button>
+  <button id="b-settings" class="btn btn-secondary btn-sm" type="button" disabled aria-label="설정: 글자 크기, 화면 색, 소리"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-settings"/></svg>설정</button>
 </header>
 
 <main id="main" tabindex="-1">
   <section id="home" aria-labelledby="home-title">
     <h2 id="home-title" class="t-title">서류를 찍으면 할 일을 읽어 드려요</h2>
-    <p id="load-error" class="alert alert-title" hidden>앱을 다 불러오지 못했어요. 인터넷 연결을 확인하고 페이지를 새로 고쳐 주세요.</p>
+    <!-- shown until app.js has set everything up and hides it: true while loading, and the way out when loading fails
+         (a status region: when app.js finds a script missing and changes the words, a screen reader is told) -->
+    <p id="load-error" class="alert alert-title" role="status">앱을 불러오고 있어요. 버튼이 계속 눌리지 않으면 인터넷 연결을 확인하고 페이지를 새로 고쳐 주세요.</p>
     <!-- where the photo goes, said before the two buttons that send one (and read out with each of them) -->
     <p id="send-note" class="note with-icon"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-info"/></svg><span>사진은 미국의 AI 회사(Anthropic)로 보내 읽어요.</span></p>
     <div class="stack">
-      <button id="shoot" class="btn btn-primary btn-lg" type="button" aria-describedby="send-note"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-camera"/></svg>사진 찍기</button>
+      <button id="shoot" class="btn btn-primary btn-lg" type="button" disabled aria-describedby="send-note"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-camera"/></svg>사진 찍기</button>
       <input id="file" type="file" accept="image/*" capture="environment" hidden>
-      <button id="pick" class="btn btn-secondary btn-lg" type="button" aria-describedby="send-note"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-album"/></svg>앨범에서 고르기</button>
+      <button id="pick" class="btn btn-secondary btn-lg" type="button" disabled aria-describedby="send-note"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-album"/></svg>앨범에서 고르기</button>
       <input id="album" type="file" accept="image/*" hidden>
     </div>
     <p id="home-status" class="status" role="status" aria-live="polite"></p>
     <label class="switch">
-      <input id="autoread" type="checkbox" role="switch" data-pref="autoread" checked aria-describedby="autoread-note">
+      <input id="autoread" type="checkbox" role="switch" data-pref="autoread" checked disabled aria-describedby="autoread-note">
       <span>앱 음성 자동 읽기</span>
     </label>
     <p id="autoread-note" class="note">화면낭독기를 쓰면 꺼 주세요.</p>
@@ -66,11 +70,11 @@
     <h2 id="samples-title" class="t-title section-title">가상 샘플로 해 보기</h2>
     <p class="note">심사와 시연을 위해 만든 가상 서류예요. 시연판이라 실제 서류 대신 가상 샘플로 해 보세요.</p>
     <ul class="samples" role="list">
-      <li><button class="btn btn-secondary" type="button" data-sample="1-electric.png">전기요금</button></li>
-      <li><button class="btn btn-secondary" type="button" data-sample="2-health.png">건강보험</button></li>
-      <li><button class="btn btn-secondary" type="button" data-sample="3-delivery.png">등기 문자</button></li>
-      <li><button class="btn btn-secondary" type="button" data-sample="4-job.png">채용공고</button></li>
-      <li><button class="btn btn-secondary" type="button" data-sample="5-blurry.png">흐린 사진</button></li>
+      <li><button class="btn btn-secondary" type="button" disabled data-sample="1-electric.png">전기요금</button></li>
+      <li><button class="btn btn-secondary" type="button" disabled data-sample="2-health.png">건강보험</button></li>
+      <li><button class="btn btn-secondary" type="button" disabled data-sample="3-delivery.png">등기 문자</button></li>
+      <li><button class="btn btn-secondary" type="button" disabled data-sample="4-job.png">채용공고</button></li>
+      <li><button class="btn btn-secondary" type="button" disabled data-sample="5-blurry.png">흐린 사진</button></li>
     </ul>
     <p class="note">사진은 온소리 서버(Vercel)를 거쳐 미국에 있는 AI 회사 Anthropic으로 보내 읽어요. 온소리는 사진을 저장하지 않아요. Anthropic이 사진을 보관하는 기간은 그 회사 정책을 따라요.</p>
   </section>
@@ -153,10 +157,10 @@
     </div>
   </section>
 
-  <!-- 취소 sits right under the title so it is on the first screen at any text size; the time shown is real, stages would not be -->
+  <!-- 취소 sits right under the title, before the running time, so it is on the first screen at almost any text size;
+       the time shown is real, stages would not be -->
   <section id="loading" aria-labelledby="loading-title" hidden>
     <h2 id="loading-title" class="t-display" tabindex="-1">서류를 읽고 있어요</h2>
-    <p id="elapsed" class="lead"></p>
     <div id="loading-error" class="alert" hidden>
       <div class="alert-head"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-info"/></svg><p id="loading-msg" class="alert-title" tabindex="-1"></p></div>
     </div>
@@ -164,6 +168,7 @@
       <button id="b-retry" class="btn btn-primary btn-lg" type="button" hidden><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-retry"/></svg>다시 해 보기</button>
       <button id="b-cancel" class="btn btn-secondary btn-lg" type="button">취소</button>
     </div>
+    <p id="elapsed" class="lead"></p>
     <div id="loader" class="wave" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
     <img id="loading-img" class="loading-img" alt="방금 찍은 서류 사진" hidden>
   </section>

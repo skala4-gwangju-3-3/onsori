@@ -1,7 +1,8 @@
 /* Onsori styles, low vision first: large rem-based type, AAA (7:1) text contrast, big touch targets,
-   clarity before decoration. Colors, type sizes, spacing, radii and shadows are the tokens below. Two kinds of
+   clarity before decoration. Colors, type sizes, spacing, radii and shadows are the tokens below. Three kinds of
    exceptions are written where they are used: small em/rem sizes of drawn marks (check marks, rings, the wave),
-   and the camera screen, which is always dark and keeps its own values together in .camera.
+   the camera screen, which is always dark and keeps its own values together in .camera, and the one fixed height
+   (44px) of the settings button while the header is folded on a tight screen (.tight).
    Type sizes are in rem only, so every text, the due date and the amount included, follows the browser's font
    size and the in-app text size steps at the same rate. */
 
@@ -185,6 +186,25 @@ main > section { padding-block: var(--s-3) var(--s-6); }
 .foot::before { content: ""; display: block; margin-bottom: var(--s-5); border-top: var(--bw) solid var(--line-soft); }
 .foot a { display: inline-block; padding: var(--s-3) 0; }
 
+/* ---- Tight screens: large text on a small or low screen. app.js adds .tight when the one thing a screen is for
+   (사진 찍기, 취소 while reading, the first to-do, 취소 in the camera) would not fit on the first screenful. The text
+   keeps its size; the room around it gives way. The header folds into the top right corner beside the first line:
+   the settings button 44px high (a fixed size, so it stays beside one line of the title; everywhere else a control
+   is 48px or more), the name out of sight until it takes focus (app.js gives it .sr-only). ---- */
+.tight .top { float: right; margin: 0; padding: var(--s-1) var(--gutter) 0 var(--s-2); }
+.tight .top .btn { min-height: 44px; padding-block: 0; }
+.tight .top .btn:focus-visible { outline-offset: -4px; } /* the ring is drawn inside: outside it would be cut off by the top edge */
+.brand.sr-only:focus-within { position: fixed; top: var(--s-2); left: var(--s-2); z-index: 60; width: auto; max-width: calc(100vw - 2 * var(--s-2)); height: auto; margin: 0; padding: 0 var(--s-3); overflow: visible; clip: auto; background: var(--surface); border: var(--bw) solid var(--line); border-radius: var(--r-sm); }
+.tight main > section { padding-top: var(--s-1); }
+.tight main > section > :not(h2) { clear: right; } /* only a title's own lines run beside the folded header; everything else starts under it at full width */
+.tight .glance { margin-top: 0; }
+.tight .tile { padding-block: 0 var(--s-1); }
+.tight .tile .badge { margin-block: 0; }
+.tight .block, .tight .todo { margin-top: var(--s-1); }
+.tight .badge.ok { padding-inline: var(--s-2); } /* the check mark alone; its words are still read out */
+.tight #home .stack, .tight #loading .stack { margin-top: var(--s-2); }
+.tight .btn-lg { min-height: var(--tap); }
+
 /* ---- Type ---- */
 .t-display { font-size: var(--fs-display); line-height: var(--lh-tight); font-weight: var(--fw-heavy); text-wrap: balance; }
 .t-title { font-size: var(--fs-title); line-height: var(--lh-tight); font-weight: var(--fw-heavy); text-wrap: balance; }
@@ -201,8 +221,10 @@ main > section { padding-block: var(--s-3) var(--s-6); }
 .points li { position: relative; padding-left: 1.25em; }
 .points li::before { content: ""; position: absolute; left: 0; top: 0.75em; width: 0.6em; border-top: var(--bw-strong) solid currentColor; }
 .points li + li { margin-top: var(--s-3); }
-/* a number, date or phone number moves to the next line whole; it only breaks inside when wider than the line */
+/* a number, date or phone number moves to the next line whole; it only breaks inside when wider than the line, and
+   then after a hyphen or a comma first (app.js puts the break points there), never between a digit and its unit */
 .keep { display: inline-block; max-width: 100%; }
+.nb { white-space: nowrap; }
 
 /* ---- Buttons: primary (filled) for the one main action of a screen, secondary (outlined) for the rest ---- */
 .btn {
@@ -219,6 +241,8 @@ main > section { padding-block: var(--s-3) var(--s-6); }
 .btn-primary:hover, .btn-primary:active { background: var(--text); border-color: var(--text); color: var(--bg); }
 .btn-lg { width: 100%; min-height: var(--tap-lg); font-size: var(--fs-lead); }
 .btn-sm { min-height: var(--tap-sm); padding: var(--s-1) var(--s-3); font-size: var(--fs-note); }
+/* switched off (the page is still loading, or a script did not arrive): a dashed edge, the quieter text color, no fill */
+.btn:disabled, .btn:disabled:hover { border-style: dashed; border-color: var(--line); background: var(--surface); color: var(--text-sub); box-shadow: none; cursor: not-allowed; }
 /* short screens (landscape phones, high zoom): the largest buttons come down to the 64px step so the way out stays in view */
 @media (max-height: 460px) {
   .btn-lg { min-height: var(--tap-bar); }
@@ -234,6 +258,9 @@ main > section { padding-block: var(--s-3) var(--s-6); }
 .switch input:checked { background: var(--accent); border-color: var(--accent); }
 .switch input:checked::after { opacity: 1; }
 .switch + .note { margin-top: 0; }
+/* switched off while on (the page is still loading): the check mark stays, the fill goes, like the buttons beside it */
+.switch input:disabled:checked { background: var(--surface); border-color: var(--line); }
+.switch input:disabled:checked::after { border-color: var(--text-sub); }
 
 /* ---- Choice group (pick one of three): native radios drawn as large buttons; selected = filled + check mark ---- */
 .group { min-width: 0; margin: var(--s-6) 0 0; padding: 0; border: 0; }
@@ -259,6 +286,7 @@ main > section { padding-block: var(--s-3) var(--s-6); }
 .samples .btn { width: 100%; overflow-wrap: break-word; } /* a name too wide for half the row takes a row of its own instead of breaking */
 .samples + .note { margin-top: var(--s-5); }
 #home .stack { margin-top: var(--s-4); }
+#loading .stack { margin-top: var(--s-4); }
 #send-note { margin-top: var(--s-2); }
 
 /* ---- Alert box: icon + words + edge style, so the kind is clear without color.
@@ -377,6 +405,13 @@ main > section { padding-block: var(--s-3) var(--s-6); }
   .cam-actions .btn { flex: 1 1 7rem; }
   #cam-shot, .cam-actions .btn { min-height: var(--tap-bar); font-size: var(--fs-body); }
 }
+/* the camera does not fit the window (app.js, .tight): 취소 gets its place before the picture does. One compact line of
+   guidance, and the two buttons always on one row, half the width each, at the smallest button height. */
+.tight .cam-hint { margin-top: var(--s-1); padding-block: var(--s-1); font-size: var(--fs-body); }
+.tight .cam-denied { padding-top: var(--s-2); }
+.tight .cam-actions { flex-wrap: nowrap; gap: var(--s-2); padding-block: var(--s-1); }
+.tight .cam-actions .btn, .tight #cam-shot { min-width: 0; min-height: var(--tap-sm); padding-inline: var(--s-2); font-size: var(--fs-body); }
+.tight .cam-denied .btn { min-height: var(--tap-sm); font-size: var(--fs-body); }
 
 /* ---- System settings ---- */
 /* 움직임 줄이기: the bars hold still and only their opacity breathes */
