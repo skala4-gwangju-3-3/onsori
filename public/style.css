@@ -1,10 +1,13 @@
 /* Onsori styles, low vision first: large rem-based type, AAA (7:1) text contrast, big touch targets,
-   clarity before decoration. Every color, size, space, radius and shadow comes from the tokens below.
-   Sizes are in rem so the page follows the browser's font size and the in-app text size steps. */
+   clarity before decoration. Colors, type sizes, spacing, radii and shadows are the tokens below. Two kinds of
+   exceptions are written where they are used: small em/rem sizes of drawn marks (check marks, rings, the wave),
+   and the camera screen, which is always dark and keeps its own values together in .camera.
+   Type sizes are in rem only, so every text, the due date and the amount included, follows the browser's font
+   size and the in-app text size steps at the same rate. */
 
 /* ---- Tokens ---- */
 :root {
-  color-scheme: only light; /* "only" keeps the browser's forced dark mode off; the dark look is our own theme */
+  color-scheme: only light; /* the dark look is our own theme; "only" asks the browser not to auto-darken this one (a forced-dark flag on a light system still inverts the page) */
   /* color: text and status colors are 7:1 or more on --bg and --surface, control borders (--line) 3:1 or more */
   --bg: #f3f4f6;
   --surface: #ffffff;
@@ -29,7 +32,7 @@
   --fs-lead: 1.375rem;
   --fs-title: 1.5rem;
   --fs-display: 1.75rem;
-  --fs-value: min(2.25rem, 13vw); /* due date and amount: the largest text on the result screen; the vw cap keeps a six-digit amount on one line of a 320px screen at any text size */
+  --fs-value: 2.25rem; /* due date and amount: the largest text on the result screen at every text size (no width cap; a long amount wraps between its thousands groups instead) */
   --lh-body: 1.6;
   --lh-tight: 1.35;
   --fw-body: 500;
@@ -58,6 +61,7 @@
 
   --page-max: 40rem;
   --gutter: min(1.25rem, 5vw); /* vw cap: side padding stays small on a 320px screen however large the text */
+  --inset: min(var(--s-4), 5vw); /* side padding inside boxes and buttons, capped the same way so the words keep the room */
   --font: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo",
     "Noto Sans KR", "Malgun Gothic", sans-serif;
 }
@@ -126,7 +130,9 @@
 html {
   font-size: 100%; /* the browser's font size setting is the base, never a fixed px value */
   -webkit-text-size-adjust: 100%;
-  scroll-padding-bottom: 9rem; /* a focused control never hides under the listening bar */
+  /* a focused control scrolls fully into view with room for its focus ring, and clear of the listening bar while that
+     sticks: --bar-space is the bar's measured height (app.js), 0 when it does not stick */
+  scroll-padding: var(--s-3) 0 calc(var(--s-3) + var(--bar-space, 0px));
 }
 body {
   margin: 0;
@@ -149,6 +155,9 @@ a, button, summary, label { touch-action: manipulation; -webkit-tap-highlight-co
 [tabindex="-1"]:focus-visible { outline: none; } /* headings that only receive focus on a screen change */
 
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+/* a readable copy of something drawn in pieces (an amount in groups, "D-12"): still clipped from view, but its box
+   covers the pieces it stands for, so reading by touch finds the words where they are drawn */
+.sr-only.cover { inset: 0; width: auto; height: auto; margin: 0; clip: auto; clip-path: inset(50%); }
 .skip:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
 .skip:focus { position: fixed; top: var(--s-2); left: var(--s-2); z-index: 60; padding: var(--s-3) var(--s-4); background: var(--surface); border: var(--bw) solid var(--line); border-radius: var(--r-sm); font-weight: var(--fw-strong); }
 
@@ -158,35 +167,47 @@ a, button, summary, label { touch-action: manipulation; -webkit-tap-highlight-co
 
 /* ---- Page ---- */
 .top, main, .foot { max-width: calc(var(--page-max) + 2 * var(--gutter)); margin-inline: auto; padding-inline: var(--gutter); }
-.top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-4); padding-block: var(--s-3); }
+.top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-3); padding-block: var(--s-2); }
 .brand { font-size: var(--fs-body); line-height: var(--lh-tight); font-weight: var(--fw-heavy); }
-.brand-link { display: inline-flex; align-items: center; gap: var(--s-2); min-height: var(--tap-sm); color: inherit; text-decoration: none; }
+.brand-link { display: inline-flex; align-items: center; min-height: var(--tap-sm); color: inherit; text-decoration: none; }
 .brand-link:hover { text-decoration: underline; }
 .brand-logo { display: block; width: auto; height: 2.5rem; }
+/* Narrow-and-large switch: a clamp that is its full value while the viewport is wider than N rem + 16px and 0 below
+   (large text on a small screen). Decorative pictures next to a label give way there, so the label keeps the room:
+   below 12rem for a full-width button, below 18rem where two things share a row (the header, a note with its icon,
+   the listening bar, the camera buttons). */
+.btn .ico { max-width: clamp(0px, (100vw - 12rem - 16px) * 999, 4rem); }
+.brand-logo, .top .ico, .with-icon .ico, .actionbar .ico, .cam-actions .ico { max-width: clamp(0px, (100vw - 18rem - 16px) * 999, 4rem); }
+.top .btn, .actionbar .btn, .cam-actions .btn { column-gap: clamp(0px, (100vw - 18rem - 16px) * 999, var(--s-2)); }
+.brand-link, .with-icon { column-gap: clamp(0px, (100vw - 18rem - 16px) * 999, var(--s-2)); }
 main > section { padding-block: var(--s-3) var(--s-6); }
 .foot { margin-top: var(--s-6); padding-bottom: var(--s-6); text-align: center; font-size: var(--fs-note); color: var(--text-sub); }
 .foot::before { content: ""; display: block; margin-bottom: var(--s-5); border-top: var(--bw) solid var(--line-soft); }
 .foot a { display: inline-block; padding: var(--s-3) 0; }
 
 /* ---- Type ---- */
-.t-display { font-size: var(--fs-display); line-height: var(--lh-tight); font-weight: var(--fw-heavy); }
-.t-title { font-size: var(--fs-title); line-height: var(--lh-tight); font-weight: var(--fw-heavy); }
+.t-display { font-size: var(--fs-display); line-height: var(--lh-tight); font-weight: var(--fw-heavy); text-wrap: balance; }
+.t-title { font-size: var(--fs-title); line-height: var(--lh-tight); font-weight: var(--fw-heavy); text-wrap: balance; }
 .t-label { font-size: var(--fs-body); line-height: var(--lh-tight); font-weight: var(--fw-heavy); color: var(--text-sub); }
 .section-title { margin-top: var(--s-7); }
 .lead { margin-top: var(--s-4); font-size: var(--fs-lead); }
 .note { margin-top: var(--s-3); font-size: var(--fs-note); color: var(--text-sub); }
-.kicker { font-size: var(--fs-note); font-weight: var(--fw-strong); color: var(--text-sub); }
-.with-icon { display: flex; align-items: flex-start; gap: var(--s-2); }
+.with-icon { display: flex; align-items: flex-start; }
 .with-icon .ico { margin-top: 0.1em; }
 .plain { list-style: none; }
 .plain li + li { margin-top: var(--s-2); }
+/* short facts, one to a line, each behind a dash */
+.points { list-style: none; margin-top: var(--s-4); font-size: var(--fs-lead); font-weight: var(--fw-strong); }
+.points li { position: relative; padding-left: 1.25em; }
+.points li::before { content: ""; position: absolute; left: 0; top: 0.75em; width: 0.6em; border-top: var(--bw-strong) solid currentColor; }
+.points li + li { margin-top: var(--s-3); }
 /* a number, date or phone number moves to the next line whole; it only breaks inside when wider than the line */
 .keep { display: inline-block; max-width: 100%; }
 
 /* ---- Buttons: primary (filled) for the one main action of a screen, secondary (outlined) for the rest ---- */
 .btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2);
-  min-height: var(--tap); padding: var(--s-2) var(--s-4);
+  display: inline-flex; align-items: center; justify-content: center; gap: clamp(0px, (100vw - 12rem - 16px) * 999, var(--s-2));
+  min-height: var(--tap); padding: var(--s-2) var(--inset);
   border: var(--bw) solid var(--line); border-radius: var(--r-md);
   background: var(--surface); color: var(--text);
   font-size: var(--fs-body); line-height: var(--lh-tight); font-weight: var(--fw-strong);
@@ -198,6 +219,10 @@ main > section { padding-block: var(--s-3) var(--s-6); }
 .btn-primary:hover, .btn-primary:active { background: var(--text); border-color: var(--text); color: var(--bg); }
 .btn-lg { width: 100%; min-height: var(--tap-lg); font-size: var(--fs-lead); }
 .btn-sm { min-height: var(--tap-sm); padding: var(--s-1) var(--s-3); font-size: var(--fs-note); }
+/* short screens (landscape phones, high zoom): the largest buttons come down to the 64px step so the way out stays in view */
+@media (max-height: 460px) {
+  .btn-lg { min-height: var(--tap-bar); }
+}
 /* one column of full-width buttons, 12px apart: the same order and place on every screen */
 .stack { display: grid; gap: var(--s-3); margin-top: var(--s-5); }
 .stack .btn { width: 100%; }
@@ -216,21 +241,29 @@ main > section { padding-block: var(--s-3) var(--s-6); }
 .choices { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-3); }
 .choice { position: relative; flex: 1 1 6rem; display: flex; }
 .choice input { position: absolute; top: 0; left: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; } /* the real radio covers its label: the whole button is the touch target */
-.choice span { flex: 1; display: flex; align-items: center; justify-content: center; gap: var(--s-2); min-height: var(--tap); padding: var(--s-2) var(--s-3); border: var(--bw) solid var(--line); border-radius: var(--r-md); background: var(--surface); line-height: var(--lh-tight); font-weight: var(--fw-strong); text-align: center; }
+/* break-word (not anywhere): the narrowest a choice can get is its longest word plus the check mark, so three that do
+   not fit side by side wrap to a second row and a label like "어둡게" never breaks in the middle */
+.choice span { flex: 1; display: flex; align-items: center; justify-content: center; gap: var(--s-2); min-height: var(--tap); padding: var(--s-2) var(--s-3); border: var(--bw) solid var(--line); border-radius: var(--r-md); background: var(--surface); line-height: var(--lh-tight); font-weight: var(--fw-strong); text-align: center; overflow-wrap: break-word; }
 .choice:hover span { border-color: var(--text); }
 .choice input:checked + span { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: var(--fw-heavy); }
-.choice input:checked + span::before { content: ""; flex: none; width: 0.5rem; height: 0.95rem; margin: -0.2rem 0.2rem 0 0; border: solid currentColor; border-width: 0 0.2rem 0.2rem 0; transform: rotate(45deg); }
+/* the check mark keeps its place in every choice (hidden until chosen), so choosing one never moves the others */
+.choice span::before { content: ""; flex: none; width: 0.5rem; height: 0.95rem; margin: -0.2rem 0.2rem 0 0; border: solid currentColor; border-width: 0 0.2rem 0.2rem 0; transform: rotate(45deg); visibility: hidden; }
+.choice input:checked + span::before { visibility: visible; }
 .choice input:focus-visible + span { outline: 4px solid var(--focus); outline-offset: 3px; }
+/* switched off (the settings file did not load): a dashed edge and the quieter text color, as well as the notice above */
+.choice input:disabled + span, .switch input:disabled { border-style: dashed; color: var(--text-sub); cursor: not-allowed; }
 
 /* ---- Home ---- */
 .samples { list-style: none; display: flex; flex-wrap: wrap; gap: var(--s-3); margin-top: var(--s-4); }
 .samples li { flex: 1 1 8.5rem; display: flex; } /* a button left alone on the last row fills it */
-.samples .btn { width: 100%; }
+.samples .btn { width: 100%; overflow-wrap: break-word; } /* a name too wide for half the row takes a row of its own instead of breaking */
 .samples + .note { margin-top: var(--s-5); }
+#home .stack { margin-top: var(--s-4); }
+#send-note { margin-top: var(--s-2); }
 
 /* ---- Alert box: icon + words + edge style, so the kind is clear without color.
    base (solid, text color): do this next. is-caution (dashed, triangle): take care. is-danger (solid, octagon): danger. ---- */
-.alert { margin-top: var(--s-5); padding: var(--s-4); border: var(--bw-strong) solid var(--text); border-radius: var(--r-md); background: var(--surface); }
+.alert { margin-top: var(--s-5); padding: var(--s-4) var(--inset); border: var(--bw-strong) solid var(--text); border-radius: var(--r-md); background: var(--surface); }
 .alert-head { display: flex; align-items: flex-start; gap: var(--s-2); }
 .alert-head .ico { width: 2rem; height: 2rem; stroke-width: 2.2; }
 .ico-slot { display: flex; flex: none; }
@@ -244,11 +277,8 @@ main > section { padding-block: var(--s-3) var(--s-6); }
 .alert.is-danger .alert-head { color: var(--danger); }
 
 /* ---- Loading ---- */
-/* the screen fills the viewport so 취소 sits at the bottom edge, where the camera's buttons were */
-#loading { display: flex; flex-direction: column; min-height: calc(100vh - 5.5rem); min-height: calc(100svh - 5.5rem); }
-.screen-end { margin-top: auto; padding-top: var(--s-5); }
-/* sound-wave loader: five bars rising and falling like an equalizer ("온소리") */
-.wave { display: flex; align-items: center; justify-content: center; gap: 7%; width: 50%; max-width: 12rem; height: 6rem; margin: var(--s-5) auto 0; }
+/* sound-wave loader under the buttons: five bars rising and falling like an equalizer ("온소리") */
+.wave { display: flex; align-items: center; justify-content: center; gap: 7%; width: 40%; max-width: 9rem; height: 3rem; margin: var(--s-5) auto 0; }
 .wave span { flex: 1; height: 100%; border-radius: var(--r-pill); background: var(--accent); transform: scaleY(0.35); animation: wave 1.1s ease-in-out infinite; }
 .wave span:nth-child(1) { animation-delay: -0.9s; }
 .wave span:nth-child(2) { animation-delay: -0.6s; }
@@ -256,48 +286,37 @@ main > section { padding-block: var(--s-3) var(--s-6); }
 .wave span:nth-child(4) { animation-delay: -0.75s; }
 .wave span:nth-child(5) { animation-delay: -0.45s; }
 @keyframes wave { 0%, 100% { transform: scaleY(0.35); } 50% { transform: scaleY(1); } }
-.stage { margin-top: var(--s-5); text-align: center; font-size: var(--fs-title); line-height: var(--lh-tight); font-weight: var(--fw-heavy); }
-.progress-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s-4); margin-top: var(--s-5); }
-.steps { flex: 1 1 12rem; list-style: none; font-size: var(--fs-lead); line-height: var(--lh-tight); color: var(--text-sub); }
-.steps li { position: relative; padding: 0.15rem 0 0.15rem 2.5rem; }
-.steps li + li { margin-top: var(--s-3); }
-/* remaining: empty ring. current: bold text and a thick ring. done: filled circle with a check mark. */
-.steps li::before { content: ""; position: absolute; left: 0; top: 0.2rem; width: 1.75rem; height: 1.75rem; border: var(--bw) solid var(--line); border-radius: 50%; }
-.steps li[aria-current] { color: var(--text); font-weight: var(--fw-heavy); }
-.steps li[aria-current]::before { border: 0.5rem solid var(--accent); }
-.steps li.done { color: var(--text); }
-.steps li.done::before { border-color: var(--accent); background: var(--accent); }
-.steps li.done::after { content: ""; position: absolute; left: 0.62rem; top: 0.48rem; width: 0.5rem; height: 0.9rem; border: solid var(--on-accent); border-width: 0 0.2rem 0.2rem 0; transform: rotate(45deg); }
-.loading-img { flex: none; display: block; width: 5.5rem; max-height: 7.5rem; object-fit: cover; object-position: top; border: var(--bw) solid var(--line); border-radius: var(--r-sm); background: #fff; }
+.loading-img { display: block; width: 5.5rem; max-height: 7.5rem; margin: var(--s-5) auto 0; object-fit: cover; object-position: top; border: var(--bw) solid var(--line); border-radius: var(--r-sm); background: #fff; }
 
 /* ---- Result ---- */
-#result { padding-bottom: 0; } /* the listening bar ends the screen */
-#doc-type { margin-top: var(--s-4); }
-.summary { margin-top: var(--s-1); }
-/* glance: when and how much, the largest text on the screen; tiles sit side by side only when both fit */
-.glance { display: flex; flex-wrap: wrap; gap: var(--s-3); margin-top: var(--s-5); }
-.tile { flex: 1 1 14rem; min-width: 0; padding: min(var(--s-4), 4vw); border: var(--bw) solid var(--line); border-radius: var(--r-md); background: var(--surface); box-shadow: var(--shadow); }
-.tile dt { font-size: var(--fs-body); line-height: var(--lh-tight); font-weight: var(--fw-heavy); color: var(--text-sub); }
-.tile dd { margin-top: var(--s-1); }
-.tile.is-unsure { border-style: dashed; border-color: var(--danger); }
-.value { display: block; font-size: var(--fs-value); line-height: 1.25; font-weight: var(--fw-heavy); font-variant-numeric: tabular-nums; letter-spacing: 0; }
-.value.long { font-size: min(var(--fs-display), 9.5vw); } /* amounts of seven digits or more step down a size */
-.chips { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-3); }
+#result { padding-block: var(--s-2) 0; } /* the listening bar ends the screen */
+/* whatever comes first sits right under the header; only something after a visible alert gets a gap */
+#result > .alert, .result-title { margin-top: 0; }
+#result > .alert:not([hidden]) ~ .alert, .alert:not([hidden]) ~ .result-title { margin-top: var(--s-4); }
+/* glance: when and how much, the largest text on the screen. Label, value and badges flow like words: on one line
+   when they fit, wrapping whole when they do not. Tiles sit side by side only when both fit. */
+.glance { display: flex; flex-wrap: wrap; gap: 0 var(--s-5); margin-top: var(--s-2); }
+.tile { flex: 1 1 14rem; min-width: 0; padding-block: var(--s-1) var(--s-2); border-top: var(--bw) solid var(--line); }
+.tile dt { display: inline; margin-right: var(--s-3); font-size: var(--fs-body); line-height: var(--lh-tight); font-weight: var(--fw-heavy); color: var(--text-sub); }
+.tile dd { display: inline; word-spacing: 0.4em; } /* the gap between the value and its badges is a space, so nothing is indented after a wrap */
+.tile.is-unsure { border-top: var(--bw-strong) dashed var(--danger); }
+.value { position: relative; display: inline-block; max-width: 100%; font-size: var(--fs-value); line-height: 1.25; font-weight: var(--fw-heavy); font-variant-numeric: tabular-nums; letter-spacing: 0; word-spacing: 0; vertical-align: baseline; }
 /* badges: D-day and verification marks. neutral (plain), ok (check), warning (dashed + triangle), danger (thick + octagon) */
-.badge { display: inline-flex; align-items: center; gap: var(--s-1); max-width: 100%; min-height: 2.25rem; padding: var(--s-1) var(--s-3); border: var(--bw) solid var(--line); border-radius: var(--r-pill); background: var(--surface); color: var(--text); font-size: var(--fs-note); line-height: var(--lh-tight); font-weight: var(--fw-heavy); }
+.badge { position: relative; display: inline-flex; align-items: center; gap: var(--s-1); max-width: 100%; min-height: 2.25rem; margin-block: var(--s-1); padding: var(--s-1) var(--s-3); border: var(--bw) solid var(--line); border-radius: var(--r-pill); background: var(--surface); color: var(--text); font-size: var(--fs-note); line-height: var(--lh-tight); font-weight: var(--fw-heavy); word-spacing: 0; vertical-align: middle; }
 .badge .ico { width: 1.25em; height: 1.25em; stroke-width: 2.6; }
 .badge.ok { border-color: var(--success); color: var(--success); }
 .badge.warning { border-style: dashed; border-color: var(--warning); color: var(--warning); }
 .badge.danger { border-width: var(--bw-strong); border-color: var(--danger); color: var(--danger); }
-.unsure { display: inline-flex; align-items: flex-start; gap: var(--s-2); color: var(--danger); font-size: var(--fs-title); line-height: var(--lh-tight); font-weight: var(--fw-heavy); }
-.unsure .ico { margin-top: 0.05em; }
+.unsure { color: var(--danger); font-size: var(--fs-title); line-height: var(--lh-tight); font-weight: var(--fw-heavy); word-spacing: 0; }
+.unsure .ico { margin-right: var(--s-2); vertical-align: -0.35em; }
 
-.block { margin-top: var(--s-6); }
-/* to-dos: numbered so the place is easy to keep at high magnification */
-.todo { list-style: none; counter-reset: todo; margin-top: var(--s-3); }
-.todo li { position: relative; counter-increment: todo; padding-left: 2.75rem; font-size: var(--fs-lead); line-height: 1.5; font-weight: var(--fw-strong); }
+.block { margin-top: var(--s-3); }
+/* to-dos: numbered so the place is easy to keep at high magnification. The number sits in the first line and the
+   text runs the full width under it, so a phone number or an amount inside a to-do has the whole line to itself. */
+.todo { list-style: none; counter-reset: todo; margin-top: var(--s-2); }
+.todo li { counter-increment: todo; font-size: var(--fs-lead); line-height: 1.5; font-weight: var(--fw-strong); }
 .todo li + li { margin-top: var(--s-4); }
-.todo li::before { content: counter(todo); position: absolute; left: 0; top: 0.05rem; display: grid; place-items: center; width: 2rem; height: 2rem; border: var(--bw) solid var(--text); border-radius: 50%; font-size: var(--fs-note); line-height: 1; font-weight: var(--fw-heavy); }
+.todo li::before { content: counter(todo); display: inline-grid; place-items: center; width: 2rem; height: 2rem; margin-right: var(--s-2); border: var(--bw) solid var(--text); border-radius: 50%; font-size: var(--fs-note); line-height: 1; font-weight: var(--fw-heavy); vertical-align: 0.1em; }
 
 .facts { margin-top: var(--s-6); }
 .facts > div { padding: var(--s-4) 0; border-top: var(--bw) solid var(--line-soft); }
@@ -306,55 +325,57 @@ main > section { padding-block: var(--s-3) var(--s-6); }
 .facts + .note { margin-top: var(--s-2); padding-top: var(--s-4); border-top: var(--bw) solid var(--line-soft); }
 
 /* confirmation of the last button pressed, always right under the buttons */
-.status { margin-top: var(--s-4); padding: var(--s-3) var(--s-4); border: var(--bw) solid var(--line); border-left-width: 0.5rem; border-radius: var(--r-sm); background: var(--surface); font-weight: var(--fw-strong); }
+.status { margin-top: var(--s-4); padding: var(--s-3) var(--inset); border: var(--bw) solid var(--line); border-left-width: 0.5rem; border-radius: var(--r-sm); background: var(--surface); font-weight: var(--fw-strong); }
 .status:empty { margin: 0; padding: 0; border: 0; } /* stays in the page (not display: none) so the live region keeps working */
-.inquiry { margin-top: var(--s-3); padding: var(--s-4); border: var(--bw) solid var(--line); border-radius: var(--r-md); background: var(--surface); user-select: text; -webkit-user-select: text; }
+.inquiry { margin-top: var(--s-3); padding: var(--s-4) var(--inset); border: var(--bw) solid var(--line); border-radius: var(--r-md); background: var(--surface); user-select: text; -webkit-user-select: text; }
 
 .how { margin-top: var(--s-6); border: var(--bw) solid var(--line); border-radius: var(--r-md); background: var(--surface); }
-.how summary { display: flex; align-items: center; gap: var(--s-3); min-height: var(--tap); padding: var(--s-2) var(--s-4); border-radius: var(--r-md); font-weight: var(--fw-strong); line-height: var(--lh-tight); cursor: pointer; list-style: none; }
+.how summary { display: flex; align-items: center; gap: min(var(--s-3), 3vw); min-height: var(--tap); padding: var(--s-2) var(--inset); border-radius: var(--r-md); font-weight: var(--fw-strong); line-height: var(--lh-tight); cursor: pointer; list-style: none; }
 .how summary::-webkit-details-marker { display: none; }
 /* chevron drawn with borders: points right when closed, down when open */
 .how summary::before { content: ""; flex: none; width: 0.65rem; height: 0.65rem; margin: 0 0.2rem; border: solid currentColor; border-width: 0 0.2rem 0.2rem 0; transform: rotate(-45deg); }
 .how[open] summary::before { transform: rotate(45deg); }
-.how ul { padding: 0 var(--s-4) var(--s-4); }
+.how ul { padding: 0 var(--inset) var(--s-4); }
 
 .preview { margin-top: var(--s-5); }
 .preview img { display: block; max-width: 100%; max-height: 22rem; border: var(--bw) solid var(--line); border-radius: var(--r-sm); background: #fff; }
 .preview figcaption { margin-top: var(--s-2); }
 
-/* listening bar: 다시 듣기 and 멈추기 side by side */
-.actionbar { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-3); margin: var(--s-6) calc(-1 * var(--gutter)) 0; padding: var(--s-3) var(--gutter) max(var(--s-3), env(safe-area-inset-bottom)); border-top: var(--bw) solid var(--line); background: var(--bg); }
-.actionbar .btn { gap: 0; min-width: 0; min-height: var(--tap-bar); padding-inline: var(--s-2); }
-/* The icons give way when two labelled buttons no longer fit side by side (large text on a narrow screen), so a label
-   never breaks inside a word. The clamp is a switch: full size when the viewport is wider than 18rem + 16px, zero below. */
-.actionbar .ico { width: clamp(0px, (100vw - 18rem - 16px) * 999, 1.5em); margin-right: clamp(0px, (100vw - 18rem - 16px) * 999, var(--s-2)); }
-/* sticks to the bottom edge only on tall screens: at high zoom or in landscape it would cover too much of the text */
-@media (min-height: 600px) {
-  .actionbar { position: sticky; bottom: 0; z-index: 5; }
-}
+/* listening bar: 다시 듣기 and 멈추기 side by side while both fit, one above the other when they do not.
+   break-word: a button is never narrower than its longest word, so it wraps to its own row before a label breaks. */
+.actionbar { display: flex; flex-wrap: wrap; gap: var(--s-3); margin: var(--s-6) calc(-1 * var(--gutter)) 0; padding: var(--s-3) var(--gutter) max(var(--s-3), env(safe-area-inset-bottom)); border-top: var(--bw) solid var(--line); background: var(--bg); }
+.actionbar .btn { flex: 1 1 6.5rem; min-height: var(--tap-bar); padding-inline: var(--s-2); overflow-wrap: break-word; }
+/* app.js measures the bar and lets it stick only while it covers no more than a fifth of the screen; with large text
+   on a small screen, in landscape or at high zoom it stays in the page, at the end of the result */
+.actionbar.is-stuck { position: sticky; bottom: 0; z-index: 5; }
 
-/* ---- In-app camera: full-screen picture on black, big guidance line, shutter and cancel always at hand.
-   The screen is always dark, so it carries its own token values; the buttons inside follow them. ---- */
+/* ---- In-app camera: full-screen picture on black, one short line of guidance, shutter and cancel always at hand.
+   The screen is always dark, so it carries its own values here: the token overrides the buttons follow, and the
+   plate, edge and spacing of the things drawn over the live picture. Side spacing is capped by the viewport width,
+   so large text never pushes anything off a 320px screen. ---- */
 .camera {
   --bg: #000000; --surface: #000000; --sunken: #33373d; --text: #ffffff; --text-sub: #ffffff; --line: #ffffff; --line-soft: #ffffff;
   --accent: #ffffff; --on-accent: #14171c; --danger: #ffa3a3; --warning: #ffd37a; --success: #93e2a8; --focus: #ffffff; --shadow: none;
-  position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; overflow-y: auto; background: #000; color: #fff;
+  --cam-plate: rgba(0, 0, 0, 0.85); /* behind text over the picture */
+  --cam-pad: min(var(--s-4), 4vw);
+  position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; overflow: hidden auto; background: var(--bg); color: var(--text);
 }
 :root[data-theme="dark"][data-contrast="more"] .camera { --accent: #ffd400; --on-accent: #000000; --focus: #ffd400; }
 .camera video, .camera canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .camera video.mirror { transform: scaleX(-1); }
 .camera canvas { pointer-events: none; }
-.cam-hint { position: relative; z-index: 1; margin: var(--s-4) var(--s-4) var(--s-2); padding: var(--s-3) var(--s-4); border: var(--bw) solid #fff; border-radius: var(--r-md); background: rgba(0, 0, 0, 0.85); font-size: 1.625rem; line-height: var(--lh-tight); font-weight: var(--fw-heavy); text-align: center; }
-.cam-privacy { position: relative; z-index: 1; align-self: center; margin: 0 var(--s-4); padding: var(--s-1) var(--s-3); border-radius: var(--r-sm); background: rgba(0, 0, 0, 0.85); font-size: var(--fs-note); line-height: var(--lh-tight); text-align: center; }
-.cam-denied { position: relative; z-index: 1; padding: var(--s-5) var(--s-4) 0; }
-.cam-actions { position: relative; z-index: 1; display: grid; gap: var(--s-3); margin-top: auto; padding: var(--s-4) var(--s-4) max(var(--s-4), env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgba(0, 0, 0, 0.85) 35%); }
+.cam-hint { position: relative; z-index: 1; margin: var(--cam-pad) var(--cam-pad) 0; padding: var(--s-2) var(--cam-pad); border: var(--bw) solid var(--line); border-radius: var(--r-md); background: var(--cam-plate); font-size: var(--fs-title); line-height: var(--lh-tight); font-weight: var(--fw-heavy); text-align: center; }
+.cam-denied { position: relative; z-index: 1; padding: var(--s-5) var(--cam-pad) 0; }
+.cam-actions { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: var(--s-3); margin-top: auto; padding: var(--cam-pad) var(--cam-pad) max(var(--cam-pad), env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--cam-plate) 35%); }
+.cam-actions .btn { flex: 1 1 100%; width: auto; padding-inline: var(--cam-pad); overflow-wrap: break-word; }
 #cam-shot { min-height: 4.75rem; font-size: var(--fs-title); }
 .camera .btn-secondary { background: rgba(0, 0, 0, 0.6); }
-/* short landscape screens: a compact line and the two buttons side by side */
+/* short landscape screens: a compact line, and the two buttons side by side at the listening-bar height (64px) */
 @media (max-height: 460px) {
-  .cam-hint { margin: var(--s-2) var(--s-3) var(--s-1); padding: var(--s-1) var(--s-3); font-size: var(--fs-body); }
-  .cam-actions { grid-template-columns: 1fr 1fr; padding: var(--s-2) var(--s-3); }
-  #cam-shot, .cam-actions .btn { min-height: var(--tap-sm); font-size: var(--fs-body); }
+  .cam-hint { font-size: var(--fs-body); }
+  .cam-actions { padding-block: var(--s-2); }
+  .cam-actions .btn { flex: 1 1 7rem; }
+  #cam-shot, .cam-actions .btn { min-height: var(--tap-bar); font-size: var(--fs-body); }
 }
 
 /* ---- System settings ---- */
@@ -370,8 +391,6 @@ main > section { padding-block: var(--s-3) var(--s-6); }
   .choice input:checked + span, .switch input:checked { forced-color-adjust: none; background: Highlight; border-color: Highlight; color: HighlightText; }
   .switch input::after { border-color: HighlightText; }
   .choice input:focus-visible + span, .switch input:focus-visible { outline-color: CanvasText; } /* these two opted out above: give the ring a system color back */
-  .wave span, .steps li.done::before { forced-color-adjust: none; background: CanvasText; }
-  .steps li.done::before, .steps li[aria-current]::before { border-color: CanvasText; }
-  .steps li.done::after { forced-color-adjust: none; border-color: Canvas; }
-  .camera, .cam-hint, .cam-privacy { forced-color-adjust: none; } /* text over the live picture keeps its black plate */
+  .wave span { forced-color-adjust: none; background: CanvasText; }
+  .camera, .cam-hint { forced-color-adjust: none; } /* text over the live picture keeps its black plate */
 }

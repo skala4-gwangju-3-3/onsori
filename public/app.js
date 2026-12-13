@@ -4,7 +4,8 @@ document.title = SERVICE_NAME;
 document.querySelectorAll('[data-service-name]').forEach((el) => { el.textContent = SERVICE_NAME; });
 
 const $ = (id) => document.getElementById(id);
-const result = $('result'), settings = $('settings'), status = $('status');
+const core = globalThis.onsoriCore; // what a reading shows and says, and the other rules shared with npm test (core.js)
+const result = $('result'), status = $('status');
 let current = null;
 let busy = false;
 let rate = 1; // speech rate, set by the speed choices
@@ -13,24 +14,52 @@ const store = (() => { try { return window.localStorage; } catch { return null; 
 const stored = (k) => { try { return store.getItem(k); } catch { return null; } };
 const remember = (k, v) => { try { store.setItem(k, v); } catch { /* not saved, still works this visit */ } };
 
-// Screens: exactly one shows at a time. Each has its own tab title, and every change starts at the top of the page.
-const SCREENS = { home: SERVICE_NAME, settings: `설정 - ${SERVICE_NAME}`, loading: `서류 읽는 중 - ${SERVICE_NAME}`, result: `읽은 결과 - ${SERVICE_NAME}` };
+// A script the page cannot work without did not arrive: say so, and switch off the buttons that would do nothing
+if (!core || !globalThis.onsoriDdayBadge || !globalThis.onsoriAnalyzeFrame) {
+  $('load-error').hidden = false;
+  document.querySelectorAll('#home .btn').forEach((b) => { b.disabled = true; });
+}
+
+// Screens: exactly one shows at a time. Each has its own tab title (a failed read too), and every change starts at
+// the top of the page. Leaving a screen also ends what it was saying: its voice, its queued lines and the hidden
+// read-out for screen readers never carry over to the next one.
+const SCREENS = ['home', 'settings', 'consent', 'loading', 'result'];
+const TITLES = {
+  home: SERVICE_NAME, settings: `설정 - ${SERVICE_NAME}`, consent: `사진 보내기 확인 - ${SERVICE_NAME}`,
+  loading: `서류 읽는 중 - ${SERVICE_NAME}`, error: `읽지 못했어요 - ${SERVICE_NAME}`, result: `읽은 결과 - ${SERVICE_NAME}`,
+};
 let shown = 'home';
-// Tap shield: for half a second after the screen changes, taps do nothing. The second tap of a double tap (tremor, habit)
-// must not land on whatever the new screen put under the finger, least of all on a button that sends a photo.
-let shieldUntil = 0;
-const shield = () => { shieldUntil = Date.now() + 500; };
+// Tap shield: the second tap of a double tap (tremor, habit) must not land on whatever the new screen put under the
+// finger. Only a pointer tap close to the tap that changed the screen is dropped, for half a second. Keyboard and
+// assistive-technology clicks, and a tap anywhere else, always go through; duplicate requests are stopped by `busy`.
+let shieldUntil = 0, shieldTap = null, lastTap = null;
+const shield = () => {
+  shieldUntil = Date.now() + 500;
+  shieldTap = lastTap && Date.now() - lastTap.at < 1000 ? lastTap : null; // the tap that brought the change, if a tap did
+};
 document.addEventListener('click', (e) => {
-  if (e.isTrusted && Date.now() < shieldUntil) { e.preventDefault(); e.stopPropagation(); }
+  if (e.isTrusted && Date.now() < shieldUntil && core.repeatTap(e, shieldTap)) { e.preventDefault(); e.stopPropagation(); return; }
+  if (e.isTrusted && e.detail > 0) lastTap = { at: Date.now(), x: e.clientX, y: e.clientY };
 }, true);
-function show(name) {
+function show(name, title = TITLES[name]) {
   shown = name;
   shield();
-  for (const id of Object.keys(SCREENS)) $(id).hidden = id !== name;
-  document.title = SCREENS[name];
-  $('b-settings').hidden = name === 'loading' || name === 'settings'; // nothing to adjust mid-read; settings has its own way out
+  hush();
+  clearLive();
+  $('home-status').textContent = '';
+  for (const id of SCREENS) $(id).hidden = id !== name;
+  document.title = title;
+  $('b-settings').hidden = name !== 'home' && name !== 'result'; // nothing to adjust mid-read; settings has its own way out
+  fitBar();
   window.scrollTo(0, 0);
 }
+// 본문으로 건너뛰기: focus and the view move to the screen in front. Never a hash navigation: the browser reports that
+// like a step back, which would close the screen the reader is on.
+document.querySelector('.skip').addEventListener('click', (e) => {
+  e.preventDefault();
+  $('main').focus({ preventScroll: true });
+  $('main').scrollIntoView();
+});
 
 // One-of-three choices (text size, theme, reading speed) are native radio groups; groups for the same setting stay in step
 const choices = (name) => document.querySelectorAll(`[data-choice="${name}"]`);
@@ -48,6 +77,7 @@ setAutoread(autoread.checked);
 autoreadSwitches.forEach((sw) => sw.addEventListener('change', () => {
   setAutoread(sw.checked);
   remember('onsori.autoread', sw.checked ? 'on' : 'off');
+  if (!sw.checked) hush(); // off means quiet now: the line being read and any line about to be read stop
 }));
 
 // reading speed: 0.8 / 1.0 / 1.25, saved per browser when storage allows
@@ -62,7 +92,8 @@ onChoice('rate', (v) => {
   if (!autoread.checked) return; // a screen reader is talking: stay quiet
   // hear the new speed, after a short pause: arrow keys pass through 보통 on the way from 느리게 to 빠르게
   rateTimer = setTimeout(() => {
-    if (!result.hidden && current) speak(speechText(current));
+    if (!autoread.checked) return; // switched off in the meantime
+    if (shown === 'result' && current) speak(core.speech(current).voice);
     else speak('이 속도로 읽어 드려요.', 0, '');
   }, 300);
 });
@@ -72,6 +103,12 @@ onChoice('rate', (v) => {
 const TEXT_NAMES = { normal: '보통', large: '크게', xlarge: '아주 크게' }, THEME_NAMES = { auto: '자동', light: '밝게', dark: '어둡게' };
 const sysQuery = (q) => window.matchMedia(q);
 const prefs = globalThis.onsoriPrefs; // missing only if prefs.js failed to load: everything else still works, in the default look
+if (!prefs) { // the look cannot change then: the choices show the look in use, are switched off, and the settings screen says why
+  setChoice('text', 'normal');
+  setChoice('theme', 'auto');
+  [...choices('text'), ...choices('theme'), $('contrast')].forEach((c) => { c.disabled = true; });
+  $('prefs-error').hidden = false;
+}
 let look = prefs ? prefs.resolve(prefs.read(store), prefs.system(sysQuery)) : null;
 // change: the choice the user just made ({} when only the system setting moved); said: its screen reader confirmation
 function setLook(change = {}, said = '') {
@@ -105,6 +142,7 @@ function openSettings() {
 }
 function closeSettings() {
   show(settingsFrom);
+  refreshToday(); // the date may have changed while settings was open
   $('b-settings').focus();
 }
 $('b-settings').addEventListener('click', () => { history.pushState({ onsori: 'settings' }, ''); openSettings(); });
@@ -135,7 +173,7 @@ if ('speechSynthesis' in window) {
 }
 
 let speechCheck = null;
-// srText: what the screen reader gets if speech fails (the result screen leaves out the summary focus already reads)
+// srText: what the screen reader gets if speech fails (the result screen leaves out the heading that focus already reads)
 function speak(text, slower = 0, srText = text) {
   if (!text) return;
   if (!('speechSynthesis' in window)) { announce(srText); return; }
@@ -222,23 +260,8 @@ const announce = (msg) => {
   $('sr-live').textContent = '';
   liveTimer = setTimeout(() => { $('sr-live').textContent = msg; }, 50); // clear first so the same text is announced again
 };
-// leaving a result (clear, retake, cancel) must not leave its read-out behind
+// every screen change empties it (show, setCamera): a read-out never outlives the screen it belonged to
 const clearLive = () => { clearTimeout(liveTimer); clearTimeout(speechCheck); $('sr-live').textContent = ''; };
-
-// Formatting
-const won = (n) => `${n.toLocaleString('ko-KR')}원`;
-function dateKo(iso) {
-  const [y, m, d] = iso.split('-').map(Number);
-  return `${y}년 ${m}월 ${d}일`;
-}
-function ddayKo(due) {
-  if (due.dday === null) return '';
-  if (due.overdue) return `기한이 ${-due.dday}일 지났어요`;
-  if (due.dday === 0) return '오늘까지예요';
-  return `${due.dday}일 남았어요`;
-}
-const DIGIT = ['공', '일', '이', '삼', '사', '오', '육', '칠', '팔', '구'];
-const spell = (s) => [...String(s)].map((c) => (/\d/.test(c) ? DIGIT[c] : c === '-' ? ', ' : c)).join(' ');
 
 // Photo to resized base64 JPEG
 function loadImage(blob) {
@@ -264,13 +287,9 @@ async function toJpeg(blob) {
   return { dataUrl, base64: dataUrl.split(',')[1] };
 }
 
-// Waiting screen
-// steps advance on a clock (0s, 1.5s, 4s), not on real server progress
-const loading = $('loading'), steps = [...$('steps').children];
-const STEP_AT = [0, 1500, 4000];
-const STAGE_NAMES = ['사진 확인 중', '글자 확인 중', '숫자 확인 중'];
-let run = 0; // bumped on every start and cancel, so a late answer from an old run is ignored
-let ctrl = null, tick = null, lastBlob = null, loadingAt = 0;
+// Waiting screen: the title, the seconds that have really passed, and 취소. No stage names: the server reports none.
+const job = core && core.jobs(); // the one photo being read; ended by cancel, back, 처음으로 and leaving the app before it is sent
+let tick = null, lastBlob = null, loadingAt = 0;
 // voice when auto-read is on, else the hidden live region so a screen reader reads it
 const notify = (msg, after = 0) => (autoread.checked ? speakAfter(after, msg) : announce(msg));
 
@@ -280,13 +299,18 @@ function enterScreen(name) {
   else history.pushState({ onsori: name }, '');
 }
 const leaveScreen = () => { if (history.state?.onsori) history.replaceState(null, ''); };
+leaveScreen(); // after a reload the page starts on the first screen: the entry it starts on must not still name another
+let lastHash = location.hash;
 window.addEventListener('popstate', () => {
+  // an in-page link (only the hash moved) is not a step between screens: nothing is closed or cleared for it
+  if (location.hash !== lastHash) { lastHash = location.hash; return; }
+  if (shown === 'settings') { closeSettings(); return; } // back from settings: the screen underneath is untouched
   // forward into a settings entry left by an earlier close: open settings again, never touch the screen underneath
-  if (history.state?.onsori === 'settings') { if (settings.hidden && shown !== 'loading' && $('camera').hidden) openSettings(); return; }
-  if (!settings.hidden) { closeSettings(); return; } // back from settings: the screen underneath is untouched
+  if (history.state?.onsori === 'settings') { if ((shown === 'home' || shown === 'result') && $('camera').hidden) openSettings(); return; }
+  if (shown === 'consent') { closeConsent(true); focusOpener(); return; }
   if (!$('camera').hidden) { cancelCamera(true); return; } // back from the camera: a result underneath stays
-  if (!loading.hidden) { run++; ctrl?.abort(); busy = false; stopLoading(); show('home'); $('shoot').focus(); }
-  if (!result.hidden) $('b-clear').click();
+  if (shown === 'loading') goHome($('loading-error').hidden ? '취소했어요.' : '', true);
+  else if (shown === 'result') goHome('결과를 지웠어요.');
 });
 
 function showLoading() {
@@ -296,24 +320,17 @@ function showLoading() {
   $('loading-error').hidden = true;
   $('b-retry').hidden = true;
   $('b-cancel').textContent = '취소';
-  ['loader', 'stage', 'steps', 'elapsed'].forEach((id) => { $(id).hidden = false; });
+  ['loader', 'elapsed'].forEach((id) => { $(id).hidden = false; });
   $('loading-img').hidden = true;
-  $('steps').setAttribute('aria-busy', 'true');
   $('loading-title').focus();
-  const t0 = Date.now();
-  loadingAt = t0;
-  let nudged = false;
+  loadingAt = Date.now();
+  let shownSec = -1, nudged = false;
   const update = () => {
-    const ms = Date.now() - t0;
-    const at = STEP_AT.filter((t) => ms >= t).length - 1;
-    steps.forEach((li, i) => {
-      if (i === at) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
-      li.classList.toggle('done', i < at);
-      li.querySelector('.step-state').textContent = i < at ? ', 끝남' : '';
-    });
-    $('stage-name').textContent = `${at + 1}/${STAGE_NAMES.length}단계 · ${STAGE_NAMES[at]}`;
-    $('elapsed').textContent = `${Math.floor(ms / 1000)}초 지났어요`;
-    if (!nudged && ms >= 8000) { nudged = true; notify('조금만 더 기다려 주세요.'); }
+    const sec = Math.floor((Date.now() - loadingAt) / 1000);
+    if (sec === shownSec) return; // the page is written to only when the number changes
+    shownSec = sec;
+    $('elapsed').textContent = `${sec}초 지났어요. 보통 10초쯤 걸려요.`;
+    if (!nudged && sec >= 8) { nudged = true; notify('조금만 더 기다려 주세요.'); }
   };
   update();
   clearInterval(tick);
@@ -322,14 +339,14 @@ function showLoading() {
 function stopLoading() {
   clearInterval(tick);
   hush();
-  $('steps').setAttribute('aria-busy', 'false');
 }
 function loadingError(msg) {
   stopLoading();
-  show('loading'); // also when a result failed halfway through drawing: never leave a half-filled result up
+  show('loading', TITLES.error); // also when a result failed halfway through drawing: never leave a half-filled result up
+  shieldTap = null; // the answer arrived by itself: no tap brought this screen, so there is no second tap to drop
   say('');
   $('loading-title').textContent = '읽지 못했어요';
-  ['loader', 'stage', 'steps', 'elapsed'].forEach((id) => { $(id).hidden = true; });
+  ['loader', 'elapsed'].forEach((id) => { $(id).hidden = true; });
   // what went wrong, then what to do next; nothing to retry after a failed sample download or an unreadable file
   const full = `${msg} ${lastBlob ? '다시 해 보기 버튼을 누르면 같은 사진으로 다시 읽어요.' : '처음으로 버튼을 눌러 돌아가 주세요.'}`;
   $('loading-msg').textContent = full;
@@ -340,78 +357,99 @@ function loadingError(msg) {
   if (autoread.checked) speak(full, 0, ''); // focus already reads it; no second copy in the live region
 }
 
+// Nothing of a paper stays behind: the reading, the photo, and every place on the page that showed them
+function wipe() {
+  current = null;
+  lastBlob = null;
+  ['retake-hint', 'result-title', 'scam-advice', 'summary', 'sender', 'how', 'disability', 'phone', 'glance-due', 'glance-amount', 'inquiry', 'status', 'loading-msg']
+    .forEach((id) => { $(id).textContent = ''; });
+  ['actions', 'checks'].forEach((id) => $(id).replaceChildren());
+  $('b-call').href = '#'; // the phone number leaves with the result
+  $('glance').hidden = true;
+  $('inquiry').hidden = true;
+  ['preview', 'loading-img'].forEach((id) => $(id).removeAttribute('src'));
+  $('loading-img').hidden = true;
+}
+// Back to the first screen (취소, 처음으로, 결과 지우기, Android back): the job ends, so nothing more is sent, and the
+// paper is wiped. said goes to the voice when voiced, else to the screen reader only (focus lands on a button).
+function goHome(said = '', voiced = false, focus = $('shoot')) {
+  job.end();
+  busy = false;
+  stopLoading();
+  wipe();
+  leaveScreen();
+  show('home');
+  focus.focus();
+  if (said) (voiced ? notify : announce)(said);
+}
+
 // Main flow
-// blob may be a promise (sample fetch), so the waiting screen shows on the tap itself
-async function analyze(blob) {
-  clearLive();
+// a failure already put in the user's words (the rest are named in core.failText)
+const told = (msg) => Object.assign(new Error(msg), { told: true });
+// blob may be a promise (sample download), so the waiting screen shows on the tap itself.
+// wait: how long the photo is held before it is sent (after an automatic shot, so "찍었어요" is heard first). The
+// waiting screen with 취소 is already up during that time; cancel, back or leaving the app then sends nothing.
+async function analyze(blob, { wait = 0, sample = false } = {}) {
+  Promise.resolve(blob).catch(() => {}); // a failed sample download is reported below, or dropped with its job
   if (busy) return;
   busy = true;
-  const my = ++run;
-  hush();
+  wipe(); // one paper at a time: the previous reading and photo are gone before the next is read
+  const my = job.start();
   say('');
   showLoading();
-  notify('사진을 받았어요. 10초쯤 걸려요.', signal('start'));
-  ctrl = new AbortController();
-  let timer = null, timedOut = false;
+  let timer = null, timedOut = false, kind = sample ? 'sample' : 'read';
   try {
-    lastBlob = null; // a failed sample download must not leave the previous photo behind for "다시 해 보기"
+    if (wait) {
+      notify('찍었어요.');
+      if (!(await job.wait(my, wait))) return;
+    }
+    notify('사진을 받았어요. 10초쯤 걸려요.', signal('start'));
     const b = await blob;
-    if (my !== run) return; // cancelled meanwhile: never adopt this photo for a later retry
+    if (!job.alive(my)) return; // cancelled meanwhile: never adopt this photo for a later retry
     lastBlob = b;
+    kind = 'read';
     const { dataUrl, base64 } = await toJpeg(b).catch(() => {
-      lastBlob = null;
-      throw new Error('사진을 열지 못했어요. 다른 사진으로 해 주세요.');
+      if (job.alive(my)) lastBlob = null; // a job ended meanwhile leaves the next job's photo alone
+      throw told('사진을 열지 못했어요. 다른 사진으로 해 주세요.');
     });
-    if (my !== run) return;
+    if (!job.alive(my)) return; // asked once more right before the photo leaves the phone
     $('loading-img').src = dataUrl;
     $('loading-img').hidden = false;
-    timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, 55000); // server gives up at 45 s, function limit is 60 s
+    timer = setTimeout(() => { timedOut = true; job.abort(); }, 55000); // server gives up at 45 s, function limit is 60 s
     const r = await fetch('/api/analyze', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ image: base64, media_type: 'image/jpeg' }),
-      signal: ctrl.signal,
+      signal: job.signal,
     });
     const data = await r.json().catch(() => ({}));
-    if (my !== run) return;
+    if (!job.alive(my)) return;
     if (timedOut) throw new Error();
     if (!r.ok) {
       const msg = data.error || (r.status === 413 ? '사진이 너무 커요.' : '서류를 읽지 못했어요. 잠시 후 다시 해 주세요.');
-      if (r.status !== 400 && r.status !== 413) throw new Error(msg);
+      if (r.status !== 400 && r.status !== 413) throw told(msg);
       lastBlob = null; // the same photo would be refused again: no "다시 해 보기", ask for another photo instead
-      throw new Error(`${msg} 다른 사진으로 해 주세요.`);
+      throw told(`${msg} 다른 사진으로 해 주세요.`);
     }
     if (!data || typeof data.summary !== 'string' || !Array.isArray(data.actions) || !data.due || !data.amount || !data.scam) {
-      throw new Error('서류를 읽지 못했어요. 잠시 후 다시 해 주세요.');
+      throw told('서류를 읽지 못했어요. 잠시 후 다시 해 주세요.');
     }
     stopLoading();
-    render(data, dataUrl);
-    current = data; // adopted only once it is fully drawn
+    try { render(data, dataUrl); } catch { throw told('결과를 보여 주지 못했어요. 잠시 후 다시 해 주세요.'); }
+    lastBlob = null; // read: the photo itself is no longer needed
+    $('loading-img').removeAttribute('src');
   } catch (e) {
-    if (my !== run) return;
-    loadingError(timedOut ? '시간이 너무 오래 걸려요. 잠시 후 다시 해 주세요.'
-      : e.message && /[가-힣]/.test(e.message) ? e.message : '연결이 끊겼어요. 인터넷 연결을 확인해 주세요.');
+    if (!job.alive(my)) return;
+    loadingError(core.failText({ kind, offline: navigator.onLine === false, timedOut, message: e.told ? e.message : '' }));
   } finally {
     clearTimeout(timer);
-    if (my === run) busy = false;
+    if (job.alive(my)) busy = false;
   }
 }
 
-$('b-cancel').addEventListener('click', () => {
-  if (!($('loading-error').hidden && Date.now() - loadingAt < 600)) leaveScreen();
-  // the second tap of a double tap on a sample lands here; ignore it while reading has only just started
-  if ($('loading-error').hidden && Date.now() - loadingAt < 600) return;
-  const wasReading = $('loading-error').hidden;
-  clearLive();
-  run++;
-  ctrl?.abort();
-  busy = false;
-  stopLoading();
-  show('home');
-  say('');
-  $('shoot').focus();
-  if (wasReading) notify('취소했어요.');
-});
+// 취소 while reading, 처음으로 after a failure. The second tap of a double tap on a sample is dropped by the tap shield,
+// so a deliberate 취소 works from the first moment, also in the pause before an automatic shot is sent.
+$('b-cancel').addEventListener('click', () => goHome($('loading-error').hidden ? '취소했어요.' : '', true));
 $('b-retry').addEventListener('click', () => { unlockSpeech(); analyze(lastBlob); });
 
 // small DOM helpers: an element with a class and text, and an icon from the sprite in index.html (always decorative)
@@ -442,10 +480,11 @@ function unsureMark() {
   return s;
 }
 
-// Glance tiles right under the title: the due date with a D-day badge, and the amount, each with its verification badges.
-// Hidden for scam risk (the warning speaks instead) and when the document has neither value.
+// Glance tiles right under the title: the due date with a D-day badge, and the amount, each with its verification
+// badges. Label, value and badges flow like words, so they share a line when they fit and wrap whole when they do not.
+// Not drawn at all for scam risk, and hidden when the document has neither value.
 const BADGE_ICON = { warning: 'caution', danger: 'danger' }; // urgency is an icon and an edge style as well as a color
-function renderGlance(d, scamRisk) {
+function renderGlance(d) {
   const label = d.doc_type === '채용공고' ? '마감' : '기한';
   const due = $('glance-due'), amount = $('glance-amount');
   $('glance-due-label').textContent = label;
@@ -461,128 +500,148 @@ function renderGlance(d, scamRisk) {
     value.append(el('span', 'keep', `${m}월 ${day}일`));
     due.append(value);
     const badge = onsoriDdayBadge(d.due.dday, label);
-    let b = null;
     if (badge) {
-      b = el('span', `badge ${badge.tone}`);
+      const b = el('span', `badge ${badge.tone}`);
       if (BADGE_ICON[badge.tone]) b.innerHTML = icon(BADGE_ICON[badge.tone]);
       const text = el('span', '', badge.text);
       text.setAttribute('aria-hidden', 'true'); // "D-10" is read as "10일 남음" instead
-      b.append(el('span', 'sr-only', ', '), text, el('span', 'sr-only', badge.sr));
+      b.append(el('span', 'sr-only', ', '), text, el('span', 'sr-only cover', badge.sr));
+      due.append(' ', b);
     }
-    addChips(due, verifiedLabels(d.verify?.due), b);
+    addChips(due, verifiedLabels(d.verify?.due));
   }
   if (!d.amount.certain) amount.append(unsureMark());
   else if (d.amount.value != null) {
-    const text = won(d.amount.value);
-    amount.append(el('span', text.length > 9 ? 'value long' : 'value', text)); // seven digits or more step down a size
+    // A long amount wraps between its thousands groups and the unit stays with the last group ("1,234," / "567,890원"),
+    // at the full size. A screen reader gets the number in one piece, from a hidden copy laid over the groups.
+    const text = core.won(d.amount.value);
+    const groups = el('span');
+    groups.setAttribute('aria-hidden', 'true');
+    groups.append(...text.match(/[^,]+,?/g).map((g) => el('span', 'keep', g)));
+    const value = el('span', 'value');
+    value.append(groups, el('span', 'sr-only cover', text));
+    amount.append(value);
     addChips(amount, verifiedLabels(d.verify?.amount));
   }
   setRow('tile-due', showDue);
   setRow('tile-amount', showAmount);
   $('tile-due').classList.toggle('is-unsure', !d.due.certain);
   $('tile-amount').classList.toggle('is-unsure', !d.amount.certain);
-  $('glance').hidden = scamRisk || (!showDue && !showAmount);
+  $('glance').hidden = !showDue && !showAmount;
 }
 
 // verification badges next to a value; a check mark plus words (never color alone), read together with the value
-const verifiedLabels = (v) => [v?.quote && '원문과 일치', v?.twice && '두 번 읽어 일치'].filter(Boolean);
-function addChips(box, labels, lead = null) {
-  if (!labels.length && !lead) return;
-  const chips = el('span', 'chips');
-  if (lead) chips.append(lead);
+const verifiedLabels = ({ quote, twice } = {}) => [quote && '원문과 일치', twice && '두 번 읽어 일치'].filter(Boolean);
+function addChips(box, labels) {
   for (const t of labels) {
     const chip = el('span', 'badge ok');
     chip.innerHTML = icon('check');
     chip.append(el('span', 'sr-only', ', '), t);
-    chips.append(chip);
+    box.append(' ', chip);
   }
-  box.append(chips);
+}
+
+// Fills the result screen from a reading. Everything shown comes through core.view: under scam risk that is fixed
+// text only, and nothing the model wrote reaches the page, shown or hidden.
+function draw(d) {
+  const v = core.view(d);
+  $('scam').hidden = !v.risk;
+  if (v.risk) {
+    // danger: octagon icon and a solid edge; caution: triangle icon and a dashed edge. The words differ too.
+    $('scam-title').textContent = v.scam.title;
+    $('scam').classList.toggle('is-danger', v.risk === 'high');
+    $('scam').classList.toggle('is-caution', v.risk !== 'high');
+    $('scam-icon').innerHTML = icon(v.risk === 'high' ? 'danger' : 'caution');
+    $('scam-advice').textContent = v.scam.lead;
+  }
+  $('retake').hidden = !v.notice;
+  $('retake-title').textContent = v.notice ? v.notice.title : '';
+  $('retake-hint').textContent = v.notice ? v.notice.hint : '';
+  $('b-retake-shoot').hidden = !v.notice || !v.notice.shoot; // a new photo would not help a mismatched number; 새로 찍기 stays further down
+  $('result-title').textContent = v.title;
+
+  if (v.glance) renderGlance(d); // due date and amount live in the glance tiles only
+  else { $('glance-due').replaceChildren(); $('glance-amount').replaceChildren(); $('glance').hidden = true; }
+  $('actions').replaceChildren(...v.actions.map((t) => keepNumbers(document.createElement('li'), t)));
+  setRow('row-actions', v.actions.length > 0);
+  for (const id of ['summary', 'sender', 'how', 'disability', 'phone']) {
+    keepNumbers($(id), v[id]);
+    setRow(`row-${id}`, !!v[id]);
+  }
+  if (v.phoneVerified) addChips($('phone'), ['원문에서 확인']);
+
+  $('b-ics').hidden = !v.canIcs;
+  $('b-call').hidden = !v.phone;
+  $('b-call').href = v.phone ? `tel:${v.phone.replace(/[^\d+]/g, '')}` : '#';
+  $('b-digits').hidden = !core.digits(d);
+  $('b-copy').hidden = !v.inquiry;
+  $('checks').replaceChildren(...v.checks.map((t) => el('li', '', t)));
 }
 
 function render(d, dataUrl) {
   enterScreen('result');
   $('inquiry').hidden = true;
   show('result');
+  shieldTap = null; // the result arrived by itself: no tap brought this screen, so there is no second tap to drop
   say('');
+  draw(d);
+  const v = core.view(d);
+  // the photo shows the paper's own words (amount, link, rushed deadline), also to image text recognition: not under scam risk
+  $('preview').parentElement.hidden = !v.photo;
+  if (v.photo) $('preview').src = dataUrl;
+  $('checks').parentElement.open = false;
+  current = d; // adopted only once it is fully drawn
+  seenOn = todaySeoul();
+  fitBar();
 
-  // retake: the photo is poor; check: the photo is fine but a number did not match, so ask the institution
-  $('retake').hidden = d.status === 'ok';
-  $('retake-title').textContent = d.status === 'check' ? '기관에 확인해 주세요' : '다시 찍어 주세요';
-  $('retake-hint').textContent = d.retake_hint || '';
-  $('b-retake-shoot').hidden = d.status === 'check'; // a new photo would not help there; 새로 찍기 stays further down
-  $('doc-type').textContent = d.sender ? `${d.doc_type} · ${d.sender}` : d.doc_type;
-  $('result-title').textContent = d.summary;
-
-  const scamHigh = d.scam.level === 'high';
-  const scamRisk = scamHigh || d.scam.level === 'medium'; // medium: same blocks, milder words
-  $('scam').hidden = !scamRisk;
-  if (scamRisk) {
-    // danger: octagon icon and a solid edge; caution: triangle icon and a dashed edge. The words differ too.
-    $('scam-title').textContent = scamHigh ? '사기일 수 있어요' : '주의가 필요해요';
-    $('scam').classList.toggle('is-danger', scamHigh);
-    $('scam').classList.toggle('is-caution', !scamHigh);
-    $('scam-icon').innerHTML = icon(scamHigh ? 'danger' : 'caution');
-    $('scam-advice').textContent = d.scam.advice;
-    $('scam-reasons').replaceChildren(...d.scam.reasons.map((t) => el('li', '', t)));
-  }
-
-  renderGlance(d, scamRisk); // due date and amount live in the glance tiles only
-  $('actions').replaceChildren(...d.actions.map((t) => keepNumbers(document.createElement('li'), t)));
-  setRow('row-actions', d.actions.length > 0);
-
-  keepNumbers($('how'), d.how_to || '');
-  setRow('row-how', !scamRisk && !!d.how_to);
-  $('disability').textContent = d.disability_note || '';
-  setRow('row-disability', !!d.disability_note);
-  keepNumbers($('phone'), d.phone || '');
-  if (d.phone && d.verify?.phone?.quote) addChips($('phone'), ['원문에서 확인']);
-  setRow('row-phone', !!d.phone);
-
-  $('b-ics').hidden = !(d.due.certain && d.due.date && !d.due.overdue && !scamRisk);
-  $('b-call').hidden = !d.phone || scamRisk;
-  if (d.phone) $('b-call').href = `tel:${d.phone.replace(/[^\d+]/g, '')}`;
-  $('b-digits').hidden = !((d.amount.value != null && !scamRisk) || (d.due.date && !scamRisk) || d.phone);
-  $('b-copy').hidden = !d.inquiry_message;
-
-  $('checks').replaceChildren(...(d.checks.length ? d.checks : ['확인할 숫자가 없는 서류예요.']).map((t) => el('li', '', t)));
-  $('preview').src = dataUrl;
-
-  // a retake starts at its instruction; otherwise at the summary
-  (d.status === 'retake' ? $('retake-title') : $('result-title')).focus();
-  const ms = signal(scamHigh ? 'scam' : d.status !== 'ok' ? 'retake' : 'ok');
-  // focus already reads the summary, so the screen reader gets the rest: scam, retake, due date, amount, to-dos
-  if (autoread.checked) speakAfter(ms, speechText(d), speechText(d, false));
-  else announce(speechText(d, false));
+  // Focus lands on the first thing to act on: the scam warning, else the retake / ask-the-institution box, else the
+  // title. All three sit at the top of the screen, where show() scrolled, so nothing above them is skipped.
+  const first = { scam: 'scam-title', notice: 'retake-title', title: 'result-title' }[v.first];
+  $(first).focus({ preventScroll: true });
+  // the success chime only for a plain reading: danger has its own tone, and caution or a retake share the falling one
+  const ms = signal(v.risk === 'high' ? 'scam' : v.risk || d.status !== 'ok' ? 'retake' : 'ok');
+  // the voice says it all; a screen reader gets it without the heading that focus already reads
+  const { voice, sr } = core.speech(d);
+  if (autoread.checked) speakAfter(ms, voice, sr);
+  else announce(sr);
 }
 
-function speechText(d, withSummary = true) {
-  const parts = [];
-  // a retake ends at the instruction: one clear direction, "다시 찍어" said once
-  if (d.status === 'retake') return /찍어/.test(d.retake_hint || '') ? d.retake_hint : `다시 찍어 주세요. ${d.retake_hint || ''}`.trim();
-  if (d.status === 'check') parts.push(d.retake_hint);
-  if (withSummary) parts.push(d.summary);
-  if (d.scam.level === 'high') parts.push(`주의하세요. 사기일 수 있어요. ${d.scam.advice}`);
-  if (d.scam.level === 'medium') parts.push(d.scam.advice); // the advice already opens with "주의가 필요해요"
-  const scamRisk = d.scam.level === 'high' || d.scam.level === 'medium'; // the screen hides due and amount then, so does the voice
-  if (d.doc_type === '채용공고' && d.disability_note) parts.push(`장애인 지원. ${d.disability_note}`);
-  if (!scamRisk && d.due.date && d.due.certain) parts.push(`${d.doc_type === '채용공고' ? '마감' : '기한'}은 ${dateKo(d.due.date)}, ${ddayKo(d.due)}.`);
-  if (!scamRisk && !d.due.certain) parts.push('기한은 확실하지 않아요.');
-  if (!scamRisk && d.amount.value != null && d.amount.certain) parts.push(`금액은 ${won(d.amount.value)}이에요.`);
-  if (!scamRisk && !d.amount.certain) parts.push('금액은 확실하지 않아요.');
-  if (d.actions.length) parts.push(`해야 할 일. ${d.actions.join(' ')}`);
-  return parts.join(' ');
+// The date changed while a result was open (midnight, or a return to the app the next day): the day count, the badge,
+// whether a calendar entry still makes sense, the dated to-dos and what is read aloud all move together.
+// Counted in days passed on this device since the result arrived, so a wrong device date cannot rewrite the reading.
+const todaySeoul = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
+let seenOn = todaySeoul();
+function refreshToday() {
+  const now = todaySeoul();
+  if (!current || !current.today || now === seenOn) return;
+  const next = core.recount(current, core.shiftDate(current.today, core.dayDiff(now, seenOn)));
+  seenOn = now;
+  if (next === current) return;
+  current = next;
+  if (core.view(current).risk) return; // under scam risk no date is shown or read, so there is nothing to redraw or announce
+  hush(); // what was being read named the old day count
+  clearLive();
+  const held = document.activeElement; // asked before the redraw: a browser drops focus to the page as soon as its button hides
+  draw(current);
+  if (shown !== 'result') return;
+  if (held.closest('[hidden]')) $('result-title').focus(); // 일정 등록 has just gone from under the focus
+  say('날짜가 바뀌어 기한을 다시 계산했어요.', false);
 }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshToday(); });
+setInterval(refreshToday, 60000); // a result left open over midnight
 
-function digitsText(d) {
-  const parts = [];
-  if (d.amount.value != null && d.scam.level !== 'high' && d.scam.level !== 'medium') parts.push(`금액, ${spell(d.amount.value)} 원.`);
-  if (d.due.date && d.scam.level !== 'high' && d.scam.level !== 'medium') {
-    const [y, m, day] = d.due.date.split('-');
-    parts.push(`${d.doc_type === '채용공고' ? '마감' : '기한'}, ${spell(y)} 년, ${spell(m)} 월, ${spell(day)} 일.`);
-  }
-  if (d.phone) parts.push(`전화번호, ${spell(d.phone)}.`);
-  return parts.join(' ');
+// Listening bar: it sticks to the bottom edge only while it would cover no more than a fifth of the screen, and the
+// page then keeps exactly that much room, so a focused control never hides under it. Measured, because the bar grows
+// with the text size and stacks its two buttons when they no longer fit side by side.
+const bar = document.querySelector('.actionbar');
+function fitBar() {
+  const h = bar.offsetHeight; // 0 while the result screen is hidden
+  const stick = h > 0 && h <= window.innerHeight / 5;
+  bar.classList.toggle('is-stuck', stick);
+  document.documentElement.style.setProperty('--bar-space', stick ? `${h}px` : '0px');
 }
+window.addEventListener('resize', fitBar);
+if ('ResizeObserver' in window) new ResizeObserver(fitBar).observe(bar);
 
 function ics(d) {
   const ymd = d.due.date.replace(/-/g, '');
@@ -624,18 +683,22 @@ function fold(line) {
 // Without getUserMedia the plain file input (capture) opens inside the tap; after a refusal, a separate button does.
 const cam = { stream: null, timer: null, opening: false, opener: null, history: [], runState: '', run: 0, said: '', saidAt: 0, toneState: '', front: false };
 const small = document.createElement('canvas'), cropCanvas = document.createElement('canvas');
-// the camera dialog: everything behind it goes inert so focus stays inside (the live region stays reachable)
+// the camera dialog: everything behind it goes inert so focus stays inside (the live region stays reachable).
+// Like a screen change, opening and closing it end whatever was being said and empty the hidden read-out.
 function setCamera(open) {
   shield();
+  hush();
+  clearLive();
   $('camera').hidden = !open;
   document.querySelectorAll('.skip, header, footer, main > section:not(#camera)').forEach((part) => { part.inert = open; });
-  document.title = open ? `사진 찍기 - ${SERVICE_NAME}` : SCREENS[shown];
+  document.title = open ? `사진 찍기 - ${SERVICE_NAME}` : TITLES[shown];
 }
 async function openCamera() {
   const stream = await navigator.mediaDevices.getUserMedia({
     video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false,
   });
-  if (cam.stream) { stream.getTracks().forEach((t) => t.stop()); return; } // a second stream never leaks
+  // a second stream never leaks; nor does one that arrives late (the permission prompt leaves the page usable) over a read in progress
+  if (cam.stream || busy || (shown !== 'home' && shown !== 'result')) { stream.getTracks().forEach((t) => t.stop()); return; }
   cam.stream = stream;
   const track = stream.getVideoTracks()[0];
   cam.front = track?.getSettings?.().facingMode === 'user';
@@ -664,7 +727,7 @@ function closeCamera() {
 }
 // the history entry the camera took over goes back to the screen underneath: a result stays a result
 const restoreEntry = () => { if (shown === 'result') history.replaceState({ onsori: 'result' }, ''); else leaveScreen(); };
-// focus returns to the button that opened the camera (사진 찍기, or 새로 찍기 on a result)
+// focus returns to the button that opened the camera or the album (사진 찍기, 앨범에서 고르기, or 새로 찍기 on a result)
 const focusOpener = () => (cam.opener && !cam.opener.closest('[hidden]') ? cam.opener : $('shoot')).focus();
 // viaBack: Android back already moved to the entry before the camera's, so a result underneath gets its entry back
 function cancelCamera(viaBack = false) {
@@ -689,7 +752,9 @@ function guide(r) {
   cam.run = r.state === cam.runState ? cam.run + 1 : 1;
   cam.runState = r.state;
   if (cam.run < 2) return;
-  $('cam-hint').textContent = r.hint;
+  // On screen: the one thing to do, short enough to leave the picture and both buttons in view at any text size.
+  // The voice and the screen reader get the whole sentence, with its reason.
+  $('cam-hint').textContent = core.shortHint(r.hint);
   if (r.state !== cam.toneState) {
     cam.toneState = r.state;
     signal(r.state === 'ok' ? 'cam_ok' : ['dark', 'blur', 'none'].includes(r.state) ? 'cam_issue' : 'cam_move');
@@ -755,22 +820,57 @@ async function takeShot(auto) {
   if (!stream || !v.videoWidth) return;
   clearInterval(cam.timer);
   cam.timer = null;
-  if (auto) {
-    signal('cam_shot');
-    if (autoread.checked) speakOnce('찍을게요'); else announce('찍을게요');
-  }
+  if (auto) signal('cam_shot');
   const c = Object.assign(document.createElement('canvas'), { width: v.videoWidth, height: v.videoHeight });
   c.getContext('2d').drawImage(v, 0, 0);
   const blob = await new Promise((done) => c.toBlob(done, 'image/jpeg', 0.92));
   if (cam.stream !== stream) return; // cancelled, sent back or hidden while encoding: nothing leaves the phone
   closeCamera();
-  if (blob) setTimeout(() => analyze(blob), auto ? 700 : 0); // let "찍을게요" be heard first
+  // Straight to the waiting screen. An automatic shot is held there for a moment before it is sent: "찍었어요" is
+  // heard, and 취소, Android back or leaving the app in that time mean the photo never leaves the phone.
+  if (blob && sendAgreed) analyze(blob, { wait: auto ? 700 : 0 });
 }
+
+// Before the first real photo leaves the phone: where it goes, asked once (remembered when storage allows).
+// The samples are made-up papers, so they skip the question; the screen offers them as the other way to try the app.
+let sendAgreed = stored('onsori.send') === 'agreed';
+let consentFrom = 'home', consentThen = null;
+// true when the question had to be asked. `then` runs inside the tap on 동의하고 계속: the camera and the album need a tap.
+function askConsent(then) {
+  if (sendAgreed) return false;
+  consentFrom = shown;
+  consentThen = then;
+  enterScreen('consent');
+  show('consent');
+  $('consent-title').focus();
+  return true;
+}
+// like the camera, the question borrows the history entry of the screen underneath and gives it back
+function closeConsent(viaBack = false) {
+  show(consentFrom);
+  if (!viaBack) restoreEntry();
+  else if (shown === 'result') history.pushState({ onsori: 'result' }, '');
+}
+$('b-consent-yes').addEventListener('click', () => {
+  sendAgreed = true;
+  remember('onsori.send', 'agreed');
+  closeConsent();
+  focusOpener(); // where focus is if the album or the system camera is dismissed without a photo
+  consentThen();
+});
+$('b-consent-no').addEventListener('click', () => { closeConsent(); focusOpener(); });
+$('b-consent-sample').addEventListener('click', () => {
+  closeConsent();
+  const first = document.querySelector('[data-sample]');
+  if (shown === 'home') first.focus(); else goHome('', false, first); // from a result: back to the first screen, where the samples are
+});
+
 // "사진 찍기", "새로 찍기": the in-app camera, or the file input when the browser has no camera API
 async function startCapture(opener) {
   unlockSpeech();
   if (cam.opening || cam.stream) return; // a double tap never opens a second camera
   cam.opener = opener;
+  if (askConsent(() => startCapture(opener))) return;
   if (onsoriCameraPlan({ hasGetUserMedia: !!navigator.mediaDevices?.getUserMedia }) === 'file-now') { $('file').click(); return; }
   cam.opening = true;
   try {
@@ -800,30 +900,44 @@ $('cam-fallback').addEventListener('click', () => {
 $('cam-shot').addEventListener('click', () => takeShot(false));
 $('cam-cancel').addEventListener('click', () => { hush(); cancelCamera(); });
 $('camera').addEventListener('keydown', (e) => { if (e.key === 'Escape') $('cam-cancel').click(); });
-// leaving the app (lock screen, app switch): close the camera so nothing is captured unseen
-document.addEventListener('visibilitychange', () => { if (document.hidden && !$('camera').hidden) { hush(); cancelCamera(); } });
-$('pick').addEventListener('click', () => { unlockSpeech(); $('album').click(); });
+// leaving the app (lock screen, app switch): close the camera so nothing is captured unseen, and drop a photo that
+// was taken but not yet sent
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) return;
+  if (!$('camera').hidden) { hush(); cancelCamera(); }
+  if (job && job.waiting) {
+    goHome();
+    $('home-status').textContent = '화면을 벗어나서 사진을 보내지 않았어요. 다시 찍어 주세요.';
+  }
+});
+$('pick').addEventListener('click', () => {
+  unlockSpeech();
+  cam.opener = $('pick');
+  if (!askConsent(() => $('album').click())) $('album').click();
+});
 [$('file'), $('album')].forEach((input) => input.addEventListener('change', (e) => {
   resumeAudio(); // the camera app may have interrupted the AudioContext
   const f = e.target.files[0];
   e.target.value = '';
-  if (f) analyze(f);
+  if (f && sendAgreed) analyze(f);
 }));
-document.querySelectorAll('[data-sample]').forEach((b) => b.addEventListener('click', async () => {
+document.querySelectorAll('[data-sample]').forEach((b) => b.addEventListener('click', () => {
   unlockSpeech();
   analyze(fetch(`samples/${b.dataset.sample}`).then((r) => {
-    if (!r.ok) throw new Error();
+    if (!r.ok) throw new Error(); // named by core.failText: a missing sample is not a lost connection
     return r.blob();
-  }));
+  }), { sample: true });
 }));
 
 // confirmation under the buttons; also spoken when auto-read is on
 const confirmMsg = (msg) => { say(msg); if (autoread.checked) speak(msg, 0, ''); };
-$('b-replay').addEventListener('click', () => { say(''); if (current) speak(speechText(current)); });
+$('b-replay').addEventListener('click', () => { say(''); refreshToday(); if (current) speak(core.speech(current).voice); });
 // shown only (speaking it would undo the stop); the page does not jump away from what is being read
 $('b-stop').addEventListener('click', () => { hush(); say('읽기를 멈췄어요.', false); });
-$('b-digits').addEventListener('click', () => current && speak(digitsText(current), 0.15));
+$('b-digits').addEventListener('click', () => { refreshToday(); if (current) speak(core.digits(current), 0.15); });
 $('b-ics').addEventListener('click', () => {
+  refreshToday();
+  if (!current || $('b-ics').hidden) return; // the deadline passed at midnight: the button has just gone and the status line says why
   const a = Object.assign(document.createElement('a'), {
     href: URL.createObjectURL(new Blob([ics(current)], { type: 'text/calendar' })),
     download: 'reminder.ics',
@@ -833,13 +947,16 @@ $('b-ics').addEventListener('click', () => {
   confirmMsg('일정 파일을 만들었어요. 파일을 열어 캘린더에 추가해야 알림이 와요.');
 });
 $('b-copy').addEventListener('click', async () => {
-  try {
-    await navigator.clipboard.writeText(current.inquiry_message);
+  const d = current, text = core.view(d).inquiry; // held from the tap: the answer may come after the result is gone
+  let copied = true;
+  try { await navigator.clipboard.writeText(text); } catch { copied = false; }
+  if (current !== d || shown !== 'result') return; // cleared or replaced meanwhile: nothing to show or say
+  if (copied) {
     $('inquiry').hidden = true;
     confirmMsg('문의 문자를 복사했어요.');
-  } catch {
+  } else {
     // no clipboard (permission, in-app browser): show the message so it can be selected by hand
-    $('inquiry').textContent = current.inquiry_message;
+    $('inquiry').textContent = text;
     $('inquiry').hidden = false;
     confirmMsg('복사하지 못했어요. 아래 문의 문자를 길게 눌러 복사해 주세요.');
   }
@@ -847,33 +964,5 @@ $('b-copy').addEventListener('click', async () => {
 // the result stays if the camera is dismissed (취소, Esc or Android back)
 $('b-retake-shoot').addEventListener('click', () => { hush(); startCapture($('b-retake-shoot')); });
 $('b-again').addEventListener('click', () => { hush(); startCapture($('b-again')); });
-$('b-clear').addEventListener('click', () => {
-  leaveScreen();
-  hush();
-  clearLive();
-  current = null;
-  lastBlob = null;
-  ['retake-hint', 'doc-type', 'result-title', 'scam-advice', 'how', 'disability', 'phone', 'glance-due', 'glance-amount', 'inquiry'].forEach((id) => { $(id).textContent = ''; });
-  $('b-call').href = '#'; // the phone number leaves with the result
-  $('glance').hidden = true;
-  ['scam-reasons', 'actions', 'checks'].forEach((id) => $(id).replaceChildren());
-  $('preview').removeAttribute('src');
-  $('loading-img').removeAttribute('src');
-  $('loading-img').hidden = true;
-  $('inquiry').hidden = true;
-  show('home');
-  say(''); // focus lands on 사진 찍기; the confirmation goes to the screen reader only
-  announce('결과를 지웠어요.');
-  $('shoot').focus();
-});
-// back on a result after midnight: recount the D-day (Asia/Seoul) for the card
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden || result.hidden || !current?.due?.date || !current.due.certain) return;
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
-  if (today === current.today) return;
-  const utc = (s) => { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d); };
-  current.today = today;
-  current.due.dday = Math.round((utc(current.due.date) - utc(today)) / 86400000);
-  current.due.overdue = current.due.dday < 0;
-  renderGlance(current, current.scam.level === 'high' || current.scam.level === 'medium');
-});
+// focus lands on 사진 찍기; the confirmation goes to the screen reader only
+$('b-clear').addEventListener('click', () => goHome('결과를 지웠어요.'));

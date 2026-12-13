@@ -709,3 +709,226 @@ console.log('display preference checks ok');
   }
 }
 console.log('low-vision static checks ok');
+
+// ---- review fixes (round 1): what a reading shows and says, shared with the page (public/core.js) ----
+{
+  await import('../public/core.js');
+  const C = globalThis.onsoriCore;
+  const { assemble: as } = await import('../api/analyze.js');
+  const T = '2026-11-23';
+  // a delivery scam text: an amount, a rushed deadline, a link and a phone number in every field the model writes
+  const CANARY = ['1,200', '1200', '24시간', 'dlv-kr', '070', '우편물류센터', '재배송', '수수료', '반송'];
+  const model = (o = {}) => ({
+    doc_type: '등기·택배 안내', sender: '우편물류센터',
+    summary: '우편물류센터라고 밝힌 문자로, 24시간 안에 수수료 1,200원을 내고 재배송을 신청하라는 내용이에요.',
+    actions: ['문자에 있는 링크를 누르지 마세요.', '수수료 1,200원을 결제하지 마세요.', '070 번호로 전화하지 마세요.'],
+    due_date: { value: null, evidence_quote: '24시간 안에 재배송을 신청하지 않으면 폐기됩니다.', confidence: 'high' },
+    amount_krw: { value: 1200, evidence_quote: '재배송 수수료(1,200원) 결제', confidence: 'high' },
+    contact_phone: { value: '070-0000-1234', evidence_quote: '문의 070-0000-1234', confidence: 'high' },
+    how_to_pay_or_apply: '문자 속 링크(http://dlv-kr.top/a8K2)에서 수수료 1,200원을 결제하라고 되어 있어요.',
+    disability_accommodation_or_preference: '24시간 상담 1,200원',
+    scam_risk: { level: 'high', reasons: ['24시간 안이라며 재촉해요.', '재배송 수수료 1,200원 결제를 요구해요.', '낯선 주소 링크(dlv-kr.top)가 있어요.'] },
+    image_quality: { ok: true, problem: null, retake_hint: null }, contains_sensitive: [],
+    inquiry_message: '우편물류센터 명의로 재배송 수수료 1,200원 결제를 안내하는 문자를 받았습니다.', ...o,
+  });
+  const everything = (d) => JSON.stringify([C.view(d), C.speech(d), C.digits(d)]);
+
+  // 1 + 6. the scam warning is the first heading and the first words, whatever the status (ok / check / retake)
+  const blurred = { image_quality: { ok: false, problem: '흐림', retake_hint: '글자가 흐려요. 1,200원 부분을 다시 찍어 주세요.' } };
+  const mismatch = { amount_krw: { value: 1300, evidence_quote: '재배송 수수료(1,200원) 결제', confidence: 'high' } };
+  for (const level of ['high', 'medium']) {
+    for (const [status, extra] of [['ok', {}], ['check', mismatch], ['retake', blurred]]) {
+      const d = as(model({ scam_risk: { ...model().scam_risk, level }, ...extra }), null, T);
+      assert.equal(d.status, status, `${level} ${status}`);
+      const v = C.view(d), s = C.speech(d);
+      assert.equal(v.risk, level); assert.equal(v.first, 'scam');
+      assert.equal(v.scam.title, level === 'high' ? '사기일 수 있어요' : '주의가 필요해요');
+      assert.ok(s.voice.startsWith(level === 'high' ? '주의하세요. 사기일 수 있어요. ' : '주의가 필요해요. '), `${level} ${status}: ${s.voice}`);
+      // whole sentences, not fragments: the voice is the title, the fixed to-dos, the retake line if any, and the closing line
+      const fixed = [...C.SAFE[level].actions, ...(status === 'retake' ? ['사진이 또렷하지 않아요. 다시 찍으면 더 정확하게 살펴볼 수 있어요.'] : []), '금액과 기한은 읽어 드리지 않아요.'].join(' ');
+      assert.equal(s.sr, fixed);
+      assert.equal(s.voice, `${level === 'high' ? '주의하세요. 사기일 수 있어요.' : '주의가 필요해요.'} ${fixed}`);
+      assert.deepEqual(v.actions, C.SAFE[level].actions);
+      assert.equal(!!v.notice, status === 'retake'); // the retake box comes second; no "ask the institution" box under scam risk
+      // 3. nothing the model wrote, and no digit at all, anywhere on screen or in the voice
+      const all = everything(d);
+      for (const word of CANARY) assert.ok(!all.includes(word), `${level} ${status}: "${word}" leaked: ${all}`);
+      assert.ok(!/\d/.test(all), `${level} ${status}: a digit leaked: ${all}`);
+      assert.deepEqual([v.summary, v.sender, v.how, v.disability, v.phone, v.glance, v.photo, v.canIcs, C.digits(d)], ['', '', '', '', '', false, false, false, '']);
+      assert.ok(v.inquiry && !v.inquiry.includes('1,200'));
+    }
+  }
+  // a doc type outside the five fixed names is never shown as written
+  assert.equal(C.view({ ...as(model(), null, T), doc_type: '수수료 1,200원 안내' }).title, '읽은 서류');
+
+  // 6 + 7. without scam risk: the retake / check box is first, else the short title; the reading itself is unchanged
+  const bill = {
+    doc_type: '세금·보험료', sender: '한국건강보장공단(가상)', summary: '건강보험료 체납 독촉 고지서예요.',
+    actions: ['12월 5일까지 체납 보험료 126,540원을 내세요.', '형편이 어려우면 분할 납부를 신청할 수 있어요.', '기한까지 안 내면 12월 20일 이후 압류될 수 있어요.'],
+    due_date: { value: '2026-12-05', evidence_quote: '납부 기한 2026. 12. 05.', confidence: 'high' },
+    amount_krw: { value: 126540, evidence_quote: '체납 보험료 126,540원', confidence: 'high' },
+    contact_phone: { value: '1577-0000', evidence_quote: '1577-0000', confidence: 'high' },
+    how_to_pay_or_apply: '12월 5일까지 은행 창구에서 내세요. 분할 납부도 돼요.', disability_accommodation_or_preference: null,
+    scam_risk: { level: 'low', reasons: [] }, image_quality: { ok: true, problem: null, retake_hint: null }, contains_sensitive: [], inquiry_message: 'm',
+  };
+  const ok = as(bill, null, T);
+  assert.deepEqual([C.view(ok).first, C.view(ok).title, C.view(ok).risk, C.view(ok).photo], ['title', '세금·보험료', null, true]);
+  assert.equal(C.speech(ok).voice, '건강보험료 체납 독촉 고지서예요. 기한은 2026년 12월 5일, 12일 남았어요. 금액은 126,540원이에요. 해야 할 일. 12월 5일까지 체납 보험료 126,540원을 내세요. 형편이 어려우면 분할 납부를 신청할 수 있어요. 기한까지 안 내면 12월 20일 이후 압류될 수 있어요.');
+  assert.equal(C.speech(ok).sr, C.speech(ok).voice);
+  assert.equal(C.digits(ok), '금액, 일 이 육 오 사 공 원. 기한, 이 공 이 육 년, 일 이 월, 공 오 일. 전화번호, 일 오 칠 칠 ,  공 공 공 공.');
+  const chk = as({ ...bill, amount_krw: { ...bill.amount_krw, value: 126450 } }, null, T);
+  assert.deepEqual([chk.status, C.view(chk).first, C.view(chk).notice.title, C.view(chk).notice.shoot], ['check', 'notice', '기관에 확인해 주세요', false]);
+  assert.ok(C.speech(chk).voice.startsWith('숫자를 확실히 읽지 못했어요. 금액은 기관에 확인해 주세요. '));
+  const blur = as({ ...bill, image_quality: { ok: false, problem: 'p', retake_hint: '글자가 흐려요. 다시 찍어 주세요.' } }, null, T);
+  assert.deepEqual([C.view(blur).first, C.view(blur).notice.title, C.view(blur).notice.shoot], ['notice', '다시 찍어 주세요', true]);
+  assert.deepEqual(C.speech(blur), { voice: '글자가 흐려요. 다시 찍어 주세요.', sr: '글자가 흐려요. 다시 찍어 주세요.' }); // "다시 찍어" once
+  assert.equal(C.speech({ ...blur, retake_hint: '아래쪽이 잘렸어요.' }).voice, '다시 찍어 주세요. 아래쪽이 잘렸어요.');
+
+  // 12. the date changes while a result is open: day count, overdue, the dated to-dos and what is read move together
+  const due0 = as(bill, null, '2026-12-05');
+  assert.deepEqual([due0.due.dday, C.view(due0).canIcs], [0, true]);
+  assert.match(C.speech(due0).voice, /오늘까지예요/);
+  assert.equal(C.recount(due0, '2026-12-05'), due0); // same day: the same object, nothing to redraw
+  const next = C.recount(due0, C.shiftDate('2026-12-05', 1));
+  assert.deepEqual([next.today, next.due.dday, next.due.overdue, C.view(next).canIcs], ['2026-12-06', -1, true, false]);
+  assert.deepEqual(next.actions, ['기한이 지났어요. 기관에 문의하세요.', '형편이 어려우면 분할 납부를 신청할 수 있어요.']);
+  assert.equal(next.how_to, '분할 납부도 돼요.');
+  assert.ok(!/오늘까지|12월 5일까지/.test(C.speech(next).voice) && /기한이 1일 지났어요/.test(C.speech(next).voice), C.speech(next).voice);
+  assert.deepEqual(due0.actions, bill.actions); // the reading it came from is not rewritten
+  // the same answer the server gives when it reads the paper a day late
+  const fresh = as(bill, null, '2026-12-06');
+  assert.deepEqual([next.actions, next.how_to, next.summary, next.due.dday], [fresh.actions, fresh.how_to, fresh.summary, fresh.due.dday]);
+  // still ahead: only the count moves; an uncertain date is left alone
+  const later = C.recount(ok, '2026-11-30');
+  assert.deepEqual([later.due.dday, later.due.overdue, later.actions], [5, false, ok.actions]);
+  assert.equal(C.recount(chk, '2026-12-30').amount, chk.amount);
+  const noDue = as({ ...bill, due_date: { value: null, evidence_quote: null, confidence: 'high' } }, null, T);
+  assert.equal(C.recount(noDue, '2027-01-01'), noDue);
+  assert.deepEqual([C.dayDiff('2026-12-06', '2026-12-05'), C.dayDiff('2027-01-01', '2026-12-31'), C.shiftDate('2026-12-31', 1), C.shiftDate('2026-03-01', -1)], [1, 1, '2027-01-01', '2026-02-28']);
+
+  // 13. the tap shield drops only a pointer tap close to the tap that changed the screen
+  const from = { x: 100, y: 300 };
+  assert.equal(C.repeatTap({ detail: 1, clientX: 102, clientY: 305 }, from), true); // the second tap of a double tap
+  assert.equal(C.repeatTap({ detail: 2, clientX: 100 + C.TAP_RADIUS, clientY: 300 }, from), true);
+  assert.equal(C.repeatTap({ detail: 0, clientX: 100, clientY: 300 }, from), false); // Enter, Space, arrow keys, assistive technology
+  assert.equal(C.repeatTap({ detail: 1, clientX: 100, clientY: 300 + C.TAP_RADIUS + 1 }, from), false); // a tap somewhere else
+  assert.equal(C.repeatTap({ detail: 1, clientX: 100, clientY: 300 }, null), false); // no tap brought the screen (render and loadingError clear the tap: checked below)
+
+  // 2. one photo's job: ended while it waits to be sent, nothing after the wait runs; the request is aborted with it
+  const J = C.jobs();
+  let sent = 0;
+  const flow = async (n, ms) => { if (!(await J.wait(n, ms))) return 'dropped'; if (!J.alive(n)) return 'dropped'; sent++; return 'sent'; };
+  const a = J.start(), pending = flow(a, 30);
+  assert.equal(J.waiting, true);
+  const signalA = J.signal;
+  J.end(); // 취소, back, or the page was hidden
+  assert.deepEqual([await pending, sent, J.waiting, J.alive(a), signalA.aborted], ['dropped', 0, false, false, true]);
+  await new Promise((r) => setTimeout(r, 60)); // the timer it held never fires afterwards
+  assert.equal(sent, 0);
+  const b = J.start();
+  assert.deepEqual([await flow(b, 5), sent, J.alive(b), J.signal.aborted], ['sent', 1, true, false]);
+  const c = J.start(); // a new job ends the one before it
+  assert.deepEqual([J.alive(b), J.alive(c), await J.wait(b, 1)], [false, true, false]);
+  J.abort(); // a timeout: the request stops, the job stays so its error screen can show
+  assert.deepEqual([J.signal.aborted, J.alive(c)], [true, true]);
+
+  // 16. a failure is named for what it was
+  assert.equal(C.failText({ kind: 'sample' }), '견본 파일을 불러오지 못했어요. 다른 견본으로 해 주세요.');
+  assert.equal(C.failText({ kind: 'read' }), '서버에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.');
+  assert.equal(C.failText({ kind: 'sample', offline: true }), '인터넷에 연결되어 있지 않아요. 연결을 확인해 주세요.');
+  assert.equal(C.failText({ kind: 'read', offline: true, message: '사진이 너무 커요. 다른 사진으로 해 주세요.' }), '사진이 너무 커요. 다른 사진으로 해 주세요.');
+  assert.equal(C.failText({ kind: 'read', timedOut: true, message: 'x' }), '시간이 너무 오래 걸려요. 잠시 후 다시 해 주세요.');
+
+  // 10. the camera hint on screen is the action alone; frame.js keeps the full sentence for the voice
+  await import('../public/frame.js');
+  assert.equal(C.shortHint('너무 어두워요. 밝은 곳으로 옮겨 주세요'), '밝은 곳으로 옮겨 주세요');
+  assert.equal(C.shortHint('서류가 보이지 않아요. 휴대폰을 서류 위로 가져가 주세요'), '서류 위로 가져가 주세요');
+  assert.equal(C.shortHint('휴대폰을 왼쪽 위쪽으로 옮겨 주세요'), '왼쪽 위쪽으로 옮겨 주세요');
+  assert.equal(C.shortHint('흔들렸어요. 잠시 멈춰 주세요'), '잠시 멈춰 주세요');
+  const dark = globalThis.onsoriAnalyzeFrame(new Uint8ClampedArray(160 * 120 * 4), 160, 120);
+  assert.ok(C.shortHint(dark.hint).length <= 14 && dark.hint.endsWith(C.shortHint(dark.hint)), dark.hint);
+}
+console.log('reading rules checks ok');
+
+// ---- review fixes (round 1): static checks on the wiring ----
+{
+  const { readFileSync } = await import('node:fs');
+  const read = (f) => readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8');
+  const html = read('index.html'), css = read('style.css'), js = read('app.js');
+  const fn = (name) => { const at = js.indexOf(`function ${name}(`); assert.ok(at >= 0, name); return js.slice(at, js.indexOf('\n}\n', at)); };
+
+  // 2. nothing schedules a send on its own: the shot goes straight to analyze, which holds it inside the job
+  const timed = /setTimeout\(\s*(?:(?:async\s*)?(?:\([^)]*\)|\w+)\s*=>\s*\{?\s*)?analyze\(/;
+  assert.ok(timed.test('setTimeout(() => analyze(blob), auto ? 700 : 0)') && timed.test('setTimeout(() => { analyze(blob, { wait: 0 }); }, 0)') && timed.test('setTimeout(analyze(blob))'), 'the pattern must see the old code');
+  assert.ok(!timed.test(js), 'a timer must not start analyze: it cannot be cancelled');
+  assert.match(fn('takeShot'), /analyze\(blob, \{ wait: auto \? \d+ : 0 \}\)/);
+  assert.match(fn('analyze'), /await job\.wait\(my, wait\)\)\) return;/);
+  assert.match(fn('analyze'), /if \(!job\.alive\(my\)\) return;[^\n]*\n(?:.*\n){0,4}?.*await fetch\('\/api\/analyze'/); // asked again right before the photo leaves
+  assert.match(fn('goHome'), /job\.end\(\);[\s\S]*wipe\(\);/); // 17: leaving for the first screen ends the job and wipes the paper
+  assert.match(js, /if \(job && job\.waiting\) \{\s*goHome\(\);/); // hidden before sending
+  // 1 + 3. the screen and the voice are built from core.view / core.speech only
+  // every field the model writes, on any object but the view (v): the page may read them in two places only, the shape
+  // check of a fresh answer and the calendar entry (never offered under scam risk)
+  const MODEL_TEXT = /(?<!(?<![\w$]|[\w$\])?]\.)v)\??\.(summary|actions|how_to|sender|disability_note|retake_hint|inquiry_message|checks|reasons|advice|quote|phone)\b/g;
+  const shapeCheck = "if (!data || typeof data.summary !== 'string' || !Array.isArray(data.actions) || !data.due || !data.amount || !data.scam) {";
+  assert.ok(js.includes(shapeCheck));
+  const rest = js.replace(shapeCheck, '').replace(/function ics[\s\S]*?\n}\n/, '').replace(/\/\/[^\n]*/g, '');
+  assert.deepEqual(rest.match(MODEL_TEXT) || [], [], 'app.js must not read model text outside core.view');
+  assert.deepEqual("$('retake-hint').textContent = d.retake_hint; x = current.checks; y = data?.sender; z = v.summary; w = d.due.quote; p = d.verify?.phone; q = [...v.actions, ...x.v.actions];".match(MODEL_TEXT), ['.retake_hint', '.checks', '?.sender', '.quote', '?.phone', '.actions'], 'the pattern must see a direct read');
+  assert.match(fn('ics'), /d\.summary, \.\.\.d\.actions/); // the calendar entry (never offered under scam risk) is the one reader left
+  assert.match(fn('render'), /const v = core\.view\(d\);[\s\S]*\{ scam: 'scam-title', notice: 'retake-title', title: 'result-title' \}\[v\.first\]/);
+  // order in the page: scam warning, retake / check box, title, due and amount, to-dos, summary
+  const order = ['id="scam"', 'id="retake"', 'id="result-title"', 'id="glance"', 'id="actions"', 'id="summary"', 'id="how"', 'id="checks"'].map((t) => html.indexOf(t));
+  assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), `result order ${order}`);
+  // 4. where the photo goes is said before the two buttons that send one, and is their description
+  assert.ok(html.indexOf('id="send-note"') < html.indexOf('id="shoot"') && html.indexOf('id="shoot"') < html.indexOf('id="pick"'));
+  for (const id of ['shoot', 'pick']) assert.match(html, new RegExp(`<button id="${id}"[^>]*aria-describedby="send-note"`));
+  assert.match(html, /id="send-note"[\s\S]{0,200}미국[^<]*Anthropic/);
+  const consent = html.slice(html.indexOf('<section id="consent"'), html.indexOf('<section id="camera"'));
+  for (const word of ['온소리 서버(Vercel)', '미국', 'Anthropic', '온소리는 사진을 저장하지 않아요', '그 회사 정책', '가상 샘플로 해 보기', '취소']) assert.ok(consent.includes(word), `consent: ${word}`);
+  assert.ok(consent.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').length < 330, 'the question stays short');
+  assert.match(fn('startCapture'), /if \(askConsent\(/); assert.match(js, /if \(!askConsent\(\(\) => \$\('album'\)\.click\(\)\)\)/);
+  // the question comes before anything that can produce a photo: the system camera input and the in-app camera alike
+  for (const next of ["$('file').click()", 'await openCamera()']) assert.ok(fn('startCapture').indexOf('askConsent(') < fn('startCapture').indexOf(next), next);
+  assert.match(js, /closeConsent\(\);\s*focusOpener\(\);[^\n]*\n\s*consentThen\(\);/); // focus is back on the button before the picker opens
+  assert.match(js, /if \(blob && sendAgreed\) analyze\(/); assert.match(js, /if \(f && sendAgreed\) analyze\(f\)/);
+  // 5. the skip link never navigates; a hash change is not treated as a step back
+  assert.match(js, /querySelector\('\.skip'\)\.addEventListener\('click', \(e\) => \{\s*e\.preventDefault\(\);/);
+  assert.match(js, /if \(location\.hash !== lastHash\) \{ lastHash = location\.hash; return; \}/);
+  // 8 + 9. the bar sticks by measurement, not by a fixed height; due date and amount scale with the text like everything else
+  assert.ok(!/@media \(min-height[^)]*\)\s*\{\s*\.actionbar/.test(css) && /\.actionbar\.is-stuck \{ position: sticky;/.test(css));
+  assert.match(css, /scroll-padding: var\(--s-3\) 0 calc\(var\(--s-3\) \+ var\(--bar-space, 0px\)\);/);
+  assert.match(js, /const stick = h > 0 && h <= window\.innerHeight \/ 5;/);
+  assert.match(css, /--fs-value: 2\.25rem;/);
+  for (const m of css.matchAll(/font-size:\s*([^;]+);/g)) assert.ok(!/vw|vh|vmin|vmax|min\(|clamp\(/.test(m[1]), `font size capped by the viewport: ${m[0]}`);
+  assert.ok(!/--fs-[\w-]+:\s*[^;]*(vw|min\(|clamp\()/.test(css), 'a type token capped by the viewport');
+  // 11. every screen change ends the last screen's voice and read-out; switching auto-read off is quiet at once
+  assert.match(fn('show'), /hush\(\);\s*clearLive\(\);/); assert.match(fn('setCamera'), /hush\(\);\s*clearLive\(\);/);
+  assert.match(js, /if \(!sw\.checked\) hush\(\);/);
+  // 13. no blanket time lock on clicks: the only time checks left are the shield's own
+  assert.ok(!/Date\.now\(\) - loadingAt < \d+/.test(js), 'no time window in which 취소 is ignored');
+  assert.match(js, /core\.repeatTap\(e, shieldTap\)/);
+  for (const name of ['render', 'loadingError']) assert.match(fn(name), /shieldTap = null;/, `${name}: an answer that arrives by itself arms no shield`);
+  // 12. the recount is wired to every moment the date can have changed, is silent under scam risk, and keeps focus on something visible
+  assert.match(js, /setInterval\(refreshToday, 60000\);/);
+  assert.match(js, /addEventListener\('visibilitychange', \(\) => \{ if \(!document\.hidden\) refreshToday\(\); \}\);/);
+  assert.match(fn('closeSettings'), /refreshToday\(\);/);
+  for (const id of ['b-replay', 'b-digits', 'b-ics']) assert.match(js, new RegExp(`\\$\\('${id}'\\)\\.addEventListener\\('click', \\(\\) => \\{[^\\n]*\\n?[^\\n]*refreshToday\\(\\);`), id);
+  assert.match(fn('refreshToday'), /if \(core\.view\(current\)\.risk\) return;[\s\S]*const held = document\.activeElement;[^\n]*\n\s*draw\(current\);[\s\S]*if \(held\.closest\('\[hidden\]'\)\) \$\('result-title'\)\.focus\(\);/);
+  // a stale settings entry (reload) never leaves 설정 닫기 dead: back from settings is handled first; the photo is hidden and the chime is not the success one under scam risk
+  const backFirst = js.indexOf("if (shown === 'settings') { closeSettings(); return; }");
+  assert.ok(backFirst >= 0 && backFirst < js.indexOf("if (history.state?.onsori === 'settings')"));
+  assert.match(fn('render'), /\$\('preview'\)\.parentElement\.hidden = !v\.photo;\s*if \(v\.photo\) \$\('preview'\)\.src = dataUrl;/);
+  assert.match(fn('render'), /signal\(v\.risk === 'high' \? 'scam' : v\.risk \|\| d\.status !== 'ok' \? 'retake' : 'ok'\)/);
+  assert.match(fn('openCamera'), /if \(cam\.stream \|\| busy \|\| \(shown !== 'home' && shown !== 'result'\)\) \{ stream\.getTracks\(\)\.forEach\(\(t\) => t\.stop\(\)\); return; \}/);
+  // 16 + 21. a failed read has its own tab title; the waiting screen names no stages and is written to once a second
+  assert.match(fn('loadingError'), /show\('loading', TITLES\.error\)/);
+  assert.ok(!/단계|확인 중|id="steps"|id="stage/.test(html + js), 'no stage names');
+  assert.match(fn('showLoading'), /if \(sec === shownSec\) return;/);
+  // 18 + 19. a late clipboard answer is checked against the result on screen; missing prefs.js is said out loud
+  assert.match(js, /if \(current !== d \|\| shown !== 'result'\) return;/);
+  assert.match(js, /if \(!prefs\) \{[\s\S]{0,260}disabled = true[\s\S]{0,80}\$\('prefs-error'\)\.hidden = false;/);
+  // scripts the page needs, in order: the rules before the app
+  assert.ok(html.indexOf('<script src="core.js">') > 0 && html.indexOf('<script src="core.js">') < html.indexOf('<script src="app.js">'));
+}
+console.log('review fix checks ok');
