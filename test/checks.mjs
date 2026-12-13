@@ -560,3 +560,152 @@ console.log('camera frame checks ok');
   assert.equal(plan({ hasGetUserMedia: true, failed: true }), 'fallback-button'); // never auto-open the file input later
 }
 console.log('camera fallback checks ok');
+
+// ---- low-vision redesign: display preferences (public/prefs.js, shared with the page) ----
+{
+  await import('../public/prefs.js');
+  const P = globalThis.onsoriPrefs;
+  const sys = { dark: false, more: false };
+  // nothing saved: follow the system; a saved choice wins over the system
+  assert.deepEqual(P.resolve({}, sys), { text: 'normal', themeChoice: 'auto', contrastChoice: 'auto', theme: 'light', contrast: 'normal' });
+  assert.equal(P.resolve({}, { dark: true }).theme, 'dark');
+  assert.equal(P.resolve({}, { more: true }).contrast, 'more');
+  assert.equal(P.resolve({ theme: 'light' }, { dark: true }).theme, 'light');
+  assert.equal(P.resolve({ theme: 'dark' }, sys).theme, 'dark');
+  assert.equal(P.resolve({ theme: 'auto', contrast: 'off' }, { more: true }).contrast, 'normal');
+  assert.equal(P.resolve({ theme: 'auto', contrast: 'on' }, sys).contrast, 'more');
+  // three text steps; anything else falls back to 보통 / 자동
+  assert.deepEqual(P.TEXT, ['normal', 'large', 'xlarge']);
+  for (const t of P.TEXT) assert.equal(P.resolve({ text: t }, sys).text, t);
+  assert.equal(P.resolve({ text: 'huge' }, sys).text, 'normal');
+  assert.equal(P.resolve({ theme: 'sepia' }, sys).themeChoice, 'auto');
+  // settings saved before the redesign: 글자 크게 -> 크게, the black-and-yellow 고대비 -> 어둡게 + 대비 더 높게
+  assert.equal(P.resolve({ big: 'on' }, sys).text, 'large');
+  const old = P.resolve({ contrast: 'on' }, sys);
+  assert.deepEqual([old.themeChoice, old.theme, old.contrast], ['dark', 'dark', 'more']);
+  assert.equal(P.resolve({ contrast: 'on', theme: 'light' }, sys).theme, 'light'); // new-style values are not migrated again
+
+  // storage round trip: what is saved reads back the same and never looks like the old two-switch settings
+  const mem = new Map();
+  const storage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
+  mem.set('onsori.big', 'on');
+  const first = P.resolve(P.read(storage), sys); // an old "글자 크게" user opens the new app
+  assert.deepEqual([first.text, first.themeChoice, first.contrastChoice], ['large', 'auto', 'auto']);
+  // then picks 아주 크게 and turns 대비 더 높게 on, the way app.js passes it: the current choices plus the change
+  const chosen = P.resolve({ ...{ text: first.text, theme: first.themeChoice, contrast: null }, ...{ text: 'xlarge', contrast: 'on' } }, sys);
+  assert.equal(P.save(storage, chosen), true);
+  assert.deepEqual(P.read(storage), { text: 'xlarge', theme: 'auto', contrast: 'on', big: null });
+  const again = P.resolve(P.read(storage), sys);
+  assert.deepEqual([again.text, again.theme, again.contrast], ['xlarge', 'light', 'more']);
+  P.save(storage, P.resolve({ text: 'normal', theme: 'dark' }, sys)); // contrast left automatic: stored as no value
+  assert.equal(mem.has('onsori.contrast'), false);
+  assert.equal(mem.get('onsori.theme'), 'dark');
+  // blocked or missing storage: reads as empty, saving reports failure, nothing throws
+  const blocked = { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); }, removeItem() {} };
+  const empty = { text: null, theme: null, contrast: null, big: null };
+  assert.deepEqual(P.read(blocked), empty);
+  assert.deepEqual(P.read(null), empty);
+  assert.equal(P.save(blocked, chosen), false);
+  assert.equal(P.save(null, chosen), false);
+  // system settings; a browser without matchMedia counts as light and normal contrast
+  assert.deepEqual(P.system(() => { throw new Error('no matchMedia'); }), { dark: false, more: false });
+  assert.deepEqual(P.system((q) => ({ matches: q.includes('dark') })), { dark: true, more: false });
+  assert.deepEqual(P.system((q) => ({ matches: q.includes('contrast') })), { dark: false, more: true });
+  // apply writes the three attributes the stylesheet keys on
+  const root = { dataset: {} };
+  P.apply(root, P.resolve({ text: 'large', theme: 'dark', contrast: 'on' }, sys));
+  assert.deepEqual(root.dataset, { text: 'large', theme: 'dark', contrast: 'more' });
+}
+console.log('display preference checks ok');
+
+// ---- low-vision redesign: static checks on the page, the stylesheet and the script ----
+{
+  const { readFileSync } = await import('node:fs');
+  const read = (f) => readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8');
+  const html = read('index.html'), css = read('style.css'), js = read('app.js');
+
+  // CSP (script-src 'self'; style-src 'self'): no inline script or style, no style attribute, nothing from another origin
+  assert.ok(!/<style[\s>]/i.test(html), 'inline <style>');
+  assert.ok(!/\sstyle\s*=/i.test(html), 'style attribute');
+  assert.ok(!/\son[a-z]+\s*=/i.test(html), 'inline event handler');
+  for (const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) { assert.match(m[1], /\bsrc="[^":]+"/); assert.equal(m[2].trim(), ''); }
+  for (const m of html.matchAll(/<link\b[^>]*href="([^"]+)"/gi)) assert.ok(!/^(https?:)?\/\//.test(m[1]), `external link ${m[1]}`);
+  assert.ok(!/url\(|@import/i.test(css), 'the stylesheet loads nothing');
+  assert.ok(!/setAttribute\(\s*['"]style['"]|style\s*=\s*\\?"/.test(js), 'the script writes no style attribute');
+  // prefs.js runs in <head>: the saved text size and theme apply before the first paint
+  const prefsAt = html.indexOf('<script src="prefs.js">');
+  assert.ok(prefsAt > 0 && prefsAt < html.indexOf('</head>'));
+  assert.ok(!/user-scalable\s*=\s*no|maximum-scale/i.test(html), 'pinch zoom must stay on');
+
+  // every id the script uses exists in the page exactly once; every icon asked for is in the sprite
+  for (const [, id] of js.matchAll(/\$\('([^']+)'\)/g)) assert.equal(html.split(`id="${id}"`).length - 1, 1, `id ${id}`);
+  const symbols = new Set([...html.matchAll(/<symbol id="i-([a-z]+)"/g)].map((m) => m[1]));
+  for (const [, name] of html.matchAll(/href="#i-([a-z]+)"/g)) assert.ok(symbols.has(name), `icon ${name}`);
+  for (const [, name] of js.matchAll(/icon\('([a-z]+)'/g)) assert.ok(symbols.has(name), `icon ${name}`);
+  // icons are decoration for assistive technology, in the page and from the script alike
+  for (const m of html.matchAll(/<svg class="ico"[^>]*>/g)) assert.match(m[0], /aria-hidden="true" focusable="false"/);
+  assert.match(js, /<svg class="ico" aria-hidden="true" focusable="false">/);
+  // an icon never stands alone: every button carries text; no button can submit
+  for (const m of html.matchAll(/<(button|a)\b[^>]*class="btn[^>]*>([\s\S]*?)<\/\1>/g)) {
+    assert.ok(m[2].replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, '').trim().length > 0, `button without text: ${m[0].slice(0, 60)}`);
+  }
+  for (const m of html.matchAll(/<button\b[^>]*>/g)) assert.match(m[0], /type="button"/);
+
+  // settings: three text sizes, three themes, reading speed in settings and on the result, auto-read in two places
+  const values = (name) => [...html.matchAll(new RegExp(`value="([^"]+)" data-choice="${name}"`, 'g'))].map((m) => m[1]);
+  assert.deepEqual(values('text'), globalThis.onsoriPrefs.TEXT);
+  assert.deepEqual(values('theme'), globalThis.onsoriPrefs.THEME);
+  assert.deepEqual(values('rate'), ['0.8', '1', '1.25', '0.8', '1', '1.25']);
+  assert.equal(html.split('data-pref="autoread"').length - 1, 2);
+  // the app must survive prefs.js failing to load, and a double tap must not reach the screen that appears under it
+  assert.match(js, /const prefs = globalThis\.onsoriPrefs;/);
+  assert.ok(!/\bonsoriPrefs\.(resolve|read|save|apply|system)/.test(js), 'app.js must go through the guarded prefs reference');
+  assert.match(js, /e\.isTrusted && Date\.now\(\) < shieldUntil/);
+  // nothing that existed before the redesign has left the page
+  for (const id of ['shoot', 'pick', 'album', 'file', 'cam-shot', 'cam-cancel', 'cam-fallback', 'b-retry', 'b-cancel', 'b-retake-shoot',
+    'b-replay', 'b-stop', 'b-digits', 'b-ics', 'b-call', 'b-copy', 'b-again', 'b-clear', 'scam', 'glance', 'checks', 'inquiry', 'sr-live', 'status']) {
+    assert.ok(html.includes(`id="${id}"`), `missing #${id}`);
+  }
+  assert.equal((html.match(/data-sample="/g) || []).length, 5);
+
+  // stylesheet: type follows the browser font size (rem, never px), both larger steps exist, nothing fades or blocks selection
+  assert.ok(!/font(-size)?:\s*[^;]*\dpx/.test(css), 'font size in px');
+  assert.match(css, /:root\[data-text="large"\] \{ font-size: 125%; \}/);
+  assert.match(css, /:root\[data-text="xlarge"\] \{ font-size: 150%; \}/);
+  assert.ok(!/\btransition\b/.test(css), 'no transitions: a theme change never passes through unreadable colors');
+  assert.ok(!/user-select:\s*none/.test(css));
+  for (const q of ['prefers-reduced-motion: reduce', 'forced-colors: active']) assert.ok(css.includes(`@media (${q})`), q);
+  assert.match(css, /:focus-visible \{ outline: 4px solid var\(--focus\); outline-offset: 3px; \}/);
+
+  // color tokens, read from the stylesheet itself: AAA (7:1) text in all four looks, 3:1 control edges and focus ring
+  const block = (sel) => {
+    const at = css.indexOf(`\n${sel} {`);
+    assert.ok(at >= 0, `no ${sel} block`);
+    return Object.fromEntries([...css.slice(at, css.indexOf('\n}', at)).matchAll(/(--[\w-]+):\s*(#[0-9a-f]{6})\b/gi)].map((m) => [m[1], m[2]]));
+  };
+  const light = block(':root'), dark = block(':root[data-theme="dark"]'), more = block(':root[data-contrast="more"]');
+  const looks = { // merged in cascade order
+    light,
+    dark: { ...light, ...dark },
+    'light, higher contrast': { ...light, ...more },
+    'dark, higher contrast': { ...light, ...dark, ...more, ...block(':root[data-theme="dark"][data-contrast="more"]') },
+    camera: { ...light, ...block('.camera') },
+  };
+  const lum = (hex) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+  for (const [name, t] of Object.entries(looks)) {
+    const need = (fg, bg, min) => assert.ok(ratio(t[fg], t[bg]) >= min, `${name}: ${fg} on ${bg} is ${ratio(t[fg], t[bg]).toFixed(2)}:1, need ${min}:1`);
+    for (const bg of ['--bg', '--surface']) {
+      for (const fg of ['--text', '--text-sub', '--accent', '--danger', '--warning', '--success']) need(fg, bg, 7);
+      need('--line', bg, 3);
+      need('--focus', bg, 3);
+    }
+    need('--text', '--sunken', 7); // a pressed button
+    need('--on-accent', '--accent', 7); // the main button, a selected choice
+    need('--bg', '--text', 7); // the main button under the pointer
+  }
+}
+console.log('low-vision static checks ok');

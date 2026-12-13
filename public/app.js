@@ -4,47 +4,114 @@ document.title = SERVICE_NAME;
 document.querySelectorAll('[data-service-name]').forEach((el) => { el.textContent = SERVICE_NAME; });
 
 const $ = (id) => document.getElementById(id);
-const home = $('home'), result = $('result'), status = $('status');
+const result = $('result'), settings = $('settings'), status = $('status');
 let current = null;
 let busy = false;
-let rate = 1; // speech rate, set by the speed buttons
+let rate = 1; // speech rate, set by the speed choices
 
-// auto-read on/off: off for screen reader users so speech and live-region announcements don't overlap
-const autoread = $('autoread');
-try { autoread.checked = localStorage.getItem('onsori.autoread') !== 'off'; } catch { /* storage blocked: keep default on */ }
-// reading speed: 0.8 / 1.0 / 1.25, saved per browser when storage allows
-const rateBtns = [...document.querySelectorAll('[data-rate]')];
-function setRate(v) {
-  rate = v;
-  rateBtns.forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.rate) === v)));
+const store = (() => { try { return window.localStorage; } catch { return null; } })(); // storage may be blocked
+const stored = (k) => { try { return store.getItem(k); } catch { return null; } };
+const remember = (k, v) => { try { store.setItem(k, v); } catch { /* not saved, still works this visit */ } };
+
+// Screens: exactly one shows at a time. Each has its own tab title, and every change starts at the top of the page.
+const SCREENS = { home: SERVICE_NAME, settings: `설정 - ${SERVICE_NAME}`, loading: `서류 읽는 중 - ${SERVICE_NAME}`, result: `읽은 결과 - ${SERVICE_NAME}` };
+let shown = 'home';
+// Tap shield: for half a second after the screen changes, taps do nothing. The second tap of a double tap (tremor, habit)
+// must not land on whatever the new screen put under the finger, least of all on a button that sends a photo.
+let shieldUntil = 0;
+const shield = () => { shieldUntil = Date.now() + 500; };
+document.addEventListener('click', (e) => {
+  if (e.isTrusted && Date.now() < shieldUntil) { e.preventDefault(); e.stopPropagation(); }
+}, true);
+function show(name) {
+  shown = name;
+  shield();
+  for (const id of Object.keys(SCREENS)) $(id).hidden = id !== name;
+  document.title = SCREENS[name];
+  $('b-settings').hidden = name === 'loading' || name === 'settings'; // nothing to adjust mid-read; settings has its own way out
+  window.scrollTo(0, 0);
 }
-try { const saved = Number(localStorage.getItem('onsori.rate')); if ([0.8, 1, 1.25].includes(saved)) setRate(saved); } catch { /* default 1.0 */ }
-rateBtns.forEach((b) => b.addEventListener('click', () => {
-  setRate(Number(b.dataset.rate));
-  try { localStorage.setItem('onsori.rate', b.dataset.rate); } catch { /* not saved */ }
-  if (!result.hidden && current && autoread.checked) speak(speechText(current)); // hear the change right away
+
+// One-of-three choices (text size, theme, reading speed) are native radio groups; groups for the same setting stay in step
+const choices = (name) => document.querySelectorAll(`[data-choice="${name}"]`);
+function setChoice(name, value) { choices(name).forEach((r) => { r.checked = r.value === String(value); }); }
+function onChoice(name, fn) {
+  choices(name).forEach((r) => r.addEventListener('change', () => { if (r.checked) { setChoice(name, r.value); fn(r.value); } }));
+}
+
+// auto-read on/off: off for screen reader users so speech and live-region announcements don't overlap.
+// The home and settings switches show the same value.
+const autoread = { checked: stored('onsori.autoread') !== 'off' };
+const autoreadSwitches = [...document.querySelectorAll('[data-pref="autoread"]')];
+function setAutoread(on) { autoread.checked = on; autoreadSwitches.forEach((sw) => { sw.checked = on; }); }
+setAutoread(autoread.checked);
+autoreadSwitches.forEach((sw) => sw.addEventListener('change', () => {
+  setAutoread(sw.checked);
+  remember('onsori.autoread', sw.checked ? 'on' : 'off');
 }));
-// Low-vision mode: "글자 크게" (1.25x) and "고대비" (black, white, yellow). Home and result screens share each setting.
-const PREFS = { big: { cls: 'big', key: 'onsori.big', name: '글자 크게' }, contrast: { cls: 'hc', key: 'onsori.contrast', name: '고대비' } };
-function applyPref(pref, on, say = false) {
-  document.documentElement.classList.toggle(PREFS[pref].cls, on);
-  document.querySelectorAll(`[data-pref="${pref}"]`).forEach((s) => { s.checked = on; });
-  if (say) announce(`${PREFS[pref].name}를 ${on ? '켰어요' : '껐어요'}`);
+
+// reading speed: 0.8 / 1.0 / 1.25, saved per browser when storage allows
+const savedRate = Number(stored('onsori.rate'));
+if ([0.8, 1, 1.25].includes(savedRate)) rate = savedRate;
+setChoice('rate', rate);
+let rateTimer = null;
+onChoice('rate', (v) => {
+  rate = Number(v);
+  remember('onsori.rate', v);
+  clearTimeout(rateTimer);
+  if (!autoread.checked) return; // a screen reader is talking: stay quiet
+  // hear the new speed, after a short pause: arrow keys pass through 보통 on the way from 느리게 to 빠르게
+  rateTimer = setTimeout(() => {
+    if (!result.hidden && current) speak(speechText(current));
+    else speak('이 속도로 읽어 드려요.', 0, '');
+  }, 300);
+});
+
+// Display settings: text size (보통 / 크게 / 아주 크게), theme (자동 / 밝게 / 어둡게) and higher contrast.
+// prefs.js already applied the saved look before the first paint; here the controls are tied to it.
+const TEXT_NAMES = { normal: '보통', large: '크게', xlarge: '아주 크게' }, THEME_NAMES = { auto: '자동', light: '밝게', dark: '어둡게' };
+const sysQuery = (q) => window.matchMedia(q);
+const prefs = globalThis.onsoriPrefs; // missing only if prefs.js failed to load: everything else still works, in the default look
+let look = prefs ? prefs.resolve(prefs.read(store), prefs.system(sysQuery)) : null;
+// change: the choice the user just made ({} when only the system setting moved); said: its screen reader confirmation
+function setLook(change = {}, said = '') {
+  if (!prefs) return;
+  const chosen = { text: look.text, theme: look.themeChoice, contrast: look.contrastChoice === 'auto' ? null : look.contrastChoice };
+  look = prefs.resolve({ ...chosen, ...change }, prefs.system(sysQuery));
+  if (Object.keys(change).length) prefs.save(store, look);
+  prefs.apply(document.documentElement, look);
+  setChoice('text', look.text);
+  setChoice('theme', look.themeChoice);
+  $('contrast').checked = look.contrast === 'more';
+  // the browser's own bars take the page color, so a dark theme has no bright strip on top
+  document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+  if (said) announce(said);
 }
-for (const pref of Object.keys(PREFS)) {
-  let saved = null;
-  try { saved = localStorage.getItem(PREFS[pref].key); } catch { /* storage blocked */ }
-  const osDefault = pref === 'contrast' && window.matchMedia?.('(prefers-contrast: more)').matches;
-  applyPref(pref, saved ? saved === 'on' : !!osDefault);
-  document.querySelectorAll(`[data-pref="${pref}"]`).forEach((s) => s.addEventListener('change', () => {
-    applyPref(pref, s.checked, true);
-    if (!home.hidden) fillLastRow(samplesGrid); // column count changes with the text size
-    try { localStorage.setItem(PREFS[pref].key, s.checked ? 'on' : 'off'); } catch { /* not saved */ }
-    if (!result.hidden) fillLastRow();
-  }));
+setLook();
+onChoice('text', (v) => setLook({ text: v }, `글자 크기를 바꿨어요. ${TEXT_NAMES[v]}.`));
+onChoice('theme', (v) => setLook({ theme: v }, `화면 색을 바꿨어요. ${THEME_NAMES[v]}.`));
+$('contrast').addEventListener('change', (e) => setLook({ contrast: e.target.checked ? 'on' : 'off' }, `대비 더 높게를 ${e.target.checked ? '켰어요' : '껐어요'}.`));
+// the system switching to dark mode or higher contrast while the app is open: follow it where the choice is automatic
+['(prefers-color-scheme: dark)', '(prefers-contrast: more)'].forEach((q) => sysQuery(q).addEventListener?.('change', () => setLook()));
+
+// Settings screen: opened from the header on the home or a result screen. Closing it (button or Android back)
+// returns to that screen as it was; the close button goes through history so both paths are one.
+let settingsFrom = 'home', settingsClosing = false;
+function openSettings() {
+  settingsFrom = shown;
+  settingsClosing = false;
+  show('settings');
+  $('settings-title').focus();
 }
-autoread.addEventListener('change', () => {
-  try { localStorage.setItem('onsori.autoread', autoread.checked ? 'on' : 'off'); } catch { /* not saved, still works this visit */ }
+function closeSettings() {
+  show(settingsFrom);
+  $('b-settings').focus();
+}
+$('b-settings').addEventListener('click', () => { history.pushState({ onsori: 'settings' }, ''); openSettings(); });
+$('b-settings-close').addEventListener('click', () => {
+  if (settingsClosing) return; // a second tap must not go back twice and leave the site
+  settingsClosing = true;
+  history.back();
 });
 
 // Speech
@@ -64,7 +131,7 @@ if ('speechSynthesis' in window) {
   pickVoice();
   speechSynthesis.addEventListener?.('voiceschanged', pickVoice); // Safari 15 and older: no addEventListener here
 } else { // in-app browsers: no voice, so results go to the screen and the status line
-  $('autoread-note').textContent = '이 브라우저에서는 소리로 읽어 드릴 수 없어요. 결과는 화면 글자로 보여 드려요.';
+  document.querySelectorAll('#autoread-note, #autoread-s-note').forEach((n) => { n.textContent = '이 브라우저에서는 소리로 읽어 드릴 수 없어요. 결과는 화면 글자로 보여 드려요.'; });
 }
 
 let speechCheck = null;
@@ -88,6 +155,7 @@ function speak(text, slower = 0, srText = text) {
   speechCheck = setTimeout(() => { if (!started) announce(srText); }, 2000);
 }
 function hush() {
+  clearTimeout(rateTimer);
   clearTimeout(speakTimer);
   clearTimeout(speechCheck);
   window.speechSynthesis?.cancel();
@@ -143,9 +211,9 @@ function speakAfter(ms, text, srText = text) {
   clearTimeout(speakTimer);
   speakTimer = setTimeout(() => speak(text, 0, srText), ms + 80);
 }
-const say = (msg) => {
+const say = (msg, scroll = true) => {
   status.textContent = msg;
-  if (msg && !result.hidden) status.scrollIntoView({ block: 'nearest' }); // the confirmation sits under the buttons
+  if (msg && scroll && !result.hidden) status.scrollIntoView({ block: 'nearest' }); // the confirmation sits under the buttons
 };
 // screen-reader-only live region: long read-outs stay off the visible status line
 let liveTimer = null;
@@ -213,18 +281,20 @@ function enterScreen(name) {
 }
 const leaveScreen = () => { if (history.state?.onsori) history.replaceState(null, ''); };
 window.addEventListener('popstate', () => {
-  if (!$('camera').hidden) { closeCamera(); $('shoot').focus(); }
-  if (!loading.hidden) { run++; ctrl?.abort(); busy = false; stopLoading(); loading.hidden = true; home.hidden = false; $('shoot').focus(); }
+  // forward into a settings entry left by an earlier close: open settings again, never touch the screen underneath
+  if (history.state?.onsori === 'settings') { if (settings.hidden && shown !== 'loading' && $('camera').hidden) openSettings(); return; }
+  if (!settings.hidden) { closeSettings(); return; } // back from settings: the screen underneath is untouched
+  if (!$('camera').hidden) { cancelCamera(true); return; } // back from the camera: a result underneath stays
+  if (!loading.hidden) { run++; ctrl?.abort(); busy = false; stopLoading(); show('home'); $('shoot').focus(); }
   if (!result.hidden) $('b-clear').click();
 });
 
 function showLoading() {
   enterScreen('loading');
-  home.hidden = true;
-  result.hidden = true;
-  loading.hidden = false;
+  show('loading');
   $('loading-title').textContent = '서류를 읽고 있어요';
   $('loading-error').hidden = true;
+  $('b-retry').hidden = true;
   $('b-cancel').textContent = '취소';
   ['loader', 'stage', 'steps', 'elapsed'].forEach((id) => { $(id).hidden = false; });
   $('loading-img').hidden = true;
@@ -256,15 +326,18 @@ function stopLoading() {
 }
 function loadingError(msg) {
   stopLoading();
+  show('loading'); // also when a result failed halfway through drawing: never leave a half-filled result up
   say('');
   $('loading-title').textContent = '읽지 못했어요';
   ['loader', 'stage', 'steps', 'elapsed'].forEach((id) => { $(id).hidden = true; });
-  $('loading-msg').textContent = msg;
+  // what went wrong, then what to do next; nothing to retry after a failed sample download or an unreadable file
+  const full = `${msg} ${lastBlob ? '다시 해 보기 버튼을 누르면 같은 사진으로 다시 읽어요.' : '처음으로 버튼을 눌러 돌아가 주세요.'}`;
+  $('loading-msg').textContent = full;
   $('loading-error').hidden = false;
-  $('b-retry').hidden = !lastBlob; // nothing to retry after a failed sample download or an unreadable file
+  $('b-retry').hidden = !lastBlob;
   $('b-cancel').textContent = '처음으로';
   $('loading-msg').focus();
-  if (autoread.checked) speak(msg, 0, ''); // focus already reads msg; no second copy in the live region
+  if (autoread.checked) speak(full, 0, ''); // focus already reads it; no second copy in the live region
 }
 
 // Main flow
@@ -302,18 +375,22 @@ async function analyze(blob) {
     const data = await r.json().catch(() => ({}));
     if (my !== run) return;
     if (timedOut) throw new Error();
-    if (!r.ok) throw new Error(data.error || (r.status === 413 ? '사진이 너무 커요.' : '서류를 읽지 못했어요. 잠시 후 다시 해 주세요.'));
+    if (!r.ok) {
+      const msg = data.error || (r.status === 413 ? '사진이 너무 커요.' : '서류를 읽지 못했어요. 잠시 후 다시 해 주세요.');
+      if (r.status !== 400 && r.status !== 413) throw new Error(msg);
+      lastBlob = null; // the same photo would be refused again: no "다시 해 보기", ask for another photo instead
+      throw new Error(`${msg} 다른 사진으로 해 주세요.`);
+    }
     if (!data || typeof data.summary !== 'string' || !Array.isArray(data.actions) || !data.due || !data.amount || !data.scam) {
       throw new Error('서류를 읽지 못했어요. 잠시 후 다시 해 주세요.');
     }
-    current = data;
     stopLoading();
-    loading.hidden = true;
     render(data, dataUrl);
+    current = data; // adopted only once it is fully drawn
   } catch (e) {
     if (my !== run) return;
     loadingError(timedOut ? '시간이 너무 오래 걸려요. 잠시 후 다시 해 주세요.'
-      : e.message && /[가-힣]/.test(e.message) ? e.message : '연결이 끊겼어요. 잠시 후 다시 해 주세요.');
+      : e.message && /[가-힣]/.test(e.message) ? e.message : '연결이 끊겼어요. 인터넷 연결을 확인해 주세요.');
   } finally {
     clearTimeout(timer);
     if (my === run) busy = false;
@@ -330,97 +407,109 @@ $('b-cancel').addEventListener('click', () => {
   ctrl?.abort();
   busy = false;
   stopLoading();
-  loading.hidden = true;
-  home.hidden = false;
+  show('home');
   say('');
   $('shoot').focus();
   if (wasReading) notify('취소했어요.');
 });
 $('b-retry').addEventListener('click', () => { unlockSpeech(); analyze(lastBlob); });
 
+// small DOM helpers: an element with a class and text, and an icon from the sprite in index.html (always decorative)
+const el = (tag, className = '', text = '') => Object.assign(document.createElement(tag), { className, textContent: text });
+const icon = (name) => `<svg class="ico" aria-hidden="true" focusable="false"><use href="#i-${name}"/></svg>`;
+
 // phone numbers never break at their hyphen ("1577-" / "0000"); the text itself is unchanged for screen readers
 const PHONE_IN_TEXT = /\+?\d{2,4}(?:[-.]\d{3,4}){1,2}|\d{1,3}(?:,\d{3})+원?/g; // phone numbers and amounts ("126,540원")
-function keepNumbers(el, text) {
+function keepNumbers(box, text) {
   const parts = [];
   let at = 0;
   for (const m of text.matchAll(PHONE_IN_TEXT)) {
-    parts.push(text.slice(at, m.index), Object.assign(document.createElement('span'), { className: 'nowrap', textContent: m[0] }));
+    parts.push(text.slice(at, m.index), el('span', 'keep', m[0]));
     at = m.index + m[0].length;
   }
   parts.push(text.slice(at));
-  el.replaceChildren(...parts);
-  return el;
+  box.replaceChildren(...parts);
+  return box;
 }
 
-function setRow(id, show) { $(id).hidden = !show; }
+const setRow = (id, on) => { $(id).hidden = !on; };
 
-// Glance card right under the title: due date with a D-day badge, and the amount, each with its verification chips.
+// "확실하지 않음": a question-mark icon and words, never color alone
+function unsureMark() {
+  const s = el('span', 'unsure');
+  s.innerHTML = icon('unsure');
+  s.append(el('span', '', '확실하지 않음'));
+  return s;
+}
+
+// Glance tiles right under the title: the due date with a D-day badge, and the amount, each with its verification badges.
 // Hidden for scam risk (the warning speaks instead) and when the document has neither value.
+const BADGE_ICON = { warning: 'caution', danger: 'danger' }; // urgency is an icon and an edge style as well as a color
 function renderGlance(d, scamRisk) {
   const label = d.doc_type === '채용공고' ? '마감' : '기한';
-  const unsure = () => Object.assign(document.createElement('span'), { className: 'unsure', textContent: '확실하지 않음' });
   const due = $('glance-due'), amount = $('glance-amount');
   $('glance-due-label').textContent = label;
   due.replaceChildren(); amount.replaceChildren();
   const showDue = !d.due.certain || !!d.due.date;
   const showAmount = !d.amount.certain || d.amount.value != null;
-  let wideDate = false; // "2027년 1월 1일" needs the full row
-  if (!d.due.certain) due.append(unsure());
+  if (!d.due.certain) due.append(unsureMark());
   else if (d.due.date) {
     const [y, m, day] = d.due.date.split('-').map(Number);
-    const sameYear = y === Number((d.today || '').slice(0, 4));
-    wideDate = !sameYear;
-    due.append(Object.assign(document.createElement('span'), { className: 'big', textContent: `${sameYear ? '' : `${y}년 `}${m}월 ${day}일` }));
-    // third row, same as the amount tile: D-day badge, then the verification chips
+    // the year shows only when it is not this year; year and day each stay whole when the line wraps
+    const value = el('span', 'value');
+    if (y !== Number((d.today || '').slice(0, 4))) value.append(el('span', 'keep', `${y}년`), ' ');
+    value.append(el('span', 'keep', `${m}월 ${day}일`));
+    due.append(value);
     const badge = onsoriDdayBadge(d.due.dday, label);
     let b = null;
     if (badge) {
-      b = Object.assign(document.createElement('span'), { className: `dday ${badge.tone}` });
-      const shown = Object.assign(document.createElement('span'), { textContent: badge.text });
-      shown.setAttribute('aria-hidden', 'true'); // "D-10" is read as "10일 남음" instead
-      b.append(Object.assign(document.createElement('span'), { className: 'sr-only', textContent: ', ' }), shown,
-        Object.assign(document.createElement('span'), { className: 'sr-only', textContent: badge.sr }));
+      b = el('span', `badge ${badge.tone}`);
+      if (BADGE_ICON[badge.tone]) b.innerHTML = icon(BADGE_ICON[badge.tone]);
+      const text = el('span', '', badge.text);
+      text.setAttribute('aria-hidden', 'true'); // "D-10" is read as "10일 남음" instead
+      b.append(el('span', 'sr-only', ', '), text, el('span', 'sr-only', badge.sr));
     }
     addChips(due, verifiedLabels(d.verify?.due), b);
   }
-  if (!d.amount.certain) amount.append(unsure());
+  if (!d.amount.certain) amount.append(unsureMark());
   else if (d.amount.value != null) {
     const text = won(d.amount.value);
-    amount.append(Object.assign(document.createElement('span'), { className: text.length > 9 ? 'big long' : 'big', textContent: text }));
+    amount.append(el('span', text.length > 9 ? 'value long' : 'value', text)); // seven digits or more step down a size
     addChips(amount, verifiedLabels(d.verify?.amount));
   }
-  $('tile-due').hidden = !showDue;
-  $('tile-amount').hidden = !showAmount;
+  setRow('tile-due', showDue);
+  setRow('tile-amount', showAmount);
+  $('tile-due').classList.toggle('is-unsure', !d.due.certain);
+  $('tile-amount').classList.toggle('is-unsure', !d.amount.certain);
   $('glance').hidden = scamRisk || (!showDue && !showAmount);
-  $('glance').classList.toggle('single', showDue !== showAmount || wideDate); // one tile (a job posting has no amount) takes the full row
 }
 
-// verification badges next to a value; text plus a check mark (never color alone), read together with the value
-const CHECK_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+// verification badges next to a value; a check mark plus words (never color alone), read together with the value
 const verifiedLabels = (v) => [v?.quote && '원문과 일치', v?.twice && '두 번 읽어 일치'].filter(Boolean);
-function addChips(el, labels, lead = null) {
+function addChips(box, labels, lead = null) {
   if (!labels.length && !lead) return;
-  const box = Object.assign(document.createElement('span'), { className: 'chips' });
-  if (lead) box.append(lead);
+  const chips = el('span', 'chips');
+  if (lead) chips.append(lead);
   for (const t of labels) {
-    const chip = Object.assign(document.createElement('span'), { className: 'vchip', innerHTML: CHECK_SVG });
-    chip.append(Object.assign(document.createElement('span'), { className: 'sr-only', textContent: ', ' }), t);
-    box.append(chip);
+    const chip = el('span', 'badge ok');
+    chip.innerHTML = icon('check');
+    chip.append(el('span', 'sr-only', ', '), t);
+    chips.append(chip);
   }
-  el.append(box);
+  box.append(chips);
 }
 
 function render(d, dataUrl) {
   enterScreen('result');
   $('inquiry').hidden = true;
-  home.hidden = true;
-  result.hidden = false;
+  show('result');
   say('');
 
   // retake: the photo is poor; check: the photo is fine but a number did not match, so ask the institution
   $('retake').hidden = d.status === 'ok';
   $('retake-title').textContent = d.status === 'check' ? '기관에 확인해 주세요' : '다시 찍어 주세요';
   $('retake-hint').textContent = d.retake_hint || '';
+  $('b-retake-shoot').hidden = d.status === 'check'; // a new photo would not help there; 새로 찍기 stays further down
   $('doc-type').textContent = d.sender ? `${d.doc_type} · ${d.sender}` : d.doc_type;
   $('result-title').textContent = d.summary;
 
@@ -428,34 +517,18 @@ function render(d, dataUrl) {
   const scamRisk = scamHigh || d.scam.level === 'medium'; // medium: same blocks, milder words
   $('scam').hidden = !scamRisk;
   if (scamRisk) {
+    // danger: octagon icon and a solid edge; caution: triangle icon and a dashed edge. The words differ too.
     $('scam-title').textContent = scamHigh ? '사기일 수 있어요' : '주의가 필요해요';
-    $('scam-title').classList.toggle('danger', scamHigh);
-    $('scam-title').classList.toggle('caution', !scamHigh);
+    $('scam').classList.toggle('is-danger', scamHigh);
+    $('scam').classList.toggle('is-caution', !scamHigh);
+    $('scam-icon').innerHTML = icon(scamHigh ? 'danger' : 'caution');
     $('scam-advice').textContent = d.scam.advice;
-    $('scam-reasons').replaceChildren(...d.scam.reasons.map((t) => Object.assign(document.createElement('li'), { textContent: t })));
+    $('scam-reasons').replaceChildren(...d.scam.reasons.map((t) => el('li', '', t)));
   }
 
+  renderGlance(d, scamRisk); // due date and amount live in the glance tiles only
   $('actions').replaceChildren(...d.actions.map((t) => keepNumbers(document.createElement('li'), t)));
   setRow('row-actions', d.actions.length > 0);
-
-  const due = $('due');
-  $('due-label').textContent = d.doc_type === '채용공고' ? '마감' : '기한';
-  const unsure = `<span class="unsure">확실하지 않음. ${d.status === 'check' ? '기관에 확인하세요' : '다시 찍어 주세요'}</span>`;
-  if (!d.due.certain) {
-    due.innerHTML = unsure;
-  } else if (d.due.date) {
-    due.innerHTML = '';
-    due.append(dateKo(d.due.date), Object.assign(document.createElement('span'), { className: 'sr-only', textContent: ', ' }),
-      Object.assign(document.createElement('span'), { className: 'sub', textContent: ddayKo(d.due) }));
-    addChips(due, verifiedLabels(d.verify?.due));
-  }
-  setRow('row-due', false); // shown in the glance card instead
-
-  const amount = $('amount');
-  if (!d.amount.certain) amount.innerHTML = unsure;
-  else if (d.amount.value != null) { amount.textContent = won(d.amount.value); addChips(amount, verifiedLabels(d.verify?.amount)); }
-  setRow('row-amount', false); // shown in the glance card instead
-  renderGlance(d, scamRisk);
 
   keepNumbers($('how'), d.how_to || '');
   setRow('row-how', !scamRisk && !!d.how_to);
@@ -471,11 +544,9 @@ function render(d, dataUrl) {
   $('b-digits').hidden = !((d.amount.value != null && !scamRisk) || (d.due.date && !scamRisk) || d.phone);
   $('b-copy').hidden = !d.inquiry_message;
 
-  $('checks').replaceChildren(...(d.checks.length ? d.checks : ['확인할 숫자가 없는 서류예요.'])
-    .map((t) => Object.assign(document.createElement('li'), { textContent: t })));
+  $('checks').replaceChildren(...(d.checks.length ? d.checks : ['확인할 숫자가 없는 서류예요.']).map((t) => el('li', '', t)));
   $('preview').src = dataUrl;
 
-  fillLastRow();
   // a retake starts at its instruction; otherwise at the summary
   (d.status === 'retake' ? $('retake-title') : $('result-title')).focus();
   const ms = signal(scamHigh ? 'scam' : d.status !== 'ok' ? 'retake' : 'ok');
@@ -483,21 +554,6 @@ function render(d, dataUrl) {
   if (autoread.checked) speakAfter(ms, speechText(d), speechText(d, false));
   else announce(speechText(d, false));
 }
-
-// a button left alone on the last grid row stretches to fill it
-function fillLastRow(grid = document.querySelector('.controls')) {
-  const btns = [...grid.children].filter((b) => !b.hidden);
-  btns.forEach((b) => { b.style.gridColumn = ''; });
-  const cols = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
-  const rest = btns.length % cols;
-  if (rest) btns[btns.length - 1].style.gridColumn = `span ${cols - rest + 1}`;
-}
-const samplesGrid = document.querySelector('.samples');
-fillLastRow(samplesGrid);
-window.addEventListener('resize', () => {
-  if (!home.hidden) fillLastRow(samplesGrid);
-  if (!result.hidden) fillLastRow();
-});
 
 function speechText(d, withSummary = true) {
   const parts = [];
@@ -566,10 +622,15 @@ function fold(line) {
 // Events
 // In-app camera with framing guidance. Frames are checked on the device; nothing is sent before the shot.
 // Without getUserMedia the plain file input (capture) opens inside the tap; after a refusal, a separate button does.
-const cam = { stream: null, timer: null, opening: false, history: [], runState: '', run: 0, said: '', saidAt: 0, toneState: '', front: false };
+const cam = { stream: null, timer: null, opening: false, opener: null, history: [], runState: '', run: 0, said: '', saidAt: 0, toneState: '', front: false };
 const small = document.createElement('canvas'), cropCanvas = document.createElement('canvas');
-const BACKDROP = () => [document.querySelector('header'), home, document.querySelector('footer')];
-function setInert(on) { BACKDROP().forEach((el) => { if (el) el.inert = on; }); } // focus stays in the camera dialog
+// the camera dialog: everything behind it goes inert so focus stays inside (the live region stays reachable)
+function setCamera(open) {
+  shield();
+  $('camera').hidden = !open;
+  document.querySelectorAll('.skip, header, footer, main > section:not(#camera)').forEach((part) => { part.inert = open; });
+  document.title = open ? `사진 찍기 - ${SERVICE_NAME}` : SCREENS[shown];
+}
 async function openCamera() {
   const stream = await navigator.mediaDevices.getUserMedia({
     video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false,
@@ -582,10 +643,11 @@ async function openCamera() {
   const v = $('cam-video');
   v.srcObject = stream;
   v.classList.toggle('mirror', cam.front);
-  $('camera').hidden = false;
-  setInert(true);
+  setCamera(true);
   enterScreen('camera');
-  await v.play();
+  // cancelled while the picture was starting: that is not a camera failure, so no "카메라를 열 수 없어요" screen
+  try { await v.play(); } catch (e) { if (cam.stream !== stream) return; throw e; }
+  if (cam.stream !== stream) return;
   Object.assign(cam, { history: [], runState: '', run: 0, said: '', saidAt: 0, toneState: '' });
   $('cam-hint').focus();
   cam.timer = setInterval(checkFrame, 250);
@@ -598,13 +660,18 @@ function closeCamera() {
   $('cam-video').srcObject = null;
   $('cam-denied').hidden = true;
   $('cam-shot').hidden = false;
-  $('camera').hidden = true;
-  setInert(false);
+  setCamera(false);
 }
-function cancelCamera() {
+// the history entry the camera took over goes back to the screen underneath: a result stays a result
+const restoreEntry = () => { if (shown === 'result') history.replaceState({ onsori: 'result' }, ''); else leaveScreen(); };
+// focus returns to the button that opened the camera (사진 찍기, or 새로 찍기 on a result)
+const focusOpener = () => (cam.opener && !cam.opener.closest('[hidden]') ? cam.opener : $('shoot')).focus();
+// viaBack: Android back already moved to the entry before the camera's, so a result underneath gets its entry back
+function cancelCamera(viaBack = false) {
   closeCamera();
-  leaveScreen();
-  $('shoot').focus();
+  if (!viaBack) restoreEntry();
+  else if (shown === 'result') history.pushState({ onsori: 'result' }, '');
+  focusOpener();
 }
 // never interrupt: a line already being spoken is heard to the end
 function speakOnce(text) {
@@ -646,8 +713,10 @@ function drawBox(r) {
   let x = dx + r.box.x * pw;
   const bw = r.box.w * pw;
   if (cam.front) x = c.width - x - bw;
-  ctx.lineWidth = 4 * dpr;
+  // framed: a solid yellow outline; not yet: a dashed white one (line style as well as color)
+  ctx.lineWidth = 6 * dpr;
   ctx.strokeStyle = r.state === 'ok' ? '#ffd400' : '#ffffff';
+  ctx.setLineDash(r.state === 'ok' ? [] : [18 * dpr, 12 * dpr]);
   ctx.strokeRect(x, dy + r.box.y * ph, bw, r.box.h * ph);
 }
 // sharpness on a center crop of the full-resolution frame (the small frame hides blur)
@@ -698,9 +767,10 @@ async function takeShot(auto) {
   if (blob) setTimeout(() => analyze(blob), auto ? 700 : 0); // let "찍을게요" be heard first
 }
 // "사진 찍기", "새로 찍기": the in-app camera, or the file input when the browser has no camera API
-async function startCapture() {
+async function startCapture(opener) {
   unlockSpeech();
   if (cam.opening || cam.stream) return; // a double tap never opens a second camera
+  cam.opener = opener;
   if (onsoriCameraPlan({ hasGetUserMedia: !!navigator.mediaDevices?.getUserMedia }) === 'file-now') { $('file').click(); return; }
   cam.opening = true;
   try {
@@ -712,8 +782,7 @@ async function startCapture() {
     $('cam-hint').textContent = '카메라를 열 수 없어요';
     $('cam-denied').hidden = false;
     $('cam-shot').hidden = true;
-    $('camera').hidden = false;
-    setInert(true);
+    setCamera(true);
     enterScreen('camera');
     $('cam-fallback').focus();
     notify('카메라를 열 수 없어요. 기본 카메라로 찍기 버튼을 눌러 주세요');
@@ -721,10 +790,11 @@ async function startCapture() {
     cam.opening = false;
   }
 }
-$('shoot').addEventListener('click', startCapture);
+$('shoot').addEventListener('click', () => startCapture($('shoot')));
 $('cam-fallback').addEventListener('click', () => {
   closeCamera();
-  leaveScreen();
+  restoreEntry();
+  focusOpener(); // where focus lands again if the file dialog is dismissed
   $('file').click(); // a fresh tap: the system camera through the file input
 });
 $('cam-shot').addEventListener('click', () => takeShot(false));
@@ -750,7 +820,8 @@ document.querySelectorAll('[data-sample]').forEach((b) => b.addEventListener('cl
 // confirmation under the buttons; also spoken when auto-read is on
 const confirmMsg = (msg) => { say(msg); if (autoread.checked) speak(msg, 0, ''); };
 $('b-replay').addEventListener('click', () => { say(''); if (current) speak(speechText(current)); });
-$('b-stop').addEventListener('click', () => { hush(); say('읽기를 멈췄어요.'); }); // shown only: speaking it would undo the stop
+// shown only (speaking it would undo the stop); the page does not jump away from what is being read
+$('b-stop').addEventListener('click', () => { hush(); say('읽기를 멈췄어요.', false); });
 $('b-digits').addEventListener('click', () => current && speak(digitsText(current), 0.15));
 $('b-ics').addEventListener('click', () => {
   const a = Object.assign(document.createElement('a'), {
@@ -773,27 +844,27 @@ $('b-copy').addEventListener('click', async () => {
     confirmMsg('복사하지 못했어요. 아래 문의 문자를 길게 눌러 복사해 주세요.');
   }
 });
-$('b-retake-shoot').addEventListener('click', () => { hush(); startCapture(); });
-$('b-again').addEventListener('click', () => { hush(); startCapture(); }); // the result stays if the camera is dismissed
+// the result stays if the camera is dismissed (취소, Esc or Android back)
+$('b-retake-shoot').addEventListener('click', () => { hush(); startCapture($('b-retake-shoot')); });
+$('b-again').addEventListener('click', () => { hush(); startCapture($('b-again')); });
 $('b-clear').addEventListener('click', () => {
   leaveScreen();
   hush();
   clearLive();
   current = null;
   lastBlob = null;
-  ['retake-hint', 'doc-type', 'result-title', 'scam-advice', 'due', 'amount', 'how', 'disability', 'phone', 'glance-due', 'glance-amount'].forEach((id) => { $(id).textContent = ''; });
+  ['retake-hint', 'doc-type', 'result-title', 'scam-advice', 'how', 'disability', 'phone', 'glance-due', 'glance-amount', 'inquiry'].forEach((id) => { $(id).textContent = ''; });
+  $('b-call').href = '#'; // the phone number leaves with the result
   $('glance').hidden = true;
   ['scam-reasons', 'actions', 'checks'].forEach((id) => $(id).replaceChildren());
   $('preview').removeAttribute('src');
   $('loading-img').removeAttribute('src');
   $('loading-img').hidden = true;
   $('inquiry').hidden = true;
-  result.hidden = true;
-  home.hidden = false;
-  say(''); // focus lands on 사진 찍기; the confirmation goes to the screen reader only, no stray line under the card
+  show('home');
+  say(''); // focus lands on 사진 찍기; the confirmation goes to the screen reader only
   announce('결과를 지웠어요.');
   $('shoot').focus();
-  fillLastRow(samplesGrid); // the text size may have changed while the result was open
 });
 // back on a result after midnight: recount the D-day (Asia/Seoul) for the card
 document.addEventListener('visibilitychange', () => {
