@@ -112,7 +112,7 @@
 | `public/dday.js` | 남은 날 표시 문구("D-86", "내일까지", "기한 지남") |
 | `public/style.css` | 색 토큰, 네 가지 모습, 큰 글자 배치 |
 | `public/samples/` | 가상 견본 서류 5장 |
-| `test/checks.mjs` | `npm test`. 네트워크 없이 서버 판정·화면 규칙·촬영 판정·대비를 검사 |
+| `test/checks.mjs`, `test/ondevice.mjs`, `test/bridge.mjs` | `npm test`가 셋을 차례로 돈다. 네트워크 없이 서버 판정·화면 규칙·촬영 판정·대비(`checks.mjs`), 온디바이스 두뇌(`ondevice.mjs`), 앱 다리(`bridge.mjs`)를 검사 |
 | `samples-src/` | 가상 견본과 측정용 이미지를 만드는 스크립트, 실제 서버에 보내 수치를 내는 스크립트 |
 | `vercel.json` | 서버 함수 실행 시간(60초)과 보안 헤더 |
 
@@ -145,7 +145,7 @@ AI가 틀릴 수 있다는 전제에서, 코드로 보장하는 것과 모델 �
 
 ### `npm test`가 보는 것과 못 보는 것
 
-`npm test`(= `node test/checks.mjs`)는 네트워크를 쓰지 않습니다. 실제 API 대신 가짜 `fetch`를 씁니다.
+`npm test`(= `test/checks.mjs` + `test/ondevice.mjs` + `test/bridge.mjs`)는 네트워크를 쓰지 않습니다. 실제 API 대신 가짜 `fetch`를 씁니다.
 
 - **값으로 확인**: 금액·날짜 원문 대조, 남은 날, 가림 규칙, 요청 제한, 서버의 결과 조립(정상, 두 번 읽기 불일치, 다시 찍기, 기한 지남, 신호 하한, 서류 아님, 외화 금액, 문자 화면, 주의·위험일 때 응답에 숫자·전화·모델 글이 없음), 요청 검사(415·400·재시도), 화면 규칙(`core.js`: 주의·위험이면 숫자가 화면·음성에 없음, 날짜 다시 세기, 숫자 줄바꿈 등), 합성 프레임으로 촬영 판정, 설정 해석·저장, 스타일시트 색 값으로 계산한 대비.
 - **소스 글자로만 확인**: 화면 연결 대부분, 프롬프트에 꼭 있어야 할 낱말, CSP에 어긋나는 요소·`px` 글자·글자 없는 버튼이 없는지.
@@ -261,7 +261,7 @@ AI가 틀릴 수 있다는 전제에서, 코드로 보장하는 것과 모델 �
 필요한 것: Node 22(확인한 버전 v22.19.0). npm 패키지는 없습니다.
 
 ```bash
-npm test             # node test/checks.mjs, 네트워크 없이 끝까지 통과하면 끝 코드 0
+npm test             # test/checks.mjs + test/ondevice.mjs + test/bridge.mjs, 네트워크 없이 끝까지 통과하면 끝 코드 0
 ```
 
 요청 제한 검사는 기본값 10건을 전제로 하므로 `RATE_LIMIT_MAX`를 설정하지 않은 셸에서 돌립니다.

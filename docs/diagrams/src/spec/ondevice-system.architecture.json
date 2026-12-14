@@ -102,7 +102,7 @@
       "id": "brain",
       "type": "security",
       "label": "두뇌 pipeline.js",
-      "sublabel": "후보 · 두 열쇠 · 사기 낱말",
+      "sublabel": "후보 · 두 열쇠 · 사기 범주 규칙",
       "pos": [
         580,
         570

@@ -5250,7 +5250,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <rect width="100%" height="100%" fill="url(#grid)" />
 
         <!-- Boundaries (behind everything) -->
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="0" data-composition-frame-label="웹뷰 안 JS(두 플랫폼이 같은 파일)" x="20" y="50" width="380" height="1032" rx="12" class="c-region" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="0" data-composition-frame-label="웹뷰 안 JS(두 플랫폼이 같은 파일)" x="20" y="50" width="520" height="1032" rx="12" class="c-region" stroke-width="1"/>
 
         <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="1" data-composition-frame-label="네이티브(기기 안)" x="560" y="200" width="380" height="432" rx="12" class="c-region" stroke-width="1"/>
 
@@ -5268,8 +5268,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <path data-edge-from="prepare" data-edge-to="llm" data-edge-label="질문 + 후보 목록" data-edge-key="2" data-edge-id="prepare-llm" data-composition-points="360,426;750,426;750,540" data-composition-crossover="halo" data-composition-independent="true" d="M 360 426 L 742 426 Q 750 426 750 434 L 750 540" class="a-emphasis" data-animate="edge" style="--step:2" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:3">
-          <path data-graph-role="automatic-crossover-underlay" d="M 750 612 L 750 718 Q 750 726 742 726 L 360 726" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="llm" data-edge-to="tox" data-edge-label="후보 번호(A3·D1·P2)" data-edge-key="3" data-edge-id="llm-tox" data-composition-points="750,612;750,726;360,726" data-composition-crossover="halo" data-composition-independent="true" d="M 750 612 L 750 718 Q 750 726 742 726 L 360 726" class="a-emphasis" data-animate="edge" style="--step:3" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 750 612 L 750 718 Q 750 726 742 726 L 500 726" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="llm" data-edge-to="tox" data-edge-label="후보 번호 + 사기 신호·근거 구절" data-edge-key="3" data-edge-id="llm-tox" data-composition-points="750,612;750,726;500,726" data-composition-crossover="halo" data-composition-independent="true" d="M 750 612 L 750 718 Q 750 726 742 726 L 500 726" class="a-emphasis" data-animate="edge" style="--step:3" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:4">
           <path data-graph-role="automatic-crossover-underlay" d="M 600 576 L 360 576" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
@@ -5280,8 +5280,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <path data-edge-from="rules" data-edge-to="tox" data-edge-label="고른 후보" data-edge-key="5" data-edge-id="rules-tox" data-composition-points="210,612;210,690" data-composition-crossover="halo" data-composition-independent="true" d="M 210 612 L 210 690" class="a-default" data-animate="edge" style="--step:5" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:6">
-          <path data-graph-role="automatic-crossover-underlay" d="M 210 762 L 210 840" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="tox" data-edge-to="asm" data-edge-label="x(서버 모델 답과 같은 모양)" data-edge-key="6" data-edge-id="tox-asm" data-composition-points="210,762;210,840" data-composition-crossover="halo" data-composition-independent="true" d="M 210 762 L 210 840" class="a-default" data-animate="edge" style="--step:6" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 280 762 L 280 840" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="tox" data-edge-to="asm" data-edge-label="x(서버 모델 답과 같은 모양)" data-edge-key="6" data-edge-id="tox-asm" data-composition-points="280,762;280,840" data-composition-crossover="halo" data-composition-independent="true" d="M 280 762 L 280 840" class="a-default" data-animate="edge" style="--step:6" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:7">
           <path data-graph-role="automatic-crossover-underlay" d="M 210 912 L 210 990" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
@@ -5314,8 +5314,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <text data-detail="context" x="750" y="290" class="t-muted" font-size="9" text-anchor="middle">Vision(애플) · ML Kit 한국어(갤럭시)</text>
         </g>
 
-        <g id="node-prepare" data-node-id="prepare" data-node-label="후보 만들기 prepare" tabindex="0" role="button" aria-label="후보 만들기 prepare 포커스, 행 묶기 · 금액·날짜·전화 후보 · 사기 낱말, 웹뷰 안 JS(두 플랫폼이 같은 파일)" aria-pressed="false" data-node-kind="security" data-node-sublabel="행 묶기 · 금액·날짜·전화 후보 · 사기 낱말" data-node-context="웹뷰 안 JS(두 플랫폼이 같은 파일)">
-          <title>후보 만들기 prepare · 행 묶기 · 금액·날짜·전화 후보 · 사기 낱말 · 웹뷰 안 JS(두 플랫폼이 같은 파일)</title>
+        <g id="node-prepare" data-node-id="prepare" data-node-label="후보 만들기 prepare" tabindex="0" role="button" aria-label="후보 만들기 prepare 포커스, 행 묶기 · 금액·날짜·전화 후보 · 사기 범주 규칙, 웹뷰 안 JS(두 플랫폼이 같은 파일)" aria-pressed="false" data-node-kind="security" data-node-sublabel="행 묶기 · 금액·날짜·전화 후보 · 사기 범주 규칙" data-node-context="웹뷰 안 JS(두 플랫폼이 같은 파일)">
+          <title>후보 만들기 prepare · 행 묶기 · 금액·날짜·전화 후보 · 사기 범주 규칙 · 웹뷰 안 JS(두 플랫폼이 같은 파일)</title>
           <rect x="60" y="390" width="300" height="72" rx="8" class="c-mask"/>
           <rect x="60" y="390" width="300" height="72" rx="8" class="c-security" data-animate="node" style="--step:2" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(66 396) scale(0.6875)">
@@ -5323,7 +5323,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             <path d="m5.8 8 1.5 1.5 3-3"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="210" y="424" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">후보 만들기 prepare</text>
-        <text data-detail="context" x="210" y="440" class="t-muted" font-size="9" text-anchor="middle">행 묶기 · 금액·날짜·전화 후보 · 사기 낱말</text>
+        <text data-detail="context" x="210" y="440" class="t-muted" font-size="9" text-anchor="middle">행 묶기 · 금액·날짜·전화 후보 · 사기 범주 규칙</text>
         </g>
 
         <g id="node-llm" data-node-id="llm" data-node-label="기기 안 모델 llm" tabindex="0" role="button" aria-label="기기 안 모델 llm 포커스, Foundation Models · Gemini Nano, 네이티브(기기 안)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Foundation Models · Gemini Nano" data-node-context="네이티브(기기 안)">
@@ -5349,16 +5349,16 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <text data-detail="context" x="210" y="590" class="t-muted" font-size="9" text-anchor="middle">이름표 붙은 값이 하나로 정해질 때만</text>
         </g>
 
-        <g id="node-tox" data-node-id="tox" data-node-label="두 열쇠 toX" tabindex="0" role="button" aria-label="두 열쇠 toX 포커스, 고른 값에 이름표도 있어야 확정, 웹뷰 안 JS(두 플랫폼이 같은 파일)" aria-pressed="false" data-node-kind="security" data-node-sublabel="고른 값에 이름표도 있어야 확정" data-node-context="웹뷰 안 JS(두 플랫폼이 같은 파일)">
-          <title>두 열쇠 toX · 고른 값에 이름표도 있어야 확정 · 웹뷰 안 JS(두 플랫폼이 같은 파일)</title>
-          <rect x="60" y="690" width="300" height="72" rx="8" class="c-mask"/>
-          <rect x="60" y="690" width="300" height="72" rx="8" class="c-security" data-animate="node" style="--step:4" stroke-width="1.5"/>
+        <g id="node-tox" data-node-id="tox" data-node-label="두 열쇠 toX" tabindex="0" role="button" aria-label="두 열쇠 toX 포커스, 고른 값에 이름표도 있어야 확정 · 모델 사기 신호는 원문 구절 대조 → 경고 올림, 웹뷰 안 JS(두 플랫폼이 같은 파일)" aria-pressed="false" data-node-kind="security" data-node-sublabel="고른 값에 이름표도 있어야 확정 · 모델 사기 신호는 원문 구절 대조 → 경고 올림" data-node-context="웹뷰 안 JS(두 플랫폼이 같은 파일)">
+          <title>두 열쇠 toX · 고른 값에 이름표도 있어야 확정 · 모델 사기 신호는 원문 구절 대조 → 경고 올림 · 웹뷰 안 JS(두 플랫폼이 같은 파일)</title>
+          <rect x="60" y="690" width="440" height="72" rx="8" class="c-mask"/>
+          <rect x="60" y="690" width="440" height="72" rx="8" class="c-security" data-animate="node" style="--step:4" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(66 696) scale(0.6875)">
             <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
             <path d="m5.8 8 1.5 1.5 3-3"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="210" y="724" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">두 열쇠 toX</text>
-        <text data-detail="context" x="210" y="740" class="t-muted" font-size="9" text-anchor="middle">고른 값에 이름표도 있어야 확정</text>
+          <text data-node-label="" data-detail-anchor="" x="280" y="724" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">두 열쇠 toX</text>
+        <text data-detail="context" x="280" y="740" class="t-muted" font-size="9" text-anchor="middle">고른 값에 이름표도 있어야 확정 · 모델 사기 신호는 원문 구절 대조 → 경고 올림</text>
         </g>
 
         <g id="node-asm" data-node-id="asm" data-node-label="결과 조립 api/analyze.js" tabindex="0" role="button" aria-label="결과 조립 api/analyze.js 포커스, 원문 대조 · 신호 하한 · 가림, 웹뷰 안 JS(두 플랫폼이 같은 파일)" aria-pressed="false" data-node-kind="security" data-node-sublabel="원문 대조 · 신호 하한 · 가림" data-node-context="웹뷰 안 JS(두 플랫폼이 같은 파일)">
@@ -5400,9 +5400,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <rect x="706.6" y="463" width="86.8" height="14" rx="3" class="c-mask"/>
           <text x="750" y="473" class="t-edge-emphasis" font-size="8" text-anchor="middle">질문 + 후보 목록</text>
         </g>
-        <g data-detail="context" data-edge-from="llm" data-edge-to="tox" data-edge-label="후보 번호(A3·D1·P2)" data-edge-key="3" data-edge-id="llm-tox">
-          <rect x="504.4" y="706" width="101.2" height="14" rx="3" class="c-mask"/>
-          <text x="555" y="716" class="t-edge-emphasis" font-size="8" text-anchor="middle">후보 번호(A3·D1·P2)</text>
+        <g data-detail="context" data-edge-from="llm" data-edge-to="tox" data-edge-label="후보 번호 + 사기 신호·근거 구절" data-edge-key="3" data-edge-id="llm-tox">
+          <rect x="545.6" y="706" width="158.79999999999998" height="14" rx="3" class="c-mask"/>
+          <text x="625" y="716" class="t-edge-emphasis" font-size="8" text-anchor="middle">후보 번호 + 사기 신호·근거 구절</text>
         </g>
         <g data-detail="context" data-edge-from="llm" data-edge-to="rules" data-edge-label="없음 · 거절 · 오류" data-edge-key="4" data-edge-id="llm-rules">
           <rect x="431.8" y="556" width="96.39999999999999" height="14" rx="3" class="c-mask"/>
@@ -5413,8 +5413,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <text x="177.4" y="654" class="t-edge-default" font-size="8" text-anchor="middle">고른 후보</text>
         </g>
         <g data-detail="context" data-edge-from="tox" data-edge-to="asm" data-edge-label="x(서버 모델 답과 같은 모양)" data-edge-key="6" data-edge-id="tox-asm">
-          <rect x="64.39999999999999" y="794" width="139.6" height="14" rx="3" class="c-mask"/>
-          <text x="134.2" y="804" class="t-edge-default" font-size="8" text-anchor="middle">x(서버 모델 답과 같은 모양)</text>
+          <rect x="134.39999999999998" y="794" width="139.6" height="14" rx="3" class="c-mask"/>
+          <text x="204.2" y="804" class="t-edge-default" font-size="8" text-anchor="middle">x(서버 모델 답과 같은 모양)</text>
         </g>
         <g data-detail="context" data-edge-from="asm" data-edge-to="view" data-edge-label="검증하고 가린 JSON" data-edge-key="7" data-edge-id="asm-view">
           <rect x="107.60000000000002" y="944" width="96.39999999999999" height="14" rx="3" class="c-mask"/>
