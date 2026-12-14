@@ -205,6 +205,17 @@ main > section { padding-block: var(--s-3) var(--s-6); }
 .tight .badge.ok { padding-inline: var(--s-2); } /* the check mark alone; its words are still read out */
 .tight #home .stack, .tight #loading .stack { margin-top: var(--s-2); }
 .tight .btn-lg { min-height: var(--tap); }
+/* The last step, on a result that still does not show the first to-do (or the amount) on the first screenful
+   (app.js adds .tighter): the D-day and verification marks leave the tiles for a row of their own under the to-dos
+   (.marks), the label of the to-dos goes out of sight (both still read in place, .sr-only), and the tiles and the
+   list give up the gaps they had left. The list starts under a line of its own, like a tile. */
+.tile .badge.sr-only { position: absolute; min-height: 0; margin: -1px; padding: 0; border: 0; } /* named this closely because a badge's own rules (its box, the wider edge of a warning) would otherwise outweigh .sr-only and leave a box to scroll to */
+.tighter .tile { padding-block: 0; line-height: var(--lh-tight); } /* the line of a label is as high as the label, not as a line of body text */
+.tighter .block { margin-top: 0; border-top: var(--bw) solid var(--line); }
+.tighter .todo { margin-top: 0; }
+.marks { display: none; }
+.tighter .marks { display: block; margin-top: var(--s-3); }
+.marks p { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s-2); }
 
 /* ---- Type ---- */
 .t-display { font-size: var(--fs-display); line-height: var(--lh-tight); font-weight: var(--fw-heavy); text-wrap: balance; }

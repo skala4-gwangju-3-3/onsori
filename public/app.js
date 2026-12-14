@@ -357,7 +357,7 @@ const leaveScreen = () => hist(() => {
 });
 leaveScreen(); // after a reload the page starts on the first screen: the entry it starts on must not still name another
 let lastHash = location.hash;
-window.addEventListener('popstate', () => {
+if (ready) window.addEventListener('popstate', () => { // without core.js there is no job to ask about and no screen to step between
   if (!history.state?.onsori) rooted = true;
   if (trail.landed()) return; // our own step back: the screen is already the right one
   // A step that only moved the hash (an address edited by hand: the app's own links never move it) is not a step
@@ -424,7 +424,7 @@ function wipe() {
   lastBlob = null;
   ['retake-hint', 'result-title', 'scam-advice', 'summary', 'sender', 'how', 'disability', 'phone', 'glance-due', 'glance-amount', 'inquiry', 'status', 'loading-msg']
     .forEach((id) => { $(id).textContent = ''; });
-  ['actions', 'checks'].forEach((id) => $(id).replaceChildren());
+  ['actions', 'marks', 'checks'].forEach((id) => $(id).replaceChildren());
   $('b-call').href = '#'; // the phone number leaves with the result
   $('glance').hidden = true;
   $('inquiry').hidden = true;
@@ -629,6 +629,13 @@ function draw(d) {
 
   if (v.glance) renderGlance(d); // due date and amount live in the glance tiles only
   else { $('glance-due').replaceChildren(); $('glance-amount').replaceChildren(); $('glance').hidden = true; }
+  // The marks beside the date and the amount once more, each row behind its label: for the eye only, and shown only
+  // on a screen folded to its last step, where the ones in the tiles are out of sight (fitBar)
+  $('marks').replaceChildren(...[...document.querySelectorAll('.tile')].filter((tile) => tile.querySelector('.badge')).map((tile) => {
+    const row = el('p');
+    row.append(el('span', 't-label', tile.firstElementChild.textContent), ...[...tile.querySelectorAll('.badge')].map((mark) => mark.cloneNode(true)));
+    return row;
+  }));
   $('actions').replaceChildren(...v.actions.map((t) => keepNumbers(document.createElement('li'), t, v.phone)));
   setRow('row-actions', v.actions.length > 0);
   for (const id of ['summary', 'sender', 'how', 'disability', 'phone']) {
@@ -706,14 +713,26 @@ setInterval(refreshToday, 60000); // a result left open over midnight
 // with the text size and stacks its two buttons when they no longer fit side by side.
 // Tight screens (large text on a small or low screen): when the one thing a screen is for does not fit on the first
 // screenful (사진 찍기, 취소 while reading, the first to-do of a result above the bar, the camera's buttons), the page gives
-// up room around the text, never the text size: the header folds into the corner, gaps shrink (style.css, .tight),
-// and the service name and the words of the verification marks go out of sight but stay readable (.sr-only).
+// up room around the text, never the text size, one step at a time and measured after each:
+//   1  the header folds into the corner and gaps shrink (style.css, .tight); the service name and the words of the
+//      verification marks go out of sight but stay readable (.sr-only)
+//   2  a result only (.tighter): the marks beside the date and the amount and the label of the to-dos go out of sight
+//      too, still read where they are; the eye finds the same marks under the to-dos (draw, #marks)
 // Measured unfolded first, so the answer does not depend on the last one.
 const bar = document.querySelector('.actionbar');
 const firstScreen = () => ({ home: $('shoot'), loading: $('b-cancel'), consent: $('b-consent-yes'), result: $('actions').firstElementChild }[shown] || null);
 let foldWidth = 0;
 function fitBar() {
   const page = document.documentElement, camera = $('camera'), key = firstScreen();
+  const fold = (step) => {
+    page.classList.toggle('tight', step > 0);
+    page.classList.toggle('tighter', step > 1);
+    document.querySelectorAll('.brand, .tile .chip-text, .facts .chip-text').forEach((part) => part.classList.toggle('sr-only', step > 0)); // not the copies in #marks: those keep their words
+    document.querySelectorAll('.tile .badge, #actions-title').forEach((part) => part.classList.toggle('sr-only', step > 1));
+  };
+  // Parts drawn since the last time (a new day's marks) take the fold as it is before anything is measured: left
+  // unfolded for that moment they would push the page down under a reader.
+  fold(page.classList.contains('tighter') ? 2 : page.classList.contains('tight') ? 1 : 0);
   // A run of digits never breaks (whole), so with very large text on a narrow screen one can be wider than the line.
   // Only then the due date or the amount gives up size: just enough for its widest piece to fit.
   document.querySelectorAll('.value').forEach((v) => {
@@ -725,21 +744,25 @@ function fitBar() {
   const stick = h > 0 && h <= window.innerHeight / 5;
   bar.classList.toggle('is-stuck', stick);
   page.style.setProperty('--bar-space', stick ? `${h}px` : '0px');
-  const fold = (on) => {
-    page.classList.toggle('tight', on);
-    document.querySelectorAll('.brand, .chip-text').forEach((part) => part.classList.toggle('sr-only', on));
-  };
   // The fold stays as it is while it would move things under the user: down the page at the same width (a browser
   // bar sliding away changes the height a little), and in the camera once it is compact (a longer guidance line
-  // must not make the buttons jump while a paper is being framed). Parts drawn since still take the fold.
+  // must not make the buttons jump while a paper is being framed).
   const keep = camera.hidden ? window.scrollY > 0 && window.innerWidth === foldWidth : cam.tight;
-  if (keep) { fold(page.classList.contains('tight')); return; }
+  if (keep) return;
   foldWidth = window.innerWidth;
-  fold(false);
+  fold(0);
+  if (!camera.hidden) { cam.tight = camera.scrollHeight > camera.clientHeight; fold(cam.tight ? 1 : 0); return; }
   const room = window.innerHeight - (stick ? h : 0);
-  const fits = !key || !key.getClientRects().length || key.getBoundingClientRect().bottom + window.scrollY <= room + 0.5;
-  if (!camera.hidden) cam.tight = camera.scrollHeight > camera.clientHeight;
-  fold(camera.hidden ? !fits : cam.tight);
+  const fits = (part) => !part || !part.getClientRects().length || part.getBoundingClientRect().bottom + window.scrollY <= room + 0.5;
+  if (fits(key)) return;
+  fold(1);
+  if (fits(key)) return;
+  // The last step stays only for what it brings into the first screenful: the first to-do, or one more of the due
+  // date and the amount (or of the marks that say one is not certain). Where it brings neither, nothing is given up.
+  const inView = () => [...document.querySelectorAll('.value, .unsure')].filter(fits).length;
+  const had = inView();
+  fold(2);
+  if (!fits(key) && inView() === had) fold(1);
 }
 window.addEventListener('resize', fitBar);
 // Anything else that changes how much room the text takes (a guidance line that wraps, the browser's own font size):

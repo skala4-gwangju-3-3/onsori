@@ -204,6 +204,9 @@
       <h3 id="actions-title" class="t-label">해야 할 일</h3>
       <ol id="actions" class="todo" role="list"></ol>
     </section>
+    <!-- shown only on a screen folded to its last step (app.js, fitBar): the marks beside the date and the amount, drawn
+         once more for the eye. The ones in the tiles are still read in place, so this copy is kept from screen readers. -->
+    <div id="marks" class="marks" aria-hidden="true"></div>
 
     <dl class="facts">
       <div id="row-summary"><dt>요약</dt><dd id="summary"></dd></div>

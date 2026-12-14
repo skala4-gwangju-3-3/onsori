@@ -1193,14 +1193,18 @@ console.log('round 2 reading rules checks ok');
   assert.match(fn('leftApp'), /if \(!job\) return;/);
   assert.match(css, /\.btn:disabled[^{]*\{[^}]*border-style: dashed;/);
   // 7 + 10 + 15. tight screens give up room, never text size; 취소 comes before the running time on the waiting screen
-  assert.match(fn('fitBar'), /fold\(false\);[\s\S]*if \(!camera\.hidden\) cam\.tight = camera\.scrollHeight > camera\.clientHeight;\s*fold\(camera\.hidden \? !fits : cam\.tight\);/); // measured unfolded, then decided
+  assert.match(fn('fitBar'), /fold\(0\);\s*if \(!camera\.hidden\) \{ cam\.tight = camera\.scrollHeight > camera\.clientHeight; fold\(cam\.tight \? 1 : 0\); return; \}[\s\S]*if \(fits\(key\)\) return;\s*fold\(1\);/); // measured unfolded, then decided (round 5: in steps)
   for (const m of css.matchAll(/\.tight[^{]*\{([^}]*)\}/g)) for (const size of m[1].matchAll(/font-size:\s*([^;]+);/g)) assert.equal(size[1], 'var(--fs-body)', `a tight rule may bring a camera label down to body size, nothing smaller: ${m[0]}`);
   assert.ok(!/\.tight[^{]*(\.value|\.todo|\.t-title|\.alert-title|\.lead)[^{]*\{[^}]*font-size/.test(css), 'the reading keeps its size on a tight screen');
   assert.ok(before(html, 'id="b-cancel"', 'id="elapsed"') && before(html, 'id="loading-msg"', 'id="b-retry"'));
   // Nothing an older browser cannot parse: one lookbehind in app.js would leave the whole page locked on Safari before 16.4
   for (const f of ['app.js', 'core.js', 'prefs.js', 'frame.js', 'dday.js']) assert.ok(!/\(\?<[=!]/.test(read(f)), `${f}: no lookbehind`);
   // the fold does not move under a reader, the camera keeps its compact layout, and what the result says waits as one
-  assert.match(fn('fitBar'), /const keep = camera\.hidden \? window\.scrollY > 0 && window\.innerWidth === foldWidth : cam\.tight;\s*if \(keep\) \{ fold\(page\.classList\.contains\('tight'\)\); return; \}/);
+  assert.match(fn('fitBar'), /const keep = camera\.hidden \? window\.scrollY > 0 && window\.innerWidth === foldWidth : cam\.tight;\s*if \(keep\) return;/);
+  { // round 5: what was drawn since takes the fold as it is before anything is measured (a mark drawn unfolded would move the page under a reader)
+    const fit = fn('fitBar'), asIs = fit.indexOf("fold(page.classList.contains('tighter') ? 2 : page.classList.contains('tight') ? 1 : 0);");
+    assert.ok(asIs > 0 && asIs < fit.indexOf('offsetWidth') && asIs < fit.indexOf('offsetHeight') && asIs < fit.indexOf('window.scrollY'), 'folded as it was, then measured');
+  }
   assert.match(fn('show'), /window\.scrollTo\(0, 0\);\s*fitBar\(\);/);
   // (round 3: the result's tone and words wait as one inside tell, checked above; what was dropped is said on the return)
   assert.match(fn('leftApp'), /confirmMsg\(reading \? '화면을 벗어나서 사진을 보내지 않았어요\. 다시 해 주세요\.' : '화면을 벗어나서 카메라를 열지 않았어요\. 다시 눌러 주세요\.'\);/);
@@ -1208,7 +1212,7 @@ console.log('round 2 reading rules checks ok');
   assert.match(fn('whole'), /core\.pieces\(text\)\.forEach\(\(part\) => box\.append\(el\('span', 'nb', part\), document\.createElement\('wbr'\)\)\);\s*box\.append\(after\);/);
   assert.match(css, /\.nb \{ white-space: nowrap; \}/);
   assert.match(fn('addChips'), /el\('span', 'chip-text', t\)/);
-  assert.match(fn('fitBar'), /querySelectorAll\('\.brand, \.chip-text'\)\.forEach\(\(part\) => part\.classList\.toggle\('sr-only', on\)\);/); // out of sight, still read
+  assert.match(fn('fitBar'), /querySelectorAll\('\.brand, \.tile \.chip-text, \.facts \.chip-text'\)\.forEach\(\(part\) => part\.classList\.toggle\('sr-only', step > 0\)\);/); // out of sight, still read (round 5: every mark but the copies under the to-dos)
   assert.match(css, /\.brand\.sr-only:focus-within \{[^}]*clip: auto;/); // the name shows again when the keyboard reaches it
 }
 console.log('round 2 wiring checks ok');
@@ -1443,3 +1447,41 @@ console.log('round 4 rules checks ok');
   assert.match(js, /shieldTap = lastTap && Date\.now\(\) - lastTap\.at < 1000 \? lastTap : null;/);
 }
 console.log('round 4 wiring checks ok');
+
+
+// ---- review fixes (round 5): the first screenful of a result with very large text ----
+{
+  const { readFileSync } = await import('node:fs');
+  const read = (f) => readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8');
+  const html = read('index.html'), css = read('style.css'), js = read('app.js');
+  const fn = (name) => { const at = js.indexOf(`function ${name}(`); assert.ok(at >= 0, name); return js.slice(at, js.indexOf('\n}\n', at)); };
+  const fit = fn('fitBar');
+
+  // 7. The fold goes one step at a time and measures after each. The last step stays only when it brings the first
+  // to-do into the first screenful, or one more of the date and the amount than the step before it showed.
+  assert.match(fit, /const fits = \(part\) => !part \|\| !part\.getClientRects\(\)\.length \|\| part\.getBoundingClientRect\(\)\.bottom \+ window\.scrollY <= room \+ 0\.5;/);
+  assert.match(fit, /if \(fits\(key\)\) return;\s*fold\(1\);\s*if \(fits\(key\)\) return;\s*(?:\/\/[^\n]*\n\s*)*const inView = \(\) => \[\.\.\.document\.querySelectorAll\('\.value, \.unsure'\)\]\.filter\(fits\)\.length;\s*const had = inView\(\);\s*fold\(2\);\s*if \(!fits\(key\) && inView\(\) === had\) fold\(1\);$/);
+  // what each step takes out of sight is still read where it is (.sr-only), and the last step is a class of its own
+  assert.match(fit, /page\.classList\.toggle\('tight', step > 0\);\s*page\.classList\.toggle\('tighter', step > 1\);/);
+  assert.match(fit, /querySelectorAll\('\.tile \.badge, #actions-title'\)\.forEach\(\(part\) => part\.classList\.toggle\('sr-only', step > 1\)\);/);
+  // the marks are not lost to the eye: the same ones are drawn under the to-dos, kept from screen readers (the ones
+  // in the tiles are read), shown on the last step only, and gone with the paper
+  assert.match(html, /<ol id="actions"[^>]*><\/ol>\s*<\/section>\s*(?:<!--[\s\S]*?-->\s*)?<div id="marks" class="marks" aria-hidden="true"><\/div>\s*<dl class="facts">/);
+  assert.match(fn('draw'), /\$\('marks'\)\.replaceChildren\(\.\.\.\[\.\.\.document\.querySelectorAll\('\.tile'\)\]\.filter\(\(tile\) => tile\.querySelector\('\.badge'\)\)\.map\(/);
+  assert.match(fn('draw'), /row\.append\(el\('span', 't-label', tile\.firstElementChild\.textContent\), \.\.\.\[\.\.\.tile\.querySelectorAll\('\.badge'\)\]\.map\(\(mark\) => mark\.cloneNode\(true\)\)\);/);
+  assert.ok(fn('draw').indexOf("$('marks')") > fn('draw').indexOf('renderGlance(d)'), 'the copy is made from the marks just drawn');
+  assert.match(fn('wipe'), /\['actions', 'marks', 'checks'\]\.forEach\(\(id\) => \$\(id\)\.replaceChildren\(\)\);/);
+  assert.match(css, /\.marks \{ display: none; \}\s*\.tighter \.marks \{ display: block;/);
+  // a badge out of sight leaves no box behind (its own padding and edge would widen the page by a few px)
+  assert.match(css, /\.tile \.badge\.sr-only \{ position: absolute; min-height: 0; margin: -1px; padding: 0; border: 0; \}/);
+  assert.ok(css.indexOf('.tile .badge.sr-only {') > css.indexOf('.tight .badge.ok {'), 'written after the tight badge rule it has to outweigh');
+  assert.match(css, /\.tighter \.tile \{ padding-block: 0; line-height: var\(--lh-tight\); \}/); // a label's line is as high as the label
+  // the last step gives up room only: no rule of it touches a font size, and neither value is ever hidden by it
+  for (const m of css.matchAll(/\.tighter[^{]*\{([^}]*)\}/g)) assert.ok(!/font-size|display: none|visibility/.test(m[1]), `the last step gives up room, not text: ${m[0]}`);
+  assert.ok(!/\.tighter[^{]*\.value/.test(css) && !/'[^']*\.value[^']*'\)\.forEach\(\(part\) => part\.classList\.toggle\('sr-only'/.test(fit), 'the date and the amount never leave the view');
+
+  // 40. without core.js the history handler is not installed: it would ask a job that does not exist
+  assert.match(js, /if \(ready\) window\.addEventListener\('popstate', \(\) => \{/);
+  assert.equal((js.match(/addEventListener\('popstate'/g) || []).length, 1);
+}
+console.log('round 5 wiring checks ok');
