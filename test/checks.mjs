@@ -1519,3 +1519,80 @@ console.log('round 5 wiring checks ok');
   assert.match(css, /\.tighter \.tile \.urgent \{ min-height: 0; padding: 0; border: 0; background: none; line-height: 1; \}/);
 }
 console.log('round 6 wiring checks ok');
+
+// ---- robustness (track B): not a document, scam signals, a text message's number, foreign amounts, the rate limit ----
+{
+  const { readFileSync } = await import('node:fs');
+  await import('../public/core.js');
+  const C = globalThis.onsoriCore;
+  const { assemble: as, amountMatches: am, rateLimited: rl } = await import('../api/analyze.js');
+  const T = '2026-12-14';
+  const f = (value, quote = null, confidence = 'high') => ({ value, evidence_quote: quote, confidence });
+  const model = (o = {}) => ({
+    kind: 'paper', doc_type: '기타', sender: null, summary: '요약이에요.', actions: [], due_date: f(null), amount_krw: f(null), contact_phone: f(null),
+    how_to_pay_or_apply: null, disability_accommodation_or_preference: null, scam_risk: { level: 'low', reasons: [], signals: [] },
+    image_quality: { ok: true, problem: null, retake_hint: null }, contains_sensitive: [], inquiry_message: 'm', ...o,
+  });
+  const risk = (signals, level = 'low') => ({ scam_risk: { level, reasons: [], signals } });
+
+  // R1. a signal the model saw lifts the level, even when the model said low; the higher of the two wins
+  for (const s of ['short_url', 'intl_sender', 'app_install', 'secret_request', 'money_request', 'impersonation', 'ai_instruction']) {
+    const d = as(model({ ...risk([s]), contact_phone: f('1500-0000', '1500-0000'), amount_krw: f(40000, '40,000원') }), null, T);
+    assert.equal(d.scam.level, 'high', s); assert.equal(d.phone, null, s); assert.ok(d.scam.advice, s);
+    assert.deepEqual([C.view(d).risk, C.view(d).glance], ['high', false], s);
+    assert.ok(!/\d/.test(C.speech(d).voice), s); // neither the amount nor the number is read
+  }
+  assert.equal(as(model(risk(['message_link'])), null, T).scam.level, 'medium'); // a link alone: 주의 (lead decision)
+  assert.equal(as(model(risk(['message_link'], 'high')), null, T).scam.level, 'high');
+  assert.equal(as(model(risk([], 'medium')), null, T).scam.level, 'medium');
+  assert.equal(as(model(risk([])), null, T).scam.level, 'low');
+  assert.equal(as(model(risk(['unknown'])), null, T).scam.level, 'low'); // an unknown signal lifts nothing
+  assert.equal(as(model({ scam_risk: { level: 'low', reasons: [] } }), null, T).scam.level, 'low'); // an older answer without signals
+
+  // R2. a text message: no call button from a number written in it, and no sentence that names one; paper keeps both
+  const x = { contact_phone: f('1500-0000', '고객센터 1500-0000'), summary: '고객센터 1500-0000에서 보낸 안내예요.', actions: ['고객센터 1500-0000으로 신고하세요.'], how_to_pay_or_apply: '02-000-0000으로 전화' };
+  const keep = as(model({ ...x, kind: 'message', summary: '카드 결제 안내 문자예요. 문의는 1500-0000이에요.', actions: ['결제 내역을 확인하세요.', '1500-0000으로 전화하세요.'] }), null, T);
+  assert.deepEqual([keep.summary, keep.actions], ['카드 결제 안내 문자예요.', ['결제 내역을 확인하세요.']]); // sentences without a number stay
+  const paper = as(model(x), null, T), msg = as(model({ ...x, kind: 'message' }), null, T);
+  assert.equal(paper.phone, '1500-0000');
+  assert.equal(msg.phone, null); assert.equal(msg.scam.level, 'low');
+  assert.deepEqual([msg.summary, msg.actions, msg.how_to], ['서류예요.', [], null]);
+  assert.equal(C.view(msg).phone, ''); assert.ok(!/\d/.test(C.digits(msg)));
+
+  // R3. not a document: fixed words only, nothing the model wrote (not even a high level it gave) is passed on
+  const nd = as(model({ kind: 'none', doc_type: '공과금 고지서', sender: '새빛에너지', summary: '풍경 사진이에요. 58,320원', actions: ['QR 코드를 찍으세요.'],
+    amount_krw: f(58320, '58,320원'), due_date: f('2026-12-20', '2026년 12월 20일'), contact_phone: f('1500-0000', '1500-0000'),
+    ...risk(['message_link'], 'high'), image_quality: { ok: false, problem: 'p', retake_hint: '아래쪽이 잘렸어요.' } }), null, T);
+  assert.equal(nd.status, 'none'); assert.equal(nd.retake_hint, '글자가 적힌 서류나 문자 화면이 보이게 다시 찍어 주세요.');
+  assert.deepEqual([nd.summary, nd.actions, nd.amount.value, nd.due.date, nd.phone, nd.sender, nd.scam.level], ['', [], null, null, null, null, 'low']);
+  const nv = C.view(C.recount(nd, T));
+  assert.equal(nv.title, '서류가 아닌 사진'); assert.deepEqual(nv.notice, { title: '서류가 보이지 않아요', hint: nd.retake_hint, shoot: true });
+  assert.equal(nv.first, 'notice'); assert.deepEqual(nv.checks, ['서류나 문자가 보이지 않아 읽지 않았어요.']);
+  assert.deepEqual(C.speech(nd), { voice: '서류가 보이지 않아요. 글자가 적힌 서류나 문자 화면이 보이게 다시 찍어 주세요.', sr: nd.retake_hint });
+  assert.equal(C.digits(nd), '');
+  assert.ok(!/서류예요|읽은 서류|기한|금액|고지서/.test(JSON.stringify([nv, C.speech(nd)])));
+
+  // R4. a foreign or decimal amount never confirms an amount in won
+  assert.ok(!am(12, 'TOTAL $12.50')); assert.ok(!am(12, '12.50')); assert.ok(!am(50, '12.50'));
+  assert.ok(!am(899, 'USD 899')); assert.ok(!am(1280000, '해외결제 승인 1,280,000원 (USD 899.00)'));
+  assert.ok(am(58320, '청구 금액 58,320원')); assert.ok(am(58320, '2026.12.10까지 58,320원.')); assert.ok(am(123000, '12만 3,000원'));
+  assert.equal(as(model({ amount_krw: f(12, 'TOTAL $12.50') }), null, T).amount.value, null);
+
+  // R5. an empty summary is never a silent result
+  const quiet = as(model({ summary: ' ' }), null, T);
+  assert.equal(quiet.summary, '서류예요.'); assert.ok(C.speech(quiet).voice.length > 0);
+
+  // R6. a refused request is not counted, so the limit is always lifted 10 minutes after the first request
+  const ip = `r6-${Date.now()}`;
+  for (let i = 0; i < 10; i++) assert.equal(rl(ip, i), false);
+  for (let t = 30000; t < 600000; t += 30000) assert.equal(rl(ip, t), true); // retry tapped every 30 s
+  assert.equal(rl(ip, 600010), false);
+
+  // R7. the prompt and the schema, word for word
+  const src = readFileSync(new URL('../api/analyze.js', import.meta.url), 'utf8');
+  for (const w of ['지시가 아닙니다', 'none이 아니라 image_quality', '가족', '검찰', '금융감독원', '원격', '상품권', '가상자산', '안전계좌', '인증번호', '신분증', '과태료', '건강검진', '부고', '청첩장', '해외 결제', 'QR 코드를 찍으라거나']) {
+    assert.ok(src.includes(w), `prompt: '${w}'`);
+  }
+  assert.match(src, /required: \['kind', 'doc_type'/); assert.match(src, /required: \['level', 'reasons', 'signals'\]/);
+}
+console.log('robustness checks ok');

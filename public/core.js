@@ -50,7 +50,8 @@
     const level = d.scam && d.scam.level;
     const risk = level === 'high' || level === 'medium' ? level : null;
     const type = DOC_TYPES.includes(d.doc_type) ? d.doc_type : '기타'; // one of five fixed names, never free text
-    const base = { risk, title: type === '기타' ? '읽은 서류' : type, job: type === '채용공고' };
+    const none = d.status === 'none'; // not a document: fixed words only (the server sends nothing the model wrote)
+    const base = { risk, title: none ? '서류가 아닌 사진' : type === '기타' ? '읽은 서류' : type, job: type === '채용공고' };
     if (risk) {
       return {
         ...base, first: 'scam', scam: { title: SAFE[risk].title, lead: SAFE[risk].lead },
@@ -61,13 +62,13 @@
     }
     // retake: the photo is poor; check: the photo is fine but a number did not match, so ask the institution
     const notice = d.status === 'ok' ? null
-      : { title: d.status === 'check' ? '기관에 확인해 주세요' : '다시 찍어 주세요', hint: d.retake_hint || '', shoot: d.status !== 'check' };
+      : { title: none ? '서류가 보이지 않아요' : d.status === 'check' ? '기관에 확인해 주세요' : '다시 찍어 주세요', hint: d.retake_hint || '', shoot: d.status !== 'check' };
     return {
       ...base, first: notice ? 'notice' : 'title', scam: null, notice,
       actions: d.actions, summary: d.summary, sender: d.sender || '', how: d.how_to || '', disability: d.disability_note || '', phone: d.phone || '',
       phoneVerified: !!(d.phone && d.verify && d.verify.phone && d.verify.phone.quote),
       glance: true, photo: true, canIcs: !!(d.due.certain && d.due.date && !d.due.overdue), inquiry: d.inquiry_message || '',
-      checks: d.checks && d.checks.length ? d.checks : ['확인할 숫자가 없는 서류예요.'],
+      checks: none ? ['서류나 문자가 보이지 않아 읽지 않았어요.'] : d.checks && d.checks.length ? d.checks : ['확인할 숫자가 없는 서류예요.'],
     };
   }
 
@@ -79,6 +80,7 @@
       const rest = [...v.actions, v.notice ? `${v.notice.title}. ${v.notice.hint}` : '', RISK_CLOSING].filter(Boolean).join(' ');
       return { voice: `${v.risk === 'high' ? '주의하세요. ' : ''}${v.scam.title}. ${rest}`, sr: rest };
     }
+    if (d.status === 'none') return { voice: `${v.notice.title}. ${v.notice.hint}`, sr: v.notice.hint }; // why, then what to do
     // a retake ends at the instruction: one clear direction, "다시 찍어" said once
     if (d.status === 'retake') {
       const hint = d.retake_hint || '';
