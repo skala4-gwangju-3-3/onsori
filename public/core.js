@@ -300,6 +300,11 @@
     };
   }
 
+  // Where a read-out cut off by the lock screen goes on (at: the sentence it was in). With a scam result on screen (d)
+  // it starts over: the warning's later lines ("돈을 보내거나 결제하지 마세요.") heard without "사기일 수 있어요" first are
+  // no warning. Anything else said there is one sentence long, so starting over costs nothing.
+  const resumeAt = (d, at) => (d && view(d).risk ? 0 : at);
+
   // Camera guidance on screen: the one thing to do, without its reason or the leading "휴대폰을"
   // ("너무 어두워요. 밝은 곳으로 옮겨 주세요" -> "밝은 곳으로 옮겨 주세요"). The whole sentence is still spoken.
   const shortHint = (hint) => hint.split('. ').pop().replace(/^휴대폰을 /, '');
@@ -358,5 +363,5 @@
     return kind === 'sample' ? '견본 파일을 불러오지 못했어요. 다른 견본으로 해 주세요.' : t.readFail;
   }
 
-  globalThis.onsoriCore = { DOC_TYPES, SAFE, OVERDUE, OVERDUE_BILL, won, dateKo, ddayKo, spell, view, speech, digits, dayDiff, shiftDate, dayNow, pastDue, recount, pieces, numbers, repeatTap, TAP_RADIUS, jobs, line, shortHint, texts, WEAK_SCAM, failText, pickVoice, awake, HELP, HELP_VOICE, WHY, waitText, nudge, photoSize };
+  globalThis.onsoriCore = { DOC_TYPES, SAFE, OVERDUE, OVERDUE_BILL, won, dateKo, ddayKo, spell, view, speech, digits, dayDiff, shiftDate, dayNow, pastDue, recount, pieces, numbers, repeatTap, TAP_RADIUS, jobs, line, shortHint, texts, WEAK_SCAM, failText, pickVoice, awake, resumeAt, HELP, HELP_VOICE, WHY, waitText, nudge, photoSize };
 })();
