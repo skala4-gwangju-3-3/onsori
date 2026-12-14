@@ -186,6 +186,17 @@
     return parts;
   }
 
+  // The Korean voice to read with. One on the device comes first: a network voice (desktop Chrome's "Google 한국어",
+  // Edge's "Natural") sends every sentence to its maker's server. Among the pool, the most natural by name; a network
+  // voice only when the device has no Korean voice of its own.
+  const VOICE_PREFER = ['Premium', 'Enhanced', '향상', 'Neural', 'Natural', 'Google', 'Yuna', 'Sora', 'Jian'];
+  function pickVoice(voices) {
+    const ko = voices.filter((v) => /^ko/i.test(v.lang));
+    const local = ko.filter((v) => v.localService);
+    const pool = local.length ? local : ko;
+    return VOICE_PREFER.map((k) => pool.find((v) => v.name.includes(k))).find(Boolean) || pool[0] || null;
+  }
+
   // Double tap: is this click the second tap of the tap at `from` (the one that changed the screen)? Only a pointer
   // click (detail > 0) that lands close to it counts. Keyboard and assistive-technology clicks (detail 0) and a tap
   // somewhere else never do, so they are never dropped.
@@ -254,5 +265,5 @@
     return kind === 'sample' ? '견본 파일을 불러오지 못했어요. 다른 견본으로 해 주세요.' : '서버에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.';
   }
 
-  globalThis.onsoriCore = { DOC_TYPES, SAFE, OVERDUE, OVERDUE_BILL, won, dateKo, ddayKo, spell, view, speech, digits, dayDiff, shiftDate, dayNow, pastDue, recount, pieces, numbers, repeatTap, TAP_RADIUS, jobs, line, shortHint, failText };
+  globalThis.onsoriCore = { DOC_TYPES, SAFE, OVERDUE, OVERDUE_BILL, won, dateKo, ddayKo, spell, view, speech, digits, dayDiff, shiftDate, dayNow, pastDue, recount, pieces, numbers, repeatTap, TAP_RADIUS, jobs, line, shortHint, failText, pickVoice };
 })();

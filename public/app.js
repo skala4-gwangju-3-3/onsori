@@ -154,18 +154,9 @@ $('b-settings-close').addEventListener('click', () => {
 });
 
 // Speech
-// most natural Korean voice available: keyword priority, else the first ko voice, else the browser default
-const VOICE_PREFER = ['Premium', 'Enhanced', '향상', 'Neural', 'Natural', 'Google', 'Yuna', 'Sora', 'Jian'];
+// the Korean voice (core.pickVoice: one on the device first, so sentences stay off voice servers), else the browser default
 let koVoice = null;
-function pickVoice() {
-  const ko = speechSynthesis.getVoices().filter((v) => /^ko/i.test(v.lang));
-  koVoice = null;
-  for (const k of VOICE_PREFER) {
-    koVoice = ko.find((v) => v.name.includes(k)) || null;
-    if (koVoice) return;
-  }
-  koVoice = ko[0] || null;
-}
+function pickVoice() { koVoice = core ? core.pickVoice(speechSynthesis.getVoices()) : null; }
 if ('speechSynthesis' in window) {
   pickVoice();
   speechSynthesis.addEventListener?.('voiceschanged', pickVoice); // Safari 15 and older: no addEventListener here
@@ -798,8 +789,8 @@ function ics(d) {
     'END:VEVENT', 'END:VCALENDAR',
   ].map(fold).join('\r\n') + '\r\n';
 }
-// RFC 5545 text: escape backslash, comma, semicolon and newlines
-const esc = (s) => s.replace(/[\\,;]/g, (c) => `\\${c}`).replace(/\r?\n/g, '\\n');
+// RFC 5545 text: escape backslash, comma, semicolon and newlines (a lone CR too, or it would start a new property line)
+const esc = (s) => s.replace(/[\\,;]/g, (c) => `\\${c}`).replace(/\r\n?|\n/g, '\\n');
 // RFC 5545 folding: at most 75 octets per line, continuation lines start with one space
 function fold(line) {
   const enc = new TextEncoder();

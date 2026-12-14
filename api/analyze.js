@@ -232,16 +232,21 @@ export function mask(s, keepPhone = null, strictLinks = false) {
   let out = half(s).replace(LINK, '문자 속 링크');
   if (strictLinks) out = out.replace(LINK_STRICT, '문자 속 링크');
   return out
-    .replace(new RegExp(String.raw`\b(\d{6})\s?[-–—]\s?[1-8]\d{6}\b${NOT_WON}`, 'g'), '$1-*******') // resident / foreign number
+    // resident / foreign number: any dash or dot between the halves, also after a letter or with part of the tail starred
+    .replace(new RegExp(String.raw`(?<!\d)(\d{6})\s?[-–—‐‑‒−.·]\s?[1-8][\d*]{6}(?!\d)${NOT_WON}`, 'g'), '$1-*******')
     .replace(new RegExp(String.raw`\b(\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))\s?[1-8]\d{6}\b${NOT_WON}`, 'g'), '$1-*******')
-    .replace(/\b\d{4} \d{4} \d{4} \d{4}\b/g, (m) => last4(m.replace(/\D/g, ''))) // card number with spaces
+    .replace(/\b\d{4}([ .])\d{4}\1\d{4}\1\d{4}\b/g, (m) => last4(m.replace(/\D/g, ''))) // card number with spaces or dots
+    // a phone number in any printed shape (spaces, dots, brackets, +82) keeps its last 4 digits; the verified contact
+    // and 15xx-19xx public lines stay whole
+    .replace(phoneRe(), (m) => (/^1/.test(m) || digitsOf(m) === keep ? m : m.replace(/\d(?=(?:\D*\d){4})/g, '*')))
     .replace(new RegExp(String.raw`\b\d{2,6}(?:-\d{2,8}){2,4}\b${NOT_WON}`, 'g'), (m) => {
       const digits = m.replace(/-/g, '');
       if (digits === keep) return m; // the verified contact (0507-…, +82-…) stays whole
-      if (/^0\d{1,2}-\d{3,4}-\d{4}$/.test(m)) return m.replace(/\d(?=[\d-]*-)/g, '*'); // phone
+      // phone right after another number ("010-1234-5678 02-123-4567"): phoneRe skips it, so it is caught here
+      if (/^0\d{1,2}-\d{3,4}-\d{4}$/.test(m)) return m.replace(/\d(?=[\d-]*-)/g, '*');
       return digits.length < 11 ? m : last4(digits); // account / card: keep last 4
     })
-    .replace(new RegExp(String.raw`\b\d{10,16}\b${NOT_WON}`, 'g'), (m) => (m === keep ? m : last4(m))); // bare long digits
+    .replace(new RegExp(String.raw`\b\d{10,}\b${NOT_WON}`, 'g'), (m) => (m === keep ? m : last4(m))); // bare long digits, any length
 }
 
 export function maskDeep(v, keepPhone = null, strictLinks = false) {
@@ -368,7 +373,9 @@ export function assemble(x, second, today) {
   if (!due.date) verify.due = { quote: false, twice: false };
 
   // the higher of the model's level and the floor of each signal it reported (an older answer has no signals)
-  const level = LEVELS[Math.max(LEVELS.indexOf(x.scam_risk.level), ...(x.scam_risk.signals || []).map((s) => LEVELS.indexOf(SIGNAL_FLOOR[s])))];
+  // a model level outside the three counts as medium: an unknown answer is never read as safe
+  const modelLevel = LEVELS.includes(x.scam_risk.level) ? x.scam_risk.level : 'medium';
+  const level = LEVELS[Math.max(LEVELS.indexOf(modelLevel), ...(x.scam_risk.signals || []).map((s) => LEVELS.indexOf(SIGNAL_FLOOR[s])))];
   const scamHigh = level === 'high';
   const scamRisk = scamHigh || level === 'medium';
   // a number printed in a text message is never offered for calling: who sent a message cannot be checked
@@ -442,9 +449,13 @@ function send(res, t0, code, body, reason) {
 export default async function handler(req, res) {
   const t0 = Date.now();
   if (req.method !== 'POST') return send(res, t0, 405, { error: '잘못된 요청이에요.' });
+  // JSON only, checked before the rate limit: another site's <form> cannot send it, so it cannot spend a visitor's quota
+  if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) return send(res, t0, 415, { error: '잘못된 요청이에요.' });
   const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim();
   if (rateLimited(ip)) return send(res, t0, 429, { error: '요청이 많아요. 10분 뒤에 다시 해 주세요.' });
-  const { image, media_type: mediaType } = req.body || {};
+  let body = null;
+  try { body = req.body; } catch { /* malformed JSON (Vercel throws on read): refused below like any unreadable request */ }
+  const { image, media_type: mediaType } = body || {};
   if (typeof image !== 'string' || !TYPES.includes(mediaType)) return send(res, t0, 400, { error: '사진 형식을 읽을 수 없어요.' });
   if (image.length * 0.75 > MAX_BYTES) return send(res, t0, 413, { error: '사진이 너무 커요.' });
   if (!process.env.ANTHROPIC_API_KEY) return send(res, t0, 500, { error: '지금은 서류를 읽을 수 없어요. 잠시 후 다시 해 주세요.' });

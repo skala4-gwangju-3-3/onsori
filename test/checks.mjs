@@ -135,7 +135,7 @@ const call = async (ip, codes) => {
     return new Response(code === 200 ? reply : '{"type":"error"}', { status: code });
   };
   const res = { status(c) { this.code = c; return this; }, json(b) { this.body = b; return this; } };
-  await handler({ method: 'POST', headers: { 'x-forwarded-for': ip }, body: { image: 'AAAA', media_type: 'image/jpeg' } }, res);
+  await handler({ method: 'POST', headers: { 'x-forwarded-for': ip, 'content-type': 'application/json' }, body: { image: 'AAAA', media_type: 'image/jpeg' } }, res);
   return res;
 };
 let res = await call('retry', [529, 200]);
@@ -1596,3 +1596,91 @@ console.log('round 6 wiring checks ok');
   assert.match(src, /required: \['kind', 'doc_type'/); assert.match(src, /required: \['level', 'reasons', 'signals'\]/);
 }
 console.log('robustness checks ok');
+
+// ---- privacy (track A): a device voice first, JSON-only requests, an unknown scam level, masking shapes, a lone CR ----
+{
+  const { readFileSync } = await import('node:fs');
+  await import('../public/core.js');
+  const C = globalThis.onsoriCore;
+  const { default: handler, mask: mk, assemble: as } = await import('../api/analyze.js');
+  const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+
+  // P1. a voice on the device before a network voice (that one sends every sentence to its maker's server)
+  const net = { name: 'Google 한국어', lang: 'ko-KR', localService: false }, dev = { name: 'Yuna', lang: 'ko-KR', localService: true };
+  assert.equal(C.pickVoice([net, dev]), dev);
+  assert.equal(C.pickVoice([{ name: 'Microsoft SunHi Online (Natural) - Korean', lang: 'ko-KR', localService: false }, { name: 'Microsoft Heami - Korean', lang: 'ko-KR', localService: true }]).name, 'Microsoft Heami - Korean');
+  assert.equal(C.pickVoice([dev, { name: 'Yuna (Enhanced)', lang: 'ko-KR', localService: true }]).name, 'Yuna (Enhanced)'); // name priority within the pool
+  assert.equal(C.pickVoice([net]), net); // no Korean voice on the device: a network voice still reads
+  assert.equal(C.pickVoice([{ name: 'Samantha', lang: 'en-US', localService: true }]), null);
+  assert.match(js, /koVoice = core \? core\.pickVoice\(speechSynthesis\.getVoices\(\)\) : null/);
+  assert.doesNotMatch(js, /VOICE_PREFER/); // one list, in core.js
+
+  // P2. requests: only the app's JSON is read, a refused one costs no quota, a broken body is a 400, logs stay bare
+  const realFetch = globalThis.fetch, env = process.env.ANTHROPIC_API_KEY, realLog = console.log;
+  process.env.ANTHROPIC_API_KEY = 'test-placeholder';
+  const f = (value, quote = null, confidence = 'high') => ({ value, evidence_quote: quote, confidence });
+  const answer = {
+    kind: 'paper', doc_type: '공과금 고지서', sender: '새빛에너지', summary: 's', actions: ['a'],
+    due_date: f('2026-12-20', '2026년 12월 20일'), amount_krw: f(58320, '58,320원'), contact_phone: f('1600-0000', '1600-0000'),
+    how_to_pay_or_apply: null, disability_accommodation_or_preference: null, scam_risk: { level: 'low', reasons: [], signals: [] },
+    image_quality: { ok: true, problem: null, retake_hint: null }, contains_sensitive: [], inquiry_message: 'm',
+  };
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return new Response(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(answer) }] }), { status: 200 }); };
+  const logged = [];
+  console.log = (...a) => logged.push(a.join(' '));
+  const post = async (headers, body = { image: 'AAAA', media_type: 'image/jpeg' }) => {
+    const res = { status(c) { this.code = c; return this; }, json(b) { this.body = b; return this; } };
+    const req = { method: 'POST', headers };
+    Object.defineProperty(req, 'body', typeof body === 'function' ? { get: body } : { value: body });
+    await handler(req, res);
+    return res;
+  };
+  try {
+    for (const type of ['application/x-www-form-urlencoded', 'text/plain', undefined]) { // what another site's <form> can send
+      const r = await post({ 'x-forwarded-for': 'p2-form', ...(type && { 'content-type': type }) });
+      assert.equal(r.code, 415, type); assert.equal(r.body.error, '잘못된 요청이에요.');
+    }
+    assert.equal(calls, 0);
+    for (let i = 0; i < 30; i++) await post({ 'x-forwarded-for': 'p2-victim', 'content-type': 'text/plain' });
+    assert.equal((await post({ 'x-forwarded-for': 'p2-victim', 'content-type': 'application/json; charset=utf-8' })).code, 200);
+    const bad = await post({ 'x-forwarded-for': 'p2-bad-json', 'content-type': 'application/json' }, () => { throw new Error('Invalid JSON'); });
+    assert.deepEqual([bad.code, bad.body.error], [400, '사진 형식을 읽을 수 없어요.']);
+  } finally {
+    console.log = realLog;
+    globalThis.fetch = realFetch;
+    if (env === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = env;
+  }
+  assert.ok(logged.length > 0);
+  for (const l of logged) assert.deepEqual(Object.keys(JSON.parse(l)).filter((k) => !['status', 'ms', 'reason'].includes(k)), []);
+
+  // P3. a scam level outside the three counts as risk: no call, a warning, no sentence that names a number
+  const odd = as({ ...answer, scam_risk: { level: 'none', reasons: [] }, actions: ['070-0000-1234로 전화하세요.'] }, null, '2026-11-23');
+  assert.deepEqual([odd.scam.level, odd.phone, odd.actions], ['medium', null, []]); assert.ok(odd.scam.advice);
+  assert.equal(as(answer, null, '2026-11-23').scam.level, 'low');
+  assert.equal(as({ ...answer, scam_risk: { level: 'none', reasons: [], signals: ['short_url'] } }, null, '2026-11-23').scam.level, 'high'); // a signal still lifts it
+
+  // P4. masking: resident numbers with a dot or other dash, after a letter, part starred
+  assert.equal(mk('991231.1234567 / 991231‐1234567 / 991231−1234567'), '991231-******* / 991231-******* / 991231-*******');
+  assert.equal(mk('ID991231-1234567'), 'ID991231-*******');
+  assert.equal(mk('991231-12345**'), '991231-*******');
+  assert.equal(mk('900101-1234567*'), '900101-********'); // a mark right after the tail does not shield it
+  // phones in any printed shape keep the last 4; one right after another number too
+  assert.equal(mk('담당 010 9876 5432, 010.9876.5432, (010) 9876-5432'), '담당 *** **** 5432, ***.****.5432, (***) ****-5432');
+  assert.equal(mk('+82 10 9876 5432'), '+** ** **** 5432');
+  assert.equal(mk('02)123-4567 / (02) 123-4567'), '**)***-4567 / (**) ***-4567');
+  assert.equal(mk('문의 010-1234-5678 02-123-4567'), '문의 ***-****-5678 **-***-4567');
+  // a card with dots, a digit run longer than 16
+  assert.equal(mk('1234.5678.9012.3456'), '************3456');
+  assert.equal(mk('전자납부번호 1168012345678901234'), '전자납부번호 ***************1234');
+  // what must stay (this held before the change too: the line against over-masking)
+  const stay = '2026. 03. 05. / 2026.12.10 / 09:00~18:00 / 58,320원 / 1234567890123456789원 / 보증금 100000-5000000원 / 고객센터 1588-1234, 1600 0000 / 연체료 1.5%';
+  assert.equal(mk(stay), stay);
+  assert.equal(mk('문의 02)123-4567, 02-123-4567', '02-123-4567'), '문의 02)123-4567, 02-123-4567'); // the verified contact in either shape
+  assert.equal(mk('담당 010-1234-5678', '1600-0000'), '담당 ***-****-5678');
+
+  // P5. calendar file: a lone CR becomes \n too, so it cannot start a property line of its own
+  const esc = new Function(`return ${js.match(/const esc = ([^\n]+);\n/)[1]}`)();
+  assert.equal(esc('a\rX-INJECTED:1\r\nb\nc'), 'a\\nX-INJECTED:1\\nb\\nc');
+}
+console.log('privacy checks ok');
