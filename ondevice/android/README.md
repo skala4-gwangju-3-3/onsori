@@ -38,6 +38,8 @@ $ANDROID_HOME/emulator/emulator -avd onsori36 -no-window -no-audio -gpu swiftsha
 
 ## 실기기 설치 (갤럭시)
 
+아직 실제 갤럭시에 설치해 본 적은 없습니다. 아래는 안드로이드의 일반 절차를 정리한 것입니다.
+
 1. 휴대폰: 설정 > 휴대전화 정보 > 소프트웨어 정보 > **빌드번호**를 일곱 번 누른다 → 설정 > **개발자 옵션** > **USB 디버깅** 켜기.
 2. USB-C 데이터 케이블로 맥에 연결하고, 휴대폰에 뜨는 "USB 디버깅을 허용할까요?"에서 허용.
 3. 맥에서:
@@ -54,7 +56,7 @@ $ANDROID_HOME/emulator/emulator -avd onsori36 -no-window -no-audio -gpu swiftsha
 ## 지키는 것
 
 - 앱에 인터넷 권한이 없다(ML Kit가 끌어오는 것을 매니페스트에서 지움). 웹뷰는 우리 주소만 열고, 웹뷰의 Safe Browsing과 사용 통계 보내기를 끈다.
-- 서류 글자를 로그·파일에 남기지 않는다(페이지의 콘솔 출력도 시스템 로그로 보내지 않는다). 오류는 종류(`failed`, `unavailable`)만 돌려준다. 일정 파일만 캐시 폴더에 잠깐 쓰고, 캘린더 앱에서 돌아오면 지운다(그 전에 앱이 꺼졌으면 다음에 열 때 지운다).
+- 서류 글자를 로그·파일에 남기지 않는다(페이지의 콘솔 출력도 시스템 로그로 보내지 않는다). 오류는 종류(`failed`, `unavailable`, `unparsed`)만 돌려준다. 일정 파일만 캐시 폴더에 잠깐 쓰고, 캘린더 앱에서 돌아오면 지운다(그 전에 앱이 꺼졌으면 다음에 열 때 지운다).
 - 화면에 `FLAG_SECURE`: 최근 앱 화면과 캡처에 결과가 남지 않는다.
 - 웹뷰 원격 디버깅(`chrome://inspect`)을 페이지를 열기 전에 끈다(`WebView.setWebContentsDebuggingEnabled(false)`). 디버그 APK는 기본으로 켜져 USB로 이은 컴퓨터가 화면 속 서류 글을 볼 수 있기 때문이다. 에뮬레이터 이미지는 앱의 요청과 상관없이 켜 두므로 실제 갤럭시에서 확인해야 한다.
 - 음성은 네트워크 음성(`isNetworkConnectionRequired`)과 설치 안 된 음성을 고르지 않는다.

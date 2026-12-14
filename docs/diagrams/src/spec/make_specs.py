@@ -291,7 +291,7 @@ ondevice_flow = {
         comp("rules", "security", "규칙만으로 고르기", "이름표 붙은 값이 하나로 정해질 때만", FX["js"], FY[3], FW),
         comp("tox", "security", "두 열쇠 toX", "고른 값에 이름표도 있어야 확정 · 모델 사기 신호는 원문 구절 대조 → 경고 올림", FX["js"], FY[4], 440, h=72),
         comp("asm", "security", "결과 조립 api/analyze.js", "원문 대조 · 신호 하한 · 가림", FX["js"], FY[5], FW),
-        comp("view", "frontend", "화면·음성 core.js", "확정 값 · 확실하지 않음 · 사기 경고", FX["js"], FY[6], FW),
+        comp("view", "frontend", "화면·음성 core.js", "확정 값 · 확실하지 않음 · 주의 안내 한 줄(할 일 맨 앞, 금액 그대로) · 경고 화면(금액 숨김)", FX["js"], FY[6], 440),
     ],
     "boundaries": [
         {"kind": "region", "label": "웹뷰 안 JS(두 플랫폼이 같은 파일)", "wraps": ["photo", "prepare", "rules", "tox", "asm", "view"], "pad": 40},

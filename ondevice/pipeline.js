@@ -150,9 +150,10 @@ export function prepare(lines, today, tableRows = []) {
     }
     for (const m of r.text.matchAll(PHONE)) phones.push({ id: `P${phones.length + 1}`, value: m[0], row: i, label: TEL_LABEL.test(lead(r, m.index)) && !TEL_NOT.test(lead(r, m.index)) }); // 전화 이름표는 문장 속이어도 된다
   });
-  // why: a chat bubble wraps a sentence across lines, and the request rules stop at a line break; a text is one stream
-  const scamText = MESSAGE_CUE.test(all) ? all.replace(/\n/g, ' ') : all;
-  const cues = scamCues(scamText), demand = demanding(scamText);
+  // why: a chat bubble wraps a sentence across lines, and the request rules stop at a line break; a text is one stream.
+  // The wrap can fall between words ('인증번호 / 알려주세요') or inside one ('인증번 / 호'), so the rules see both joins.
+  const joins = MESSAGE_CUE.test(all) ? [all.replace(/\n/g, ' '), all.replace(/\n/g, '')] : [all];
+  const cues = SIGNALS.filter((s) => joins.some((t) => scamCues(t).includes(s))), demand = joins.some(demanding);
   const shown = (c) => Number(c.id.slice(1)) <= 12; // 모델에게 보이는 후보: 앞 12개
   const list = (name, cs, show) => (cs.length ? `\n${name} 후보:\n${cs.slice(0, 12).map((c) => `${c.id} = ${show(c)} (${rows[c.row].text.slice(0, 60)})`).join('\n')}` : '');
   // 문맥 4096토큰: 모델이 고를 후보가 있는 행과 앞뒤 한 행만 보낸다(앞 1500자만 보내면 뒤쪽 후보의 이름표를 못 본다). 후보가 없으면 앞부분만.

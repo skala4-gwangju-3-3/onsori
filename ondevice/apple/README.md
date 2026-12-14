@@ -34,9 +34,11 @@ xcodebuild test -project Onsori.xcodeproj -scheme Onsori -destination 'platform=
 ```
 
 - 시뮬레이터의 기기 안 모델은 '쓸 수 있음'이라고 답하지만 실제 질문은 바로 실패한다(iOS 27.2 시뮬레이터). 그래서 시뮬레이터 시험은 규칙만으로 읽는 길을 지난다.
-- 시뮬레이터 화면의 접근성 트리를 읽는 도구 중 [AXe](https://github.com/cameroncooke/AXe) 기반 도구(예: AI 코딩 도우미용 MobileBuildMCP의 `snapshot_ui`)는 웹뷰 속 버튼을 못 본다(Safari도 같다). 그래서 화면 시험은 XCUITest로 쓴다. XCUITest는 본다.
+- 시뮬레이터 화면의 접근성 트리를 읽는 도구 중 [AXe](https://github.com/cameroncooke/AXe) 기반 도구(예: AI 코딩 도우미가 쓰는 시뮬레이터 도구의 `snapshot_ui`)는 웹뷰 속 버튼을 못 본다(Safari도 같다). 그래서 화면 시험은 XCUITest로 쓴다. XCUITest는 본다.
 
 ### 내 아이폰에 설치 (무료 Apple 계정)
+
+아직 실제 아이폰에 설치해 본 적은 없습니다. 아래는 Xcode의 일반 절차를 정리한 것입니다.
 
 1. Xcode → Settings → Accounts → `+` → Apple ID로 로그인. 무료 계정은 '(이름) (Personal Team)'으로 보인다.
 2. 아이폰을 USB로 잇고 '이 컴퓨터 신뢰'.

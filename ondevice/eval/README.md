@@ -1,6 +1,6 @@
 # 온디바이스 측정 (`ondevice/eval/`)
 
-맥에서 실제로 잰다: Apple Vision 글자 인식 + 이 맥의 기기 안 모델(Foundation Models). 실제 AI 호출·네트워크 없음.
+맥에서 실제로 잰다: Apple Vision 글자 인식 + 이 맥의 기기 안 모델(Foundation Models). 서버 AI 호출·네트워크 없음(기기 안 모델은 실제로 부른다).
 
 ```sh
 EVAL_OUT=/path/to/results ONSORI_52_SRC=/path/to/sources sh ondevice/eval/run_eval.sh   # 처음부터(글자 인식 + 모델 약 3분). --reuse: 채점만 다시
