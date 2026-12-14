@@ -21,7 +21,8 @@ const ready = !!(core && globalThis.onsoriDdayBadge && globalThis.onsoriAnalyzeF
 
 // Screens: exactly one shows at a time. Each has its own tab title (a failed read too), and every change starts at
 // the top of the page. Leaving a screen also ends what it was saying: its voice, its queued lines and the hidden
-// read-out for screen readers never carry over to the next one.
+// read-out for screen readers never carry over to the next one. A result that comes back to the front (설정 닫기, the
+// question answered with 취소 or Android back) is counted for today before focus returns to it.
 const SCREENS = ['home', 'settings', 'consent', 'loading', 'result'];
 const TITLES = {
   home: SERVICE_NAME, settings: `설정 - ${SERVICE_NAME}`, consent: `사진 보내기 확인 - ${SERVICE_NAME}`,
@@ -57,6 +58,7 @@ function show(name, title = TITLES[name]) {
   $('b-settings').hidden = name !== 'home' && name !== 'result'; // nothing to adjust mid-read; settings has its own way out
   window.scrollTo(0, 0);
   fitBar();
+  refreshToday();
 }
 // 본문으로 건너뛰기: focus and the view move to the screen in front. Never a hash navigation: the browser reports that
 // like a step back, which would close the screen the reader is on.
@@ -142,7 +144,6 @@ function openSettings() {
 function closeSettings() {
   settingsClosing = false;
   show(settingsFrom);
-  refreshToday(); // the date may have changed while settings was open
   $('b-settings').focus();
 }
 $('b-settings').addEventListener('click', () => { hist(() => history.pushState({ onsori: 'settings' }, '')); openSettings(); });
@@ -188,7 +189,8 @@ const utter = (text, slower = 0) => Object.assign(new SpeechSynthesisUtterance(t
 // 다시 듣기 and 숫자 듣기); else, and when the voice stays silent for 2 s, the words go to the screen reader.
 // The newest command is the one heard: `turn` counts them (a read-out, 멈추기, a new speed, 복사, another screen), and
 // a task from an earlier turn is dropped when its moment comes. tone: a signal played first. pause: ms to wait first.
-let turn = 0, speakTimer = null, speechCheck = null;
+// unheard: the task handed to the voice, until its first sound. Leaving the app before that says it again on the return.
+let turn = 0, speakTimer = null, speechCheck = null, unheard = null;
 function tell(make, { tone = '', pause = 0, slower = 0, always = false } = {}) {
   const mine = hush();
   const words = () => {
@@ -196,19 +198,19 @@ function tell(make, { tone = '', pause = 0, slower = 0, always = false } = {}) {
     const made = typeof make === 'function' ? make() : make;
     return typeof made === 'string' ? { voice: made, sr: made } : made;
   };
+  const toReader = () => { if (words().sr) announce(() => words().sr); }; // made again at the moment they are written
   const speak = () => seen(() => {
     if (mine !== turn) return;
-    const { voice, sr } = words();
-    if (!(always || autoread.checked) || !('speechSynthesis' in window)) { if (sr) announce(sr); return; }
+    if (!(always || autoread.checked) || !('speechSynthesis' in window)) { toReader(); return; }
     quiet();
-    let started = false;
+    unheard = speak;
     // one utterance per sentence, queued in order: desktop Chrome cuts a long one off after about 15 s
-    voice.replace(/([가-힣][.!?])\s+/g, '$1\n').split('\n').forEach((part, i) => {
+    words().voice.replace(/([가-힣][.!?])\s+/g, '$1\n').split('\n').forEach((part, i) => {
       const u = utter(part, slower);
-      if (i === 0) u.onstart = () => { started = true; };
+      if (i === 0) u.onstart = () => { if (unheard === speak) unheard = null; };
       speechSynthesis.speak(u);
     });
-    speechCheck = setTimeout(() => seen(() => { if (!started && mine === turn) { const sr2 = words().sr; if (sr2) announce(sr2); } }), 2000);
+    speechCheck = setTimeout(() => seen(() => { if (unheard === speak && mine === turn) { unheard = null; toReader(); } }), 2000);
   });
   seen(() => {
     if (mine !== turn) return;
@@ -272,15 +274,20 @@ const say = (msg, scroll = true) => seen(() => {
   line.textContent = msg;
   if (msg && scroll && shown === 'result') line.scrollIntoView({ block: 'nearest' }); // the confirmation sits under the buttons
 });
-// screen-reader-only live region: long read-outs stay off the visible status line
+// screen-reader-only live region: long read-outs stay off the visible status line. The words (or `make`, which gives
+// them) are written 50 ms after the region is emptied, so the same text is announced again, and that moment decides:
+// out of sight the write waits for the return, after a newer command it is dropped, and `make` is asked only then.
 let liveTimer = null;
-const announce = (msg) => seen(() => {
-  clearTimeout(liveTimer);
-  $('sr-live').textContent = ''; // cleared first so the same text is announced again
-  liveTimer = setTimeout(() => seen(() => { $('sr-live').textContent = msg; }), 50);
-});
-// every screen change empties it (show, setCamera): a read-out never outlives the screen it belonged to
-const clearLive = () => { clearTimeout(liveTimer); clearTimeout(speechCheck); $('sr-live').textContent = ''; };
+const announce = (make) => {
+  const mine = turn;
+  seen(() => {
+    clearTimeout(liveTimer);
+    $('sr-live').textContent = '';
+    liveTimer = setTimeout(() => seen(() => { if (mine === turn) $('sr-live').textContent = typeof make === 'function' ? make() : make; }), 50);
+  });
+};
+// emptied by every screen change and by a new day: a read-out never outlives what it was about (a write still on its way asks for itself)
+const clearLive = () => { $('sr-live').textContent = ''; };
 
 // Photo to resized base64 JPEG
 function loadImage(blob) {
@@ -314,7 +321,7 @@ async function toJpeg(blob) {
 // touches anything: once the job has ended, its answer is dropped wherever it comes from.
 const job = core && core.jobs();
 let tick = null, lastBlob = null, loadingAt = 0;
-let picking = null; // the album or system camera that is open: its job and its input
+let picking = null; // the job of the album or system camera that is open
 const begin = () => { end(); return job.start(); };
 function end() {
   if (!job) return;
@@ -353,17 +360,21 @@ let lastHash = location.hash;
 window.addEventListener('popstate', () => {
   if (!history.state?.onsori) rooted = true;
   if (trail.landed()) return; // our own step back: the screen is already the right one
-  // an in-page link (only the hash moved) is not a step between screens: nothing is closed or cleared for it.
-  // When 설정 닫기 asked for the step and it only crossed such a link, it goes on to the entry under settings.
-  if (location.hash !== lastHash && settingsClosing && shown === 'settings') history.back();
-  if (location.hash !== lastHash) { lastHash = location.hash; return; }
+  // A step that only moved the hash (an address edited by hand: the app's own links never move it) is not a step
+  // between screens: no screen closes for it, and when 설정 닫기 asked for the step it goes on to the entry under
+  // settings. But a photo that has not been sent yet ends on any step through the browser's history, this kind too.
+  const hashOnly = location.hash !== lastHash;
+  lastHash = location.hash;
+  if (hashOnly && settingsClosing && shown === 'settings') { history.back(); return; }
+  if (hashOnly && !job.unsent) return;
   if (shown === 'settings') { closeSettings(); return; } // back from settings: the screen underneath is untouched
-  // forward into a settings entry left by an earlier close: open settings again, never touch the screen underneath
-  if (history.state?.onsori === 'settings') { if ((shown === 'home' || shown === 'result') && $('camera').hidden) openSettings(); return; }
+  // forward into a settings entry left by an earlier close: open settings again, never touch the screen underneath.
+  // Not over the camera or a reading: that step ends what is going on like any other step (below).
+  if (history.state?.onsori === 'settings' && $('camera').hidden && shown !== 'loading') { if (shown !== 'consent') openSettings(); return; }
   if (shown === 'consent') { closeConsent(true); focusOpener(); return; }
   if (!$('camera').hidden) { cancelCamera(true); return; } // back from the camera: a result underneath stays
   if (shown === 'loading') goHome($('loading-error').hidden ? '취소했어요.' : '', true);
-  else if (shown === 'result') goHome('결과를 지웠어요.');
+  else if (shown === 'result' && !hashOnly) goHome('결과를 지웠어요.');
   else end(); // on the first screen too: a camera or an album still being waited for is over
 });
 
@@ -512,25 +523,16 @@ const icon = (name) => `<svg class="ico" aria-hidden="true" focusable="false"><u
 // narrow screen), it wraps only between its runs of digits, after a comma or a hyphen, and the last run keeps its
 // unit (core.pieces): "126," / "540원", "02-000-" / "0000". The text is unchanged for screen readers.
 // after: the word ending right behind the number ("을" in "126,540원을"): on its line while there is room, else below it.
+// keepNumbers does this for every phone number and amount in a line of text (core.numbers); phone: the answer's own
+// phone number, kept whole also where the paper prints it without marks.
 function whole(text, after = '') {
   const box = el('span', 'keep');
   core.pieces(text).forEach((part) => box.append(el('span', 'nb', part), document.createElement('wbr')));
   box.append(after);
   return box;
 }
-const PHONE_IN_TEXT = /\+?\d{2,4}(?:[-.]\d{3,4}){1,2}|\d{1,3}(?:,\d{3})+원?/g; // phone numbers and amounts ("126,540원")
-function keepNumbers(box, text) {
-  const parts = [];
-  let at = 0;
-  for (const m of text.matchAll(PHONE_IN_TEXT)) {
-    // only a whole number: boxing part of a longer run ("2026-123456") would put a break point inside its digits
-    if (/\d/.test(text[m.index - 1] || '') || /^[-.,]?\d/.test(text.slice(m.index + m[0].length))) continue;
-    const after = text.slice(m.index + m[0].length).match(/^[가-힣]*/)[0];
-    parts.push(text.slice(at, m.index), whole(m[0], after));
-    at = m.index + m[0].length + after.length;
-  }
-  parts.push(text.slice(at));
-  box.replaceChildren(...parts);
+function keepNumbers(box, text, phone) {
+  box.replaceChildren(...core.numbers(text, phone).map((part) => (typeof part === 'string' ? part : whole(...part))));
   return box;
 }
 
@@ -627,10 +629,10 @@ function draw(d) {
 
   if (v.glance) renderGlance(d); // due date and amount live in the glance tiles only
   else { $('glance-due').replaceChildren(); $('glance-amount').replaceChildren(); $('glance').hidden = true; }
-  $('actions').replaceChildren(...v.actions.map((t) => keepNumbers(document.createElement('li'), t)));
+  $('actions').replaceChildren(...v.actions.map((t) => keepNumbers(document.createElement('li'), t, v.phone)));
   setRow('row-actions', v.actions.length > 0);
   for (const id of ['summary', 'sender', 'how', 'disability', 'phone']) {
-    keepNumbers($(id), v[id]);
+    keepNumbers($(id), v[id], v.phone);
     setRow(`row-${id}`, !!v[id]);
   }
   if (v.phoneVerified) addChips($('phone'), ['원문에서 확인']);
@@ -812,7 +814,8 @@ async function openCamera(stream, my) {
   setCamera(true);
   enterScreen('camera');
   const playing = await v.play().then(() => true, () => false);
-  if (!job.alive(my)) return true; // closed while the picture was starting (취소, back, leaving the app): not a camera failure
+  // closed while the picture was starting (취소, back, leaving the app), or already shot and being read: not a failure
+  if (!job.alive(my) || cam.stream !== stream) return true;
   if (!playing) return false;
   Object.assign(cam, { history: [], runState: '', run: 0, said: '', saidAt: 0, toneState: '' });
   fitBar();
@@ -832,6 +835,7 @@ function closeCamera() {
   setCamera(false);
   foldWidth = 0; // the camera's fold replaced the page's: the page is measured again, wherever it is scrolled to
   fitBar();
+  refreshToday(); // a result underneath is back in front: counted for today, as after settings or the question (show)
 }
 // The history entry the camera or the question took over goes back to the screen underneath: a result stays a result.
 // viaBack: Android back already stepped off that entry, so a result underneath gets one again.
@@ -982,7 +986,7 @@ async function startCapture(opener) {
   unlockSpeech();
   cam.opener = opener;
   if (askConsent(() => startCapture(opener))) return;
-  if (onsoriCameraPlan({ hasGetUserMedia: !!navigator.mediaDevices?.getUserMedia }) === 'file-now') { pick($('file')); return; }
+  if (onsoriCameraPlan({ hasGetUserMedia: !!navigator.mediaDevices?.getUserMedia }) === 'file-now') { pick('file'); return; }
   cam.op = begin(); // the latest tap is the capture going on now
   // The system is asked for the camera once at a time: while its permission prompt is still open, another tap asks
   // nothing new, and the answer serves the capture going on when it comes. Past the prompt every opening stands
@@ -1014,37 +1018,49 @@ $('cam-shot').addEventListener('click', () => takeShot(false));
 $('cam-cancel').addEventListener('click', () => cancelCamera());
 $('camera').addEventListener('keydown', (e) => { if (e.key === 'Escape') $('cam-cancel').click(); });
 
-// The album and the system camera are file inputs. A picker opens under a job of its own, and only that job takes
-// the photo that picker hands back: a file that comes after the user went on to something else is dropped.
-// Closing the picker without a photo ends the job (the cancel event, where the browser has one).
-const pick = (input) => { picking = { job: begin(), input }; input.click(); };
+// The album and the system camera are file inputs. Each opening gets a new input and a job of its own, and that
+// input hands its photo to that job only: a picker that answers after the user went on to something else, the same
+// album opened again included, is nobody's. Closing it without a photo ends the job (cancel, where the browser has it).
+function pick(id) {
+  const my = begin(), input = Object.assign($(id).cloneNode(), { value: '' }); // (a clone may carry the chosen file along)
+  $(id).replaceWith(input);
+  picking = my;
+  ['change', 'cancel'].forEach((type) => input.addEventListener(type, () => {
+    resumeAudio(); // the camera app may have interrupted the AudioContext
+    const f = input.files[0];
+    input.value = ''; // the photo is not kept in the page
+    if (!job.alive(my)) return;
+    picking = null;
+    if (f && sendAgreed) analyze(f, { op: my }); else end();
+  }));
+  input.click();
+}
 $('pick').addEventListener('click', () => {
   unlockSpeech();
   cam.opener = $('pick');
-  if (!askConsent(() => pick($('album')))) pick($('album'));
+  if (!askConsent(() => pick('album'))) pick('album');
 });
 $('cam-fallback').addEventListener('click', () => {
   cancelCamera(); // focus is back on the button that opened the camera, where it stays if the picker is dismissed
-  pick($('file')); // a fresh tap: the system camera through the file input
+  pick('file'); // a fresh tap: the system camera through the file input
 });
-[$('file'), $('album')].forEach((input) => ['change', 'cancel'].forEach((type) => input.addEventListener(type, () => {
-  resumeAudio(); // the camera app may have interrupted the AudioContext
-  const f = input.files[0], my = picking?.input === input ? picking.job : null; // an older picker answering late is not the one that is open
-  input.value = '';
-  if (!job.alive(my)) return;
-  picking = null;
-  if (f && sendAgreed) analyze(f, { op: my }); else end();
-})));
 
-// Leaving the app (lock screen, app switch). The voice stops, and what comes up meanwhile waits for the return
-// (seen). The camera closes so nothing is captured unseen. A photo not yet sent is dropped whatever its job is doing,
-// and a camera still waiting for its permission will not open. Two things are left alone: a photo already sent (its
-// answer is wanted), and a job whose picker is open: the album or system camera taking the screen is not leaving.
+// Leaving the app (lock screen, app switch). The voice stops (what it had not begun to say is said again on the
+// return), and what comes up meanwhile waits for the return (seen). The camera closes so nothing is captured unseen.
+// A photo not yet sent is dropped whatever its job is doing, and a camera still waiting for its permission will not
+// open. Two things are left alone: a photo already sent (its answer is wanted), and a job whose picker is open: the
+// album or system camera taking the screen is not leaving.
 function leftApp() {
+  if (unheard) seen(unheard);
   quiet();
   if (!job) return;
-  if (!$('camera').hidden) { cancelCamera(); return; }
-  if (!job.unsent || job.alive(picking?.job)) return;
+  if (!$('camera').hidden) {
+    const live = job.unsent; // a camera showing its picture, not the notice shown after a refusal
+    cancelCamera();
+    if (live) confirmMsg('화면을 벗어나서 카메라를 닫았어요. 다시 눌러 주세요.');
+    return;
+  }
+  if (!job.unsent || job.alive(picking)) return;
   const reading = busy; // else the camera was still being asked for
   if (reading) goHome(); else end();
   // why nothing came of it: on the status line and in the voice, both on the return
@@ -1081,20 +1097,22 @@ $('b-ics').addEventListener('click', () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   confirmMsg('일정 파일을 만들었어요. 파일을 열어 캘린더에 추가해야 알림이 와요.');
 });
+let copyTaps = 0; // taps on 복사: only the answer to the last one is shown
 $('b-copy').addEventListener('click', async () => {
-  const d = current, at = scene, text = core.view(d).inquiry; // held from the tap: the answer may come after the result is gone
+  const at = scene, n = ++copyTaps, text = core.view(current).inquiry; // held from the tap: the answer may come after the result is gone
   const mine = hush(); // the tap is a command: a reading still waiting its turn gives way to it
   let copied = true;
   try { await navigator.clipboard.writeText(text); } catch { copied = false; }
   seen(() => {
-    if (current !== d || shown !== 'result') return; // cleared or replaced meanwhile: nothing to show or say
-    if (scene !== at) return; // nor when something else came to the front since (the camera over this result, settings)
+    // dropped when anything else came to the front since (another screen or the camera: a result is only cleared or
+    // replaced through one) or when 복사 was tapped again. A count for a new day drops nothing: it is the same paper.
+    if (scene !== at || n !== copyTaps) return;
     // no clipboard (permission, in-app browser): the message is shown so it can be selected by hand
     $('inquiry').textContent = copied ? '' : text;
     $('inquiry').hidden = copied;
     const msg = copied ? '문의 문자를 복사했어요.' : '복사하지 못했어요. 아래 문의 문자를 길게 눌러 복사해 주세요.';
-    // an answer that comes after a newer 듣기 or 멈추기 is given in writing only: it does not talk over the last command
-    if (mine === turn) confirmMsg(msg); else say(msg);
+    // after a newer 듣기 or 멈추기 it does not talk over that command or move the page: it is added behind its line
+    if (mine === turn) confirmMsg(msg); else say(`${status.textContent} ${msg}`.trim(), false);
   });
 });
 // the result stays if the camera is dismissed (취소, Esc or Android back)

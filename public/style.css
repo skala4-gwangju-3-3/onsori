@@ -271,8 +271,9 @@ main > section { padding-block: var(--s-3) var(--s-6); }
 .choice { position: relative; flex: 1 1 6rem; display: flex; }
 .choice input { position: absolute; top: 0; left: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; } /* the real radio covers its label: the whole button is the touch target */
 /* break-word (not anywhere): the narrowest a choice can get is its longest word plus the check mark, so three that do
-   not fit side by side wrap to a second row and a label like "어둡게" never breaks in the middle */
-.choice span { flex: 1; display: flex; align-items: center; justify-content: center; gap: var(--s-2); min-height: var(--tap); padding: var(--s-2) var(--s-3); border: var(--bw) solid var(--line); border-radius: var(--r-md); background: var(--surface); line-height: var(--lh-tight); font-weight: var(--fw-strong); text-align: center; overflow-wrap: break-word; }
+   not fit side by side wrap to a second row and a label like "어둡게" never breaks in the middle. On a narrow screen
+   with very large text (the switch above, 12rem) the side padding gives way first, so that word still fits the row. */
+.choice span { flex: 1; display: flex; align-items: center; justify-content: center; gap: var(--s-2); min-height: var(--tap); padding: var(--s-2) clamp(var(--s-1), (100vw - 12rem - 16px) * 999, var(--s-3)); border: var(--bw) solid var(--line); border-radius: var(--r-md); background: var(--surface); line-height: var(--lh-tight); font-weight: var(--fw-strong); text-align: center; overflow-wrap: break-word; }
 .choice:hover span { border-color: var(--text); }
 .choice input:checked + span { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: var(--fw-heavy); }
 /* the check mark keeps its place in every choice (hidden until chosen), so choosing one never moves the others */
@@ -411,12 +412,14 @@ main > section { padding-block: var(--s-3) var(--s-6); }
 /* the camera does not fit the window (app.js, .tight): 취소 gets its place before anything else does. The two buttons
    share one row, half the width each, at the smallest button height, and never leave the bottom edge; the guidance
    above them (with the button shown after a refusal) is one compact block that scrolls by itself if it is still too
-   tall for what is left. */
+   tall for what is left: it has no padding of its own, so it can give up all of its height. The row of buttons is
+   never taller than the window: a label that needs two lines there takes the room from its button's padding, and
+   취소 stays whole. */
 .tight .camera { padding-block: 0; overflow: hidden; } /* no room to give away: the section padding goes, the buttons keep their own */
-.tight .cam-top { min-height: 0; padding-bottom: var(--s-2); overflow: hidden auto; }
-.tight .cam-hint { margin-top: var(--s-1); padding-block: var(--s-1); font-size: var(--fs-body); }
-.tight .cam-denied { padding-top: var(--s-2); }
-.tight .cam-actions { flex-wrap: nowrap; gap: var(--s-2); padding-block: var(--s-1); }
+.tight .cam-top { min-height: 0; overflow: hidden auto; }
+.tight .cam-hint { margin-block: var(--s-1) var(--s-2); padding-block: var(--s-1); font-size: var(--fs-body); }
+.tight .cam-denied { padding-block: 0 var(--s-2); }
+.tight .cam-actions { flex-wrap: nowrap; gap: var(--s-2); max-height: 100%; padding-block: var(--s-1); }
 .tight .cam-actions .btn, .tight #cam-shot { min-width: 0; min-height: var(--tap-sm); padding-inline: var(--s-2); font-size: var(--fs-body); }
 .tight .cam-denied .btn { min-height: var(--tap-sm); font-size: var(--fs-body); }
 

@@ -791,9 +791,11 @@ console.log('low-vision static checks ok');
   assert.equal(C.recount(due0, '2026-12-05'), due0); // same day: the same object, nothing to redraw
   const next = C.recount(due0, C.shiftDate('2026-12-05', 1));
   assert.deepEqual([next.today, next.due.dday, next.due.overdue, C.view(next).canIcs], ['2026-12-06', -1, true, false]);
-  // round 2 (#12): a bill past its deadline also gets the fixed line about the amount, right after the server's line
-  assert.deepEqual(next.actions, ['기한이 지났어요. 기관에 문의하세요.', '금액이 달라졌을 수 있으니 내기 전에 기관에 확인하세요.', '형편이 어려우면 분할 납부를 신청할 수 있어요.']);
-  assert.equal(next.how_to, '분할 납부도 돼요.');
+  // round 2 (#12): a bill past its deadline also gets the fixed line about the amount, right after the server's line.
+  // Round 4 (#34): and nothing else the model wrote: the third line is made from the answer's sender and phone fields, the how-to is gone
+  assert.deepEqual(next.actions, ['기한이 지났어요. 기관에 문의하세요.', '금액이 달라졌을 수 있으니 내기 전에 기관에 확인하세요.', '한국건강보장공단(가상)에 문의하세요(전화 1577-0000).']);
+  assert.equal(next.how_to, null);
+  assert.ok(bill.actions.concat(bill.how_to_pay_or_apply).every((t) => !C.speech(next).voice.includes(t) && !JSON.stringify(C.view(next)).includes(t)), 'no sentence of the paper is left');
   assert.ok(!/오늘까지|12월 5일까지/.test(C.speech(next).voice) && /기한이 1일 지났어요/.test(C.speech(next).voice), C.speech(next).voice);
   assert.deepEqual(due0.actions, bill.actions); // the reading it came from is not rewritten
   // the same answer as when the server reads the paper a day late. Round 2 (#12): the page now rewrites a passed
@@ -874,7 +876,7 @@ console.log('reading rules checks ok');
   // 17: leaving for the first screen ends the job and wipes the paper. Round 3: through end(), the one way out
   assert.match(fn('goHome'), /^function goHome\(.*\) \{\s*end\(\);\s*wipe\(\);/); assert.match(fn('end'), /job\.end\(\);/);
   // hidden before sending. Round 2 (#2): at any step before the send. Round 3 (#32): but not while the job's own picker is what took the screen
-  assert.match(fn('leftApp'), /if \(!job\.unsent \|\| job\.alive\(picking\?\.job\)\) return;\s*const reading = busy;[^\n]*\n\s*if \(reading\) goHome\(\); else end\(\);/);
+  assert.match(fn('leftApp'), /if \(!job\.unsent \|\| job\.alive\(picking\)\) return;\s*const reading = busy;[^\n]*\n\s*if \(reading\) goHome\(\); else end\(\);/);
   assert.ok(!/job\.waiting\) \{\s*goHome/.test(js));
   // 1 + 3. the screen and the voice are built from core.view / core.speech only
   // every field the model writes, on any object but the view (v): the page may read them in two places only, the shape
@@ -897,15 +899,19 @@ console.log('reading rules checks ok');
   const consent = html.slice(html.indexOf('<section id="consent"'), html.indexOf('<section id="camera"'));
   for (const word of ['온소리 서버(Vercel)', '미국', 'Anthropic', '온소리는 사진을 저장하지 않아요', '그 회사 정책', '가상 샘플로 해 보기', '취소']) assert.ok(consent.includes(word), `consent: ${word}`);
   assert.ok(consent.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').length < 330, 'the question stays short');
-  assert.match(fn('startCapture'), /if \(askConsent\(/); assert.match(js, /if \(!askConsent\(\(\) => pick\(\$\('album'\)\)\)\) pick\(\$\('album'\)\);/);
+  assert.match(fn('startCapture'), /if \(askConsent\(/); assert.match(js, /if \(!askConsent\(\(\) => pick\('album'\)\)\) pick\('album'\);/);
   // the question comes before anything that can produce a photo: the system camera input and the in-app camera alike
-  for (const next of ["pick($('file'))", 'navigator.mediaDevices.getUserMedia(']) assert.ok(fn('startCapture').indexOf(next) > fn('startCapture').indexOf('askConsent('), next);
+  for (const next of ["pick('file')", 'navigator.mediaDevices.getUserMedia(']) assert.ok(fn('startCapture').indexOf(next) > fn('startCapture').indexOf('askConsent('), next);
   assert.match(js, /closeConsent\(\);\s*focusOpener\(\);[^\n]*\n\s*consentThen\(\);/); // focus is back on the button before the picker opens
   assert.match(js, /if \(blob && sendAgreed\) analyze\(/); assert.match(js, /if \(f && sendAgreed\) analyze\(f, \{ op: my \}\); else end\(\);/);
   assert.match(fn('takeShot'), /else \{ cancelCamera\(\); confirmMsg\('사진을 찍지 못했어요\. 다시 눌러 주세요\.'\); \}/); // round 3: a shot that could not be encoded ends its job too
-  // 5. the skip link never navigates; a hash change is not treated as a step back
+  // 5. the skip link never navigates; a hash change is not treated as a step back.
+  // Round 4 (#23): unless a photo has not been sent yet: then any step through the history ends it (the rest of the handler)
   assert.match(js, /querySelector\('\.skip'\)\.addEventListener\('click', \(e\) => \{\s*e\.preventDefault\(\);/);
-  assert.match(js, /if \(location\.hash !== lastHash\) \{ lastHash = location\.hash; return; \}/);
+  assert.match(js, /const hashOnly = location\.hash !== lastHash;\s*lastHash = location\.hash;/);
+  assert.match(js, /if \(hashOnly && !job\.unsent\) return;/);
+  assert.ok(!/if \(location\.hash !== lastHash\) \{[^}]*return; \}/.test(js), 'a moved hash alone never ends the handler: an unsent photo is asked about first');
+  assert.match(js, /else if \(shown === 'result' && !hashOnly\) goHome\('결과를 지웠어요\.'\);\s*else end\(\);/); // …and a result under it stays
   // 8 + 9. the bar sticks by measurement, not by a fixed height; due date and amount scale with the text like everything else
   assert.ok(!/@media \(min-height[^)]*\)\s*\{\s*\.actionbar/.test(css) && /\.actionbar\.is-stuck \{ position: sticky;/.test(css));
   assert.match(css, /scroll-padding: var\(--s-3\) 0 calc\(var\(--s-3\) \+ var\(--bar-space, 0px\)\);/);
@@ -925,7 +931,9 @@ console.log('reading rules checks ok');
   // 12. the recount is wired to every moment the date can have changed, is silent under scam risk, and keeps focus on something visible
   assert.match(js, /setInterval\(refreshToday, 60000\);/);
   assert.match(js, /addEventListener\('visibilitychange', \(\) => \{\s*if \(document\.hidden\) \{ leftApp\(\); return; \}[\s\S]{0,260}refreshToday\(\);\s*\}\);/);
-  assert.match(fn('closeSettings'), /refreshToday\(\);/);
+  // round 4 (#37): on every way back to a result, not only 설정 닫기: show() itself counts the day, before focus returns
+  assert.match(fn('show'), /fitBar\(\);\s*refreshToday\(\);$/); assert.match(fn('closeCamera'), /fitBar\(\);\s*refreshToday\(\);[^\n]*$/); // the camera is not a screen: its own way back
+  assert.match(fn('closeSettings'), /show\(settingsFrom\);\s*\$\('b-settings'\)\.focus\(\);/); assert.match(fn('closeConsent'), /^function closeConsent\(viaBack = false\) \{\s*show\(consentFrom\);/);
   assert.match(js, /\$\('b-ics'\)\.addEventListener\('click', \(\) => \{\s*refreshToday\(\);/);
   // round 3 (#12): a read-out counts the day when its words are made, right before they are spoken, not at the tap
   assert.match(fn('tell'), /const words = \(\) => \{\s*refreshToday\(\);\s*const made = typeof make === 'function' \? make\(\) : make;/);
@@ -933,7 +941,11 @@ console.log('reading rules checks ok');
   assert.match(fn('refreshToday'), /if \(core\.view\(current\)\.risk\) return;[\s\S]*const held = document\.activeElement;[^\n]*\n\s*draw\(current\);[\s\S]*if \(held\.closest\('\[hidden\]'\)\) \$\('result-title'\)\.focus\(\);/);
   // a stale settings entry (reload) never leaves 설정 닫기 dead: back from settings is handled first; the photo is hidden and the chime is not the success one under scam risk
   const backFirst = js.indexOf("if (shown === 'settings') { closeSettings(); return; }");
-  assert.ok(backFirst >= 0 && backFirst < js.indexOf("if (history.state?.onsori === 'settings')"));
+  assert.ok(backFirst >= 0 && backFirst < js.indexOf("if (history.state?.onsori === 'settings'"));
+  // round 4 (#23, independent review): forward into such an entry is no way past the camera or a reading: with either
+  // in front the step falls through to the lines that end it, like a step back
+  assert.match(js, /if \(history\.state\?\.onsori === 'settings' && \$\('camera'\)\.hidden && shown !== 'loading'\) \{ if \(shown !== 'consent'\) openSettings\(\); return; \}/);
+  assert.ok(js.indexOf("if (history.state?.onsori === 'settings'") < js.indexOf("if (!$('camera').hidden) { cancelCamera(true); return; }"));
   assert.match(fn('render'), /\$\('preview'\)\.parentElement\.hidden = !v\.photo;\s*if \(v\.photo\) \$\('preview'\)\.src = dataUrl;/);
   assert.match(fn('render'), /tell\(\(\) => core\.speech\(current\), \{ tone: v\.risk === 'high' \? 'scam' : v\.risk \|\| d\.status !== 'ok' \? 'retake' : 'ok' \}\);/);
   // a stream that arrives over a read in progress, or over anything else the user went on to, is switched off (round 3: by the job number)
@@ -943,7 +955,13 @@ console.log('reading rules checks ok');
   assert.ok(!/단계|확인 중|id="steps"|id="stage/.test(html + js), 'no stage names');
   assert.match(fn('showLoading'), /if \(sec === shownSec\) return;/);
   // 18 + 19. a late clipboard answer is checked against the result on screen; missing prefs.js is said out loud
-  assert.match(js, /if \(current !== d \|\| shown !== 'result'\) return;/);
+  // round 4 (#38): by the scene alone. The old test on the reading object dropped the answer after a recount for a new
+  // day, which is the same paper. A result is only cleared or replaced through a change of screen (goHome and analyze
+  // wipe, then show), and every one of those takes a new scene; only the last 복사 answers
+  assert.match(js, /if \(scene !== at \|\| n !== copyTaps\) return;/);
+  assert.ok(!/current !== d\b/.test(js), 'a late answer is not matched against the reading object');
+  for (const name of ['goHome', 'analyze']) assert.match(fn(name), /wipe\(\);[^\n]*\n(?:\s*leaveScreen\(\);\n)?\s*show(Loading)?\(/, `${name}: wiping a paper goes with a change of screen`);
+  assert.equal((js.match(/\bwipe\(\)/g) || []).length, 3, 'wipe is called from goHome and analyze only'); assert.match(fn('showLoading'), /show\('loading'\);/);
   assert.match(js, /if \(!prefs\) \{[\s\S]{0,260}disabled = true[\s\S]{0,80}\$\('prefs-error'\)\.hidden = false;/);
   // scripts the page needs, in order: the rules before the app
   assert.ok(html.indexOf('<script src="core.js">') > 0 && html.indexOf('<script src="core.js">') < html.indexOf('<script src="app.js">'));
@@ -1020,7 +1038,8 @@ console.log('review fix checks ok');
   });
   const FIRST = ['기한이 지났어요. 기관에 문의하세요.', '금액이 달라졌을 수 있으니 내기 전에 기관에 확인하세요.'];
   const URGE = /서둘러|내세요|납부하세요|까지/;
-  for (const [name, m, kept] of [['p05', p05, '납부 방법이 궁금하면 고지서에 적힌 고객센터에 문의하세요.'], ['p08', p08, '납부 방법이 서류에 없으니 고객센터에 문의해 확인하세요.']]) {
+  // round 4 (#34): the model's own "…문의하세요" line no longer comes back either; the line that does is made from the sender field
+  for (const [name, m, kept] of [['p05', p05, '가상시청 고객센터에 문의하세요.'], ['p08', p08, '가상구청에 문의하세요.']]) {
     const read = as(m, null, '2026-12-14');
     assert.equal(C.recount(read, '2026-12-14'), read, `${name}: before the deadline the reading is untouched`);
     assert.match(C.speech(read).voice, /서둘러 내세요/);
@@ -1029,6 +1048,7 @@ console.log('review fix checks ok');
     assert.deepEqual([late.due.dday, late.due.overdue, C.view(late).canIcs], [-1, true, false]);
     assert.ok(/기한이 1일 지났어요/.test(C.speech(late).voice) && !URGE.test(C.speech(late).voice.split('해야 할 일.')[1]), C.speech(late).voice);
     assert.ok(!URGE.test(C.view(late).actions.join(' ')));
+    for (const t of m.actions) assert.ok(!C.speech(late).voice.includes(t) && !JSON.stringify(C.view(late)).includes(t), `${name}: ${t}`);
     // the server reading the same paper after the deadline still leaves the hurry line: the page takes it out the same way
     const server = as(m, null, '2027-01-01');
     assert.ok(server.due.overdue && server.actions.includes('기한이 지나면 가산금이 붙을 수 있으니 서둘러 내세요.'), `${name}: the server alone keeps it`);
@@ -1036,8 +1056,9 @@ console.log('review fix checks ok');
     assert.equal(C.recount(late, '2027-01-01'), late); // settled: a second pass changes nothing
     assert.deepEqual(read.actions, m.actions); // the reading it came from is not rewritten
   }
-  // After the deadline only two kinds of model sentence come back: whom to ask, and what is possible. Every way of
-  // telling the reader to pay or apply is left out, also the ones no word list would think of. A job posting gets no line about an amount.
+  // After the deadline every way of telling the reader to pay or apply is left out, also the ones no word list would
+  // think of. Round 4 (#34): by leaving out every model sentence, the three that used to come back ("…신청할 수 있어요",
+  // "…문의하세요", "…물어보세요") included. A job posting gets no line about an amount.
   const mixed = as(tax({
     doc_type: '공과금 고지서', sender: '새빛에너지', summary: '전기요금 청구서예요. 기한 안에 내야 해요.',
     actions: ['오늘 안에 꼭 납부하세요.', '즉시 입금하세요.', '기한 내에 내야 합니다.', '기한을 넘기면 연체료가 붙어요.', '늦지 않게 가까운 은행에 가세요.', '요금을 계좌로 이체하셔야 해요.',
@@ -1048,17 +1069,18 @@ console.log('review fix checks ok');
     due_date: { value: '2026-12-10', evidence_quote: '2026년 12월 10일', confidence: 'high' }, amount_krw: { value: 58320, evidence_quote: '58,320원', confidence: 'high' },
   }), null, '2026-12-01');
   const gone = C.recount(mixed, '2026-12-11');
-  assert.deepEqual(gone.actions, [...FIRST, '형편이 어려우면 분할 납부를 신청할 수 있어요.', '궁금한 점은 1600-0000으로 문의하세요.', '납부 방법이 서류에 없으니 고객센터에 물어보세요.']);
-  assert.deepEqual([gone.summary, gone.how_to], ['전기요금 청구서예요.', '인터넷 지로로도 낼 수 있어요.']);
+  assert.deepEqual(gone.actions, [...FIRST, '새빛에너지에 문의하세요.']);
+  assert.deepEqual([gone.summary, gone.how_to], ['새빛에너지에서 보낸 공과금 고지서예요.', null]);
+  for (const t of [...mixed.actions, mixed.how_to, mixed.summary]) assert.ok(!C.speech(gone).voice.includes(t) && !JSON.stringify(C.view(gone)).includes(t), t);
   // a summary that tells the reader to pay loses that sentence (it is the first thing the voice says)
   const bossy = C.recount({ ...mixed, summary: '전기요금 청구서예요. 요금 58,320원을 납부하세요.' }, '2026-12-11');
-  assert.equal(bossy.summary, '전기요금 청구서예요.');
+  assert.equal(bossy.summary, '새빛에너지에서 보낸 공과금 고지서예요.');
   assert.ok(!/납부하세요/.test(C.speech(bossy).voice), C.speech(bossy).voice);
   const job = as(tax({
     doc_type: '채용공고', sender: '늘봄소프트', summary: '청년 인턴 채용공고예요.', actions: ['12월 3일 18시까지 이력서를 이메일로 보내세요.', '서둘러 지원하세요.', '면접 때 보조기기가 필요하면 미리 알려 주세요.'],
     due_date: { value: '2026-12-03', evidence_quote: '접수 마감 2026.12.03(수) 18:00', confidence: 'high' }, amount_krw: { value: null, evidence_quote: null, confidence: 'high' },
   }), null, '2026-12-01');
-  assert.deepEqual(C.recount(job, '2026-12-04').actions, ['기한이 지났어요. 기관에 문의하세요.']);
+  assert.deepEqual(C.recount(job, '2026-12-04').actions, ['기한이 지났어요. 기관에 문의하세요.', '늘봄소프트에 문의하세요.']);
   assert.equal(C.pastDue(job), job); // not overdue: untouched
   assert.equal(C.pastDue({ ...job, due: { ...job.due, certain: false, overdue: true } }).actions, job.actions); // an unconfirmed date decides nothing
 }
@@ -1083,7 +1105,9 @@ console.log('round 2 reading rules checks ok');
   assert.ok(before(fn('startCapture'), 'cam.opening = false;', 'openCamera(stream, my)'));
   assert.ok(before(fn('startCapture'), 'if (!job.alive(my)) { stream?.getTracks().forEach((t) => t.stop()); return; }', 'openCamera(stream, my)'), 'a late stream is switched off before it is adopted');
   assert.ok(before(fn('openCamera'), 'setCamera(true);', 'await v.play()'));
-  assert.match(fn('openCamera'), /await v\.play\(\)\.then\(\(\) => true, \(\) => false\);\s*if \(!job\.alive\(my\)\) return true;/); // closed while the picture was starting
+  // closed while the picture was starting. Round 4 (#36): or already shot: the same job goes on to the reading, so the stream is asked too
+  assert.match(fn('openCamera'), /await v\.play\(\)\.then\(\(\) => true, \(\) => false\);\n(?:\s*\/\/[^\n]*\n)*\s*if \(!job\.alive\(my\) \|\| cam\.stream !== stream\) return true;/);
+  assert.ok(before(fn('openCamera'), 'cam.stream !== stream) return true;', 'cam.timer = setInterval(checkFrame, 250);'), 'a picture that starts late starts no frame check');
   assert.ok(before(fn('startCapture'), 'if (!job.alive(my)) {', "$('cam-denied').hidden = false;"), 'a late refusal shows nothing');
   assert.match(fn('takeShot'), /const stream = cam\.stream, my = cam\.op;/);
   assert.match(fn('takeShot'), /if \(cam\.stream !== stream \|\| !job\.alive\(my\)\) return;[^\n]*\n\s*closeCamera\(\);/);
@@ -1097,19 +1121,23 @@ console.log('round 2 reading rules checks ok');
   assert.ok(before(fn('analyze'), 'job.sent(my);', "await fetch('/api/analyze'"));
   assert.match(fn('analyze'), /\} finally \{\s*clearTimeout\(timer\);\s*if \(job\.alive\(my\)\) end\(\);/); // read or failed, the job is over: nothing is left "unsent"
   // #32: a picker opens under a job of its own, and only that job takes the photo it hands back
-  assert.match(js, /const pick = \(input\) => \{ picking = \{ job: begin\(\), input \}; input\.click\(\); \};/);
-  // …and only from the picker that is open now: an older picker answering late is nobody's
-  assert.match(js, /const f = input\.files\[0\], my = picking\?\.input === input \? picking\.job : null;[^\n]*\n\s*input\.value = '';\s*if \(!job\.alive\(my\)\) return;\s*picking = null;/);
-  assert.match(js, /\['change', 'cancel'\]\.forEach\(\(type\) => input\.addEventListener\(type,/);
+  // …and only from the picker that is open now: an older picker answering late is nobody's.
+  // Round 4 (#32): also the same album opened twice: every opening has its own input, which knows its own job
+  assert.match(fn('pick'), /^function pick\(id\) \{\s*const my = begin\(\), input = Object\.assign\(\$\(id\)\.cloneNode\(\), \{ value: '' \}\);[^\n]*\n\s*\$\(id\)\.replaceWith\(input\);\s*picking = my;/);
+  assert.match(fn('pick'), /\['change', 'cancel'\]\.forEach\(\(type\) => input\.addEventListener\(type, \(\) => \{[^\n]*\n[^\n]*\n\s*const f = input\.files\[0\];\s*input\.value = '';[^\n]*\n\s*if \(!job\.alive\(my\)\) return;\s*picking = null;/);
+  assert.ok(!/\$\('(file|album)'\)\.addEventListener|picking\?\.input/.test(js), 'no listener on an input that outlives its opening');
   // leaving the app: the voice stops, the camera closes, an unsent photo is dropped at any step, a pending camera will not open
   const left = fn('leftApp');
-  assert.match(left, /^function leftApp\(\) \{\s*quiet\(\);/); assert.match(fn('quiet'), /window\.speechSynthesis\?\.cancel\(\);/);
-  assert.match(left, /if \(!\$\('camera'\)\.hidden\) \{ cancelCamera\(\); return; \}/);
+  assert.match(left, /^function leftApp\(\) \{\s*if \(unheard\) seen\(unheard\);\s*quiet\(\);/); assert.match(fn('quiet'), /window\.speechSynthesis\?\.cancel\(\);/); // round 4 (#11): what the voice had not begun is said again on the return
+  // round 4: and says on the return that it closed (a camera showing its picture, not the notice after a refusal)
+  assert.match(left, /if \(!\$\('camera'\)\.hidden\) \{\s*const live = job\.unsent;[^\n]*\n\s*cancelCamera\(\);\s*if \(live\) confirmMsg\('화면을 벗어나서 카메라를 닫았어요\. 다시 눌러 주세요\.'\);\s*return;\s*\}/);
   assert.match(js, /if \(document\.hidden\) \{ leftApp\(\); return; \}/);
   // 11. nothing is said, announced or written to a status line while the page is not in front; it waits, tied to its scene.
   // Round 3: one gate (seen) for the voice, the tones, the live region and the status lines alike
   assert.match(fn('seen'), /const at = scene;\s*if \(document\.hidden\) later\.push\(\(\) => \{ if \(scene === at\) run\(\); \}\); else run\(\);/);
-  assert.match(js, /const say = \(msg, scroll = true\) => seen\(\(\) => \{/); assert.match(js, /const announce = \(msg\) => seen\(\(\) => \{/);
+  assert.match(js, /const say = \(msg, scroll = true\) => seen\(\(\) => \{/); assert.match(js, /const announce = \(make\) => \{\s*const mine = turn;\s*seen\(\(\) => \{/);
+  // round 4 (#12, #29): the write itself waits for the page to be seen, drops out after a newer command, and makes its words only then
+  assert.match(js, /liveTimer = setTimeout\(\(\) => seen\(\(\) => \{ if \(mine === turn\) \$\('sr-live'\)\.textContent = typeof make === 'function' \? make\(\) : make; \}\), 50\);/);
   assert.match(fn('tell'), /const ring = tone \? signal\(tone\) \+ 80 : 0;[^\n]*\n\s*const wait = pause \|\| \(always \|\| autoread\.checked \? ring : 0\);/); // the tone is played inside the gate
   assert.ok(before(fn('tell'), 'seen(() => {\n    if (mine !== turn) return;\n    const ring', 'signal(tone)'));
   assert.match(js, /later\.splice\(0\)\.forEach\(\(run\) => run\(\)\);/);
@@ -1118,19 +1146,22 @@ console.log('round 2 reading rules checks ok');
   assert.match(fn('hush'), /clearTimeout\(speakTimer\);\s*quiet\(\);\s*return \+\+turn;/);
   assert.match(fn('tell'), /^function tell\([^)]*\) \{\s*const mine = hush\(\);/);
   assert.equal((fn('tell').match(/if \(mine !== turn\) return;/g) || []).length, 2);
-  assert.match(js, /const mine = hush\(\);[^\n]*\n\s*let copied = true;/); assert.match(js, /if \(mine === turn\) confirmMsg\(msg\); else say\(msg\);/);
+  assert.match(js, /const mine = hush\(\);[^\n]*\n\s*let copied = true;/); assert.match(js, /if \(mine === turn\) confirmMsg\(msg\); else say\(`\$\{status\.textContent\} \$\{msg\}`\.trim\(\), false\);/); // round 4 (#29): behind the newer command's line, without moving the page
   // 12. every read-out starts from today's count, and a fresh answer is dated before it is drawn
   assert.match(js, /tell\(\(\) => \(shown === 'result' && current \? core\.speech\(current\)\.voice : \{ voice: '이 속도로 읽어 드려요\.', sr: '' \}\), \{ pause: 300 \}\);/);
-  assert.match(fn('tell'), /if \(!started && mine === turn\) \{ const sr2 = words\(\)\.sr;/); // the stand-in for a silent voice is made again, not kept from 2 s before
+  // the stand-in for a silent voice is made again, not kept from 2 s before. Round 4 (#11, #12): made at the moment it is written
+  assert.match(fn('tell'), /const toReader = \(\) => \{ if \(words\(\)\.sr\) announce\(\(\) => words\(\)\.sr\); \};/);
+  assert.match(fn('tell'), /if \(unheard === speak && mine === turn\) \{ unheard = null; toReader\(\); \}/);
+  assert.match(fn('tell'), /unheard = speak;[\s\S]*if \(i === 0\) u\.onstart = \(\) => \{ if \(unheard === speak\) unheard = null; \};/);
   assert.ok(before(fn('render'), 'd = core.recount(d, stamp.day);', 'draw(d);') && before(fn('render'), 'd = core.recount(d, stamp.day);', "show('result');"));
   assert.match(fn('refreshToday'), /const next = core\.recount\(stamp\.read, day\);/); // always from the reading as it arrived
   assert.match(fn('refreshToday'), /say\('날짜가 바뀌어 기한을 다시 계산했어요\.', false\);/); // through say: held back with everything else while out of sight
   assert.match(js, /core\.dayNow\(st\.read\.today, st\.sent, st\.at, todaySeoul\(\)\)/);
   assert.ok(before(fn('analyze'), 'const sentOn = todaySeoul();', "await fetch('/api/analyze'") && /render\(data, dataUrl, sentOn\)/.test(fn('analyze')));
   // 18. a late clipboard answer also checks that nothing else came to the front since the tap
-  assert.match(js, /const d = current, at = scene, text = core\.view\(d\)\.inquiry;/); assert.match(js, /if \(scene !== at\) return;/);
+  assert.match(js, /const at = scene, n = \+\+copyTaps, text = core\.view\(current\)\.inquiry;/); assert.match(js, /if \(scene !== at \|\|/);
   // 25 + 26. 설정 닫기 steps on over an in-page link; a left entry is kept as the first screen's own and reused
-  assert.ok(before(js, "if (location.hash !== lastHash && settingsClosing && shown === 'settings') history.back();", 'if (location.hash !== lastHash) { lastHash = location.hash; return; }'));
+  assert.ok(before(js, "if (hashOnly && settingsClosing && shown === 'settings') { history.back(); return; }", 'if (hashOnly && !job.unsent) return;'));
   assert.match(fn('closeSettings'), /settingsClosing = false;/);
   // round 3 (#26): a left entry is stepped back over; only one from before a reload is still kept and reused
   assert.match(js, /const leaveScreen = \(\) => hist\(\(\) => \{\s*if \(!history\.state\?\.onsori\) return;\s*if \(!rooted\) \{ history\.replaceState\(\{ onsori: 'home' \}, ''\); return; \}\s*history\.back\(\);\s*return 'back';/);
@@ -1140,7 +1171,7 @@ console.log('round 2 reading rules checks ok');
   assert.deepEqual(js.split('\n').filter((l) => /history\.(pushState|replaceState|back)\(/.test(l) && !/hist\(\(\) => history\./.test(l)).map((l) => l.trim().replace(/ \/\/.*/, '')), [
     "if (history.state?.onsori) history.replaceState({ onsori: name }, '');", "else history.pushState({ onsori: name }, '');",
     "if (!rooted) { history.replaceState({ onsori: 'home' }, ''); return; }", 'history.back();',
-    "if (location.hash !== lastHash && settingsClosing && shown === 'settings') history.back();",
+    "if (hashOnly && settingsClosing && shown === 'settings') { history.back(); return; }",
     "if (shown === 'result') hist(() => (viaBack ? history.pushState({ onsori: 'result' }, '') : history.replaceState({ onsori: 'result' }, '')));",
   ]);
   assert.match(fn('enterScreen'), /if \(history\.state\?\.onsori\) history\.replaceState\(\{ onsori: name \}, ''\);/);
@@ -1187,54 +1218,79 @@ console.log('round 2 wiring checks ok');
   const C = globalThis.onsoriCore;
   const { assemble: as } = await import('../api/analyze.js');
 
-  // 34. after the deadline a to-do comes back sentence by sentence, and only a sentence that is, as a whole, a pointer to help
-  const late = (o) => ({ doc_type: '세금·보험료', sender: '가상공단', summary: '보험료 고지서예요.', how_to: null, actions: [], today: '2026-12-06',
+  // 34. Round 3 picked the model's sentences one by one after the deadline (a sentence came back when all of it was a
+  // pointer to help). Round 4: none comes back. The sentences those checks were written with stay here as input,
+  // the ones that used to pass, the ones that were dropped and the ones the review got through, and the expectation
+  // is the stronger one: whatever the model wrote, the reading past its deadline is the same fixed reading.
+  const late = (o) => ({ doc_type: '세금·보험료', sender: '가상공단', phone: null, summary: '보험료 고지서예요.', how_to: null, actions: [], today: '2026-12-06',
     due: { date: '2026-12-05', certain: true, overdue: true, dday: -1 }, amount: { value: 126540, certain: true }, scam: { level: 'low' }, status: 'ok', ...o });
   const FIRST = ['기한이 지났어요. 기관에 문의하세요.', '금액이 달라졌을 수 있으니 내기 전에 기관에 확인하세요.'];
-  const kept = (...actions) => { const out = C.pastDue(late({ actions })).actions; assert.deepEqual(out.slice(0, 2), FIRST); return out.slice(2); };
-  // the two items of the review: the instruction to pay goes, whatever follows it in the same item
-  assert.deepEqual(kept('고지서에 적힌 금액을 납부해 주세요. 분할 납부도 가능합니다.', '꼭 돈을 내 주세요. 문의는 고객센터로 문의해 주세요.'), ['분할 납부도 가능합니다.', '문의는 고객센터로 문의해 주세요.']);
-  assert.deepEqual(kept('꼭 돈을 내 주세요. 문의는 고객센터로 해 주세요.'), []); // the review's wording: its second sentence does not end in asking, so it is left out too
-  assert.deepEqual(kept('납부해 주세요.분할 납부도 가능합니다.'), ['분할 납부도 가능합니다.']); // no space after the full stop
-  assert.deepEqual(kept('꼭 내세요! 분할 납부도 돼요.'), ['분할 납부도 돼요.']);
-  // one sentence that pays first and helps second is not a pointer to help: its ending alone does not decide
-  for (const t of ['납부해 주시고 분할 납부도 가능합니다.', '내 주시고, 분할도 가능합니다.', '납부해 주세요, 분할 납부도 가능합니다.', '납부해 주세요 분할 납부도 가능합니다.',
-    '요금을 납부한 뒤 고객센터에 문의하세요.', '문의 후 내세요.', '문의 후 은행에 가세요.', '지금 납부하고 궁금하면 문의하세요.', '꼭 내셔야 하며 분할 납부도 가능합니다.',
-    '가까운 은행 창구나 인터넷 지로로 내거나, 고객센터에 가상계좌를 문의하세요.', '고지서에 적힌 금액을 납부해 주세요.', '서둘러 문의하세요.', '12월 5일까지 문의하세요.']) {
-    assert.deepEqual(kept(t), [], t);
-  }
-  // independent review: a time to act by in any wording, and paying or applying named as a thing done first
-  for (const t of ['마감일까지 이메일로 지원할 수 있어요.', '접수 기간 안에 이메일로 지원할 수 있어요.', '신청 기간 내에 주민센터에서 신청할 수 있어요.', '내일까지 편의점에서 낼 수 있어요.',
+  const FIXED = [...FIRST, '가상공단에 문의하세요.'];
+  const MODEL = [
+    // round 3: instructions to pay, alone or in front of a pointer to help
+    '고지서에 적힌 금액을 납부해 주세요. 분할 납부도 가능합니다.', '꼭 돈을 내 주세요. 문의는 고객센터로 문의해 주세요.', '꼭 돈을 내 주세요. 문의는 고객센터로 해 주세요.',
+    '납부해 주세요.분할 납부도 가능합니다.', '꼭 내세요! 분할 납부도 돼요.', '납부해 주시고 분할 납부도 가능합니다.', '내 주시고, 분할도 가능합니다.', '납부해 주세요, 분할 납부도 가능합니다.',
+    '납부해 주세요 분할 납부도 가능합니다.', '요금을 납부한 뒤 고객센터에 문의하세요.', '문의 후 내세요.', '문의 후 은행에 가세요.', '지금 납부하고 궁금하면 문의하세요.', '꼭 내셔야 하며 분할 납부도 가능합니다.',
+    '가까운 은행 창구나 인터넷 지로로 내거나, 고객센터에 가상계좌를 문의하세요.', '고지서에 적힌 금액을 납부해 주세요.', '서둘러 문의하세요.', '12월 5일까지 문의하세요.',
+    // round 3, independent review: a time to act by in any wording, paying or applying named as a thing done first
+    '마감일까지 이메일로 지원할 수 있어요.', '접수 기간 안에 이메일로 지원할 수 있어요.', '신청 기간 내에 주민센터에서 신청할 수 있어요.', '내일까지 편의점에서 낼 수 있어요.',
     '오늘까지 은행 창구에서 낼 수 있어요.', '이번 주 금요일까지 은행이나 편의점에서 낼 수 있어요.', '3일 안에 우체국에서 다시 받을 수 있어요.', '이달 말까지 가상계좌로 낼 수 있어요.',
     '10일(목)까지 은행에서 낼 수 있어요.', '2026-12-05까지 편의점에서 낼 수 있어요.', '12-05 전이라면 편의점에서도 낼 수 있어요.', '납부 마감 시간인 18시까지 낼 수 있어요.',
     '납부 후 영수증이 필요하면 고객센터에 문의하세요.', '납부를 마친 뒤 고객센터에 문의하세요.', '이메일로 지원 후 궁금한 점은 인사팀에 문의하세요.', '신청 후 결과는 주민센터에 문의하세요.',
     '완납 후 압류 해제는 지사에 문의하세요.', '요금을 치른 뒤 영수증은 고객센터에 문의하세요.', '지금이라도 납부 가능합니다.', '오늘 납부하셔도 됩니다.', '기한이 얼마 남지 않았으니 고객센터에 문의하세요.',
-    '기간 내로 주민센터에서 신청할 수 있어요.', '기한내에 은행에서 낼 수 있어요.', '7일 이내 재발급받을 수 있어요.']) {
-    assert.deepEqual(kept(t), [], t);
-  }
-  const named = C.pastDue(late({ summary: '납부 기한이 얼마 남지 않은 보험료 고지서예요. 마감일까지 꼭 내야 하는 요금이에요.' }));
-  assert.equal(named.summary, '가상공단에서 보낸 세금·보험료예요.'); // nothing of it was safe to keep: the plain line instead
-  // whole sentences that only point to help stay as written
-  for (const t of ['궁금하시면 고객센터로 문의하세요.', '분할 납부를 신청하실 수 있어요.', '형편이 어려우면 분할 납부를 신청할 수 있어요.', '납부 방법이 서류에 없으니 고객센터에 문의해 확인하세요.',
+    '기간 내로 주민센터에서 신청할 수 있어요.', '기한내에 은행에서 낼 수 있어요.', '7일 이내 재발급받을 수 있어요.',
+    // round 3 kept these as written: pointers to help. They go too now (분할 납부 안내가 사라지는 것은 받아들인다)
+    '궁금하시면 고객센터로 문의하세요.', '분할 납부를 신청하실 수 있어요.', '형편이 어려우면 분할 납부를 신청할 수 있어요.', '납부 방법이 서류에 없으니 고객센터에 문의해 확인하세요.',
     '납부 방법이 서류에 없으니 고객센터에 물어보세요.', '궁금한 점은 가상동부지사 1577-0000으로 문의하세요.', '가까운 은행 창구, 인터넷 지로, 고객센터에서 안내받은 가상계좌로 낼 수 있어요.',
-    '가까운 은행 창구, 인터넷 지로, 고객센터 가상계좌 안내로 낼 수 있어요.', '고객센터 안내에 따라 분할 납부를 신청할 수 있어요.']) { // "안내로", "안내에" are not "기한 내로", "기한 내에"
-    assert.deepEqual(kept(t), [t], t);
+    '가까운 은행 창구, 인터넷 지로, 고객센터 가상계좌 안내로 낼 수 있어요.', '고객센터 안내에 따라 분할 납부를 신청할 수 있어요.', '분할 납부도 가능합니다. 꼭 내세요.',
+    // round 4 review: sentences that passed the round 3 patterns after the deadline
+    '납기일 전 은행에서 납부 가능합니다.', '지로로 송금해도 됩니다.', '지정 계좌로 송금한 뒤 기관에 문의하세요.', '보험료를 납부해도 됩니다.', '먼저 입금하면 분할 신청도 가능합니다.',
+    '이번 주 수요일 전에는 연체료 없이 납부할 수 있어요.', '납기일 전 미리 내십시오.상담 가능합니다.', '먼저 돈을 낼 것. 문의하세요.', '먼저 요금을 내야만 분할 납부가 가능합니다.',
+    '기한 내 미납액을 납부하시기 바랍니다. 문의는 공단으로 하세요.', '이달 말까지 처리하세요. 분할 납부도 가능합니다.', '미납액을 내야합니다. 문의하세요.', '미납액을 내십시오. 문의하세요.',
+    '미납액 납부 필수! 상담 가능합니다.', '미납액을 내달라는 안내입니다. 기관에 문의하세요.', '카드로 결제해도 됩니다. 은행에서 입금할 수 있어요.',
+    '보험료는 반드시 납부해야 하며 분할 납부도 가능합니다.', '납부 기한이 얼마 남지 않은 보험료 고지서예요. 마감일까지 꼭 내야 하는 요금이에요.', '보험료는 오늘까지 납부해야 합니다. 이번 달 고지서예요.',
+  ];
+  const shownAndSaid = (d) => JSON.stringify([C.view(d), C.speech(d), C.digits(d)]);
+  const plain = C.pastDue(late({ summary: '' })); // the same paper with nothing written by the model
+  assert.deepEqual([plain.actions, plain.how_to, plain.summary], [FIXED, null, '가상공단에서 보낸 세금·보험료예요.']);
+  for (const t of MODEL) {
+    // as a to-do, as the how-to, as the summary and as the note on disability support (shown and read for a job posting),
+    // alone and behind the server's own line: nothing of it is shown or said
+    for (const o of [{ actions: [t] }, { actions: [FIRST[0], t] }, { how_to: t }, { summary: t }, { disability_note: t }, { actions: [t, t], how_to: t, summary: t, disability_note: t }]) {
+      const out = C.pastDue(late(o));
+      assert.equal(shownAndSaid(out), shownAndSaid(plain), t);
+      assert.equal(C.pastDue(out), out, t); // settled: a second pass changes nothing
+    }
   }
-  // the server's own line is not taken apart into a second "기관에 문의하세요.", and a second pass changes nothing
-  const twice = C.pastDue(late({ actions: [FIRST[0], '분할 납부도 가능합니다. 꼭 내세요.'] }));
-  assert.deepEqual(twice.actions, [...FIRST, '분할 납부도 가능합니다.']);
-  assert.equal(C.pastDue(twice), twice);
-  // the how-to and the summary are read the same way, and nothing of it reaches the voice
-  const mixed = C.pastDue(late({ actions: ['고지서에 적힌 금액을 납부해 주세요. 분할 납부도 가능합니다.'], how_to: '납부해 주세요. 분할 신청도 가능합니다.', summary: '보험료는 오늘까지 납부해야 합니다. 이번 달 고지서예요.' }));
-  assert.deepEqual([mixed.how_to, mixed.summary], ['분할 신청도 가능합니다.', '이번 달 고지서예요.']);
-  assert.ok(!/납부해 주세요|납부해야|오늘까지/.test(C.speech(mixed).voice + JSON.stringify(C.view(mixed))), C.speech(mixed).voice);
-  // the day passes with the result open (the path the review took): same answer through recount
-  const open = as({ doc_type: '세금·보험료', sender: 'S', summary: '보험료 고지서예요.', actions: ['고지서에 적힌 금액을 납부해 주세요. 분할 납부도 가능합니다.'],
+  assert.ok(!MODEL.some((t) => shownAndSaid(C.pastDue(late({ actions: MODEL, how_to: MODEL.join(' '), summary: MODEL.join(' ') }))).includes(t)));
+  // whom to ask comes from the answer's fields, never from a sentence: the sender, and the phone number the server confirmed
+  const asks = (o) => C.pastDue(late({ actions: ['궁금한 점은 010-9999-8888로 문의하세요.'], ...o })).actions.slice(2);
+  assert.deepEqual(asks({ phone: '1577-0000' }), ['가상공단에 문의하세요(전화 1577-0000).']);
+  assert.deepEqual(asks({ sender: '', phone: '1577-0000' }), ['전화 1577-0000번으로 문의하세요.']);
+  assert.deepEqual(asks({ sender: '', phone: null }), []);
+  assert.deepEqual(asks({ phone: '01012345678' }), ['가상공단에 문의하세요(전화 010-1234-5678).']); // printed without marks: written in its groups, so the voice does not read one long number
+  assert.deepEqual(asks({ phone: '15770000' }), ['가상공단에 문의하세요(전화 1577-0000).']);
+  assert.deepEqual(asks({ phone: '05051234567' }), ['가상공단에 문의하세요(전화 0505-123-4567).']);
+  // not a bill: no line about an amount; a type the page does not know is "서류", never the model's own word for it
+  assert.deepEqual(C.pastDue(late({ doc_type: '채용공고', actions: ['서둘러 지원하세요.'] })).actions, [FIRST[0], '가상공단에 문의하세요.']);
+  const oldJob = C.pastDue(late({ doc_type: '채용공고', disability_note: '장애인 전형은 12월 5일까지 이메일로 지원하세요.' }));
+  assert.ok(C.view(oldJob).job && !/장애인|지원하세요/.test(shownAndSaid(oldJob)), shownAndSaid(oldJob));
+  assert.equal(C.pastDue(late({ doc_type: '납부하세요 고지', sender: '' })).summary, '서류예요.');
+  assert.equal(C.pastDue(late({ doc_type: '기타' })).summary, '가상공단에서 보낸 서류예요.');
+  // one rule for both ways there: read after the deadline, and the day passing with the result open
+  const open = as({ doc_type: '세금·보험료', sender: 'S', summary: '보험료 고지서예요.', actions: ['고지서에 적힌 금액을 납부해 주세요. 분할 납부도 가능합니다.', '납기일 전 은행에서 납부 가능합니다.'],
     due_date: { value: '2026-12-05', evidence_quote: '2026. 12. 05.', confidence: 'high' }, amount_krw: { value: 126540, evidence_quote: '126,540원', confidence: 'high' },
-    contact_phone: { value: null, evidence_quote: null, confidence: 'high' }, how_to_pay_or_apply: null, disability_accommodation_or_preference: null,
+    contact_phone: { value: '1577-0000', evidence_quote: '문의 1577-0000', confidence: 'high' }, how_to_pay_or_apply: '지로로 송금해도 됩니다.', disability_accommodation_or_preference: null,
     scam_risk: { level: 'low', reasons: [] }, image_quality: { ok: true, problem: null, retake_hint: null }, contains_sensitive: [], inquiry_message: 'm' }, null, '2026-12-05');
   assert.match(C.speech(open).voice, /납부해 주세요/); // on the day itself the paper's own words stand
-  assert.deepEqual(C.recount(open, '2026-12-06').actions, [...FIRST, '분할 납부도 가능합니다.']);
+  const passed = C.recount(open, '2026-12-06'), readLate = C.recount({ ...open, today: '2026-12-06', due: { ...open.due, dday: -1, overdue: true } }, '2026-12-06');
+  assert.deepEqual(passed.actions, [...FIRST, 'S에 문의하세요(전화 1577-0000).']);
+  assert.deepEqual([passed.how_to, passed.summary], [null, 'S에서 보낸 세금·보험료예요.']);
+  assert.equal(shownAndSaid(passed), shownAndSaid(readLate));
+  assert.ok(!/납부 가능|송금|납부해/.test(shownAndSaid(passed)), shownAndSaid(passed));
+  // nothing is left in core.js to pick sentences with
+  const coreSrc = (await import('node:fs')).readFileSync(new URL('../public/core.js', import.meta.url), 'utf8');
+  assert.ok(!/BY_WHEN|HURRY|ORDER|sentences\(/.test(coreSrc) && !/d\.actions\.(filter|map)/.test(coreSrc.slice(coreSrc.indexOf('function pastDue'), coreSrc.indexOf('function recount'))));
 
   // 14. where a number may wrap: never inside a run of digits; after a comma or a hyphen; the last run keeps its unit
   for (const [text, want] of [
@@ -1306,13 +1362,84 @@ console.log('round 3 rules checks ok');
   // 14. a value gives up size only when one unbreakable piece is wider than its line, and by measurement, never by a rule
   assert.match(fn('fitBar'), /v\.style\.fontSize = '';\s*const wide = [^\n]*, room = v\.closest\('\.tile'\)\.clientWidth;\s*if \(wide > room\) v\.style\.fontSize = `calc\(var\(--fs-value\) \* \$\{Math\.floor\(room \/ wide \* 100\) \/ 100\}\)`;/);
   assert.match(js, /const groups = whole\(text\);/); // the amount is one number: pieces, not separate boxes
-  // only a whole number is boxed: a match inside a longer run of digits would put a break point between its digits
-  assert.match(fn('keepNumbers'), /if \(\/\\d\/\.test\(text\[m\.index - 1\] \|\| ''\) \|\| \/\^\[-\.,\]\?\\d\/\.test\(text\.slice\(m\.index \+ m\[0\]\.length\)\)\) continue;/);
+  // only a whole number is boxed: a match inside a longer run of digits would put a break point between its digits.
+  // Round 4 (#14, #20): the rule moved to core.numbers, where it is run (round 4 rules below); the page only draws its parts
+  assert.match(fn('keepNumbers'), /core\.numbers\(text, phone\)\.map\(\(part\) => \(typeof part === 'string' \? part : whole\(\.\.\.part\)\)\)/);
+  assert.match(fn('draw'), /keepNumbers\(document\.createElement\('li'\), t, v\.phone\)/); assert.match(fn('draw'), /keepNumbers\(\$\(id\), v\[id\], v\.phone\);/);
   // a confirmation is written after the day has been counted, and the page under the camera is measured again when it closes
   assert.match(js, /const confirmMsg = \(msg\) => \{ refreshToday\(\); say\(msg\); tell\(\{ voice: msg, sr: '' \}\); \};/);
   assert.match(fn('closeCamera'), /setCamera\(false\);\s*foldWidth = 0;[^\n]*\n\s*fitBar\(\);/);
   assert.match(fn('refreshToday'), /^function refreshToday\(\) \{\s*if \(!current \|\| !stamp \|\| shown !== 'result'\) return;/);
   // the recount stops the voice that named the old day, but takes no turn: a reading still waiting (a result that came out of sight) is not dropped by it
   assert.ok(/\bquiet\(\);/.test(fn('refreshToday')) && !/\bhush\(\)/.test(fn('refreshToday')));
+  assert.match(fn('refreshToday'), /quiet\(\);[^\n]*\n\s*clearLive\(\);/); assert.match(js, /const clearLive = \(\) => \{ \$\('sr-live'\)\.textContent = ''; \};/); // round 4: the read-out that named the old day is emptied too
 }
 console.log('round 3 wiring checks ok');
+
+// ---- review fixes (round 4): rules in public/core.js ----
+{
+  const C = globalThis.onsoriCore;
+
+  // 14 + 20. which numbers in a line of text stay whole, each with the word ending behind it. Written out here, so
+  // taking one kind of number out of the rule fails in npm test, not only in a browser
+  const P = '01012345678'; // the answer's own phone field, as a paper prints it without marks
+  for (const [text, want] of [
+    ['126,540원을 납부하세요.', ['', ['126,540원', '을'], ' 납부하세요.']],
+    ['미납액은 126540원입니다.', ['미납액은 ', ['126540원', '입니다'], '.']], // an amount without commas keeps its unit too
+    ['은행에 1234원을 내세요.', ['은행에 ', ['1234원', '을'], ' 내세요.']],
+    ['010-1234-5678로 문의하세요.', ['', ['010-1234-5678', '로'], ' 문의하세요.']],
+    ['02-000-0000으로 문의하세요.', ['', ['02-000-0000', '으로'], ' 문의하세요.']],
+    ['궁금한 점은 1577-0000으로 문의하세요.', ['궁금한 점은 ', ['1577-0000', '으로'], ' 문의하세요.']],
+    ['전화 0502-1234-5678로 문의하세요.', ['전화 ', ['0502-1234-5678', '로'], ' 문의하세요.']],
+    ['가상공단에 문의하세요(전화 1577-0000).', ['가상공단에 문의하세요(전화 ', ['1577-0000', ''], ').']],
+    [`고객센터 ${P}로 문의하세요.`, ['고객센터 ', [P, '로'], ' 문의하세요.']],
+    [`${P}`, ['', [P, ''], '']],
+    // left as written: another bare run of digits, a reference number, the phone's digits inside a longer run, a date
+    ['대표번호는 15770000이에요.', ['대표번호는 15770000이에요.']],
+    ['관리번호 2026-123456', ['관리번호 2026-123456']],
+    ['12345-678', ['12345-678']],
+    [`고객번호 9${P}`, [`고객번호 9${P}`]],
+    [`고객번호 ${P}-12`, [`고객번호 ${P}-12`]],
+    ['2026년 12월 5일', ['2026년 12월 5일']],
+    // …nor the tail of a number with a decimal point: "5원" is not what "120.5원" says
+    ['수수료는 120.5원이에요.', ['수수료는 120.5원이에요.']], ['58,320.50원을 내세요.', ['58,320.50원을 내세요.']], ['3.5%와 1,000원', ['3.5%와 ', ['1,000원', ''], '']],
+  ]) {
+    assert.deepEqual(C.numbers(text, P), want, text);
+    assert.equal(C.numbers(text, P).flat().join(''), text); // nothing is added or lost
+  }
+  // a bare number is boxed only as the phone field of this very answer
+  for (const phone of [undefined, '', null, '1577-0000', '0109999', '010123456789012']) assert.deepEqual(C.numbers(`고객센터 ${P}로 문의하세요.`, phone || ''), [`고객센터 ${P}로 문의하세요.`], String(phone));
+  assert.deepEqual(C.numbers('15770000으로 문의하세요.', '15770000'), ['', ['15770000', '으로'], ' 문의하세요.']);
+  // …and wraps between the groups it is read in, never inside one
+  for (const [text, want] of [
+    ['01012345678', ['010', '1234', '5678']], ['0101234567', ['010', '123', '4567']], ['0212345678', ['02', '1234', '5678']], ['021234567', ['02', '123', '4567']],
+    ['0311234567', ['031', '123', '4567']], ['07012345678', ['070', '1234', '5678']], ['15770000', ['1577', '0000']],
+    ['05051234567', ['0505', '123', '4567']], ['050212345678', ['0502', '1234', '5678']], // personal numbers have a four-digit prefix
+    // an amount without commas wraps where the commas would be, so no piece is wider than three digits and the unit
+    ['126540원', ['126', '540원']], ['1234원', ['1', '234원']], ['200원', ['200원']], ['1234567원', ['1', '234', '567원']], ['126,540원', ['126,', '540원']],
+    ['2027', ['2027']], ['12345', ['12345']],
+  ]) {
+    assert.deepEqual(C.pieces(text), want, text);
+    assert.equal(C.pieces(text).join(''), text);
+  }
+}
+console.log('round 4 rules checks ok');
+
+// ---- review fixes (round 4): static checks on the page ----
+{
+  const { readFileSync } = await import('node:fs');
+  const read = (f) => readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8');
+  const js = read('app.js'), css = read('style.css');
+
+  // 10. the compact camera: the block above the buttons has no padding of its own (it can give up all its height),
+  // and the row of buttons is never taller than the window, so 취소 stays whole in the lowest window
+  assert.match(css, /\.tight \.cam-top \{ min-height: 0; overflow: hidden auto; \}/);
+  assert.match(css, /\.tight \.cam-actions \{[^}]*max-height: 100%;/);
+  // 39. on a narrow screen with very large text a choice gives up side padding before it can push the page sideways
+  assert.match(css, /\.choice span \{[^}]*padding: var\(--s-2\) clamp\(var\(--s-1\), \(100vw - 12rem - 16px\) \* 999, var\(--s-3\)\);/);
+
+  // 20. the shield lasts half a second: written out, so a shorter one fails here as well as in the browser
+  assert.match(js, /shieldUntil = Date\.now\(\) \+ 500;/);
+  assert.match(js, /shieldTap = lastTap && Date\.now\(\) - lastTap\.at < 1000 \? lastTap : null;/);
+}
+console.log('round 4 wiring checks ok');
