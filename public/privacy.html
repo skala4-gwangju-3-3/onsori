@@ -1,0 +1,62 @@
+<!doctype html>
+<!-- 개인정보 처리 안내: a plain page, no script of its own (the CSP forbids inline script); prefs.js only applies the
+     saved text size and theme. What it says must match the code: test/checks.mjs reads this file. -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>개인정보 처리 안내 - 온소리</title>
+<link rel="icon" href="/icon-32.png" sizes="32x32">
+<link rel="stylesheet" href="style.css">
+<script src="prefs.js"></script>
+</head>
+<body>
+<header class="top">
+  <h1 class="brand"><a class="brand-link" href="/" aria-label="온소리 첫 화면으로"><img class="brand-logo" src="/logo.png" width="35" height="40" alt=""><span>온(溫)소리</span></a></h1>
+</header>
+<main id="main">
+  <h2 class="t-display">개인정보 처리 안내</h2>
+  <p class="lead">온소리는 SKALA 4기 광주 3반 3팀이 운영하는 비영리 포트폴리오 서비스예요. 회원 가입이 없고, 사진과 읽은 결과를 저장하지 않아요. 다만 사진을 읽으려면 미국에 있는 회사 두 곳으로 사진을 보내야 해요.</p>
+
+  <h3 class="t-title section-title">1. 무엇을 다루나요</h3>
+  <ul class="points" role="list">
+    <li>찍거나 고른 사진. 서류나 문자 화면에 적힌 이름, 주소, 금액, 전화번호, 계좌번호, 주민등록번호 같은 내용이 사진에 들어 있을 수 있어요.</li>
+    <li>접속한 인터넷 주소(IP). 한 곳에서 너무 많이 요청하지 못하게 세는 데만 써요.</li>
+    <li>이 브라우저에 남기는 설정 일곱 가지: 자동 읽기, 읽기 속도, 글자 크기, 화면 색, 대비, 사진 보내기 동의, 촬영 첫 안내를 들었는지.</li>
+  </ul>
+
+  <h3 class="t-title section-title">2. 왜 다루나요</h3>
+  <p class="lead">사진 속 서류를 읽어 금액, 기한, 할 일, 사기 위험을 알려 드리는 데만 써요. 광고나 통계에 쓰지 않아요.</p>
+
+  <h3 class="t-title section-title">3. 나라 밖으로 보내는 것</h3>
+  <ul class="points" role="list">
+    <li><strong>받는 곳 1: Vercel (미국)</strong>. 온소리 서버를 돌려 주는 회사예요. 사진과 인터넷 주소가 이 회사의 미국 서버를 거쳐요. 사진은 읽는 동안만 서버 메모리에 있고 저장하지 않아요. 인터넷 주소는 요청 횟수를 세려고 서버 메모리에만 두고 파일로 남기지 않아요. 서버가 다시 시작되거나 쌓인 주소가 많아 한꺼번에 비울 때 사라져요. 접속 기록은 Vercel의 정책에 따라 남아요. 문의: privacy@vercel.com</li>
+    <li><strong>받는 곳 2: Anthropic PBC (미국)</strong>. 사진 속 글을 읽는 AI 회사예요. 받은 사진과 읽은 결과는 30일 안에 지워요. 이용 정책 위반을 조사하거나 법이 요구하는 경우에는 더 오래 둘 수 있어요. 처리하는 지역은 Anthropic이 정하고 온소리가 고르지 못해요. 문의: privacy@anthropic.com</li>
+    <li><strong>언제, 어떻게</strong>: 사진을 보낼 때마다 암호화된 인터넷 연결(HTTPS)로 보내요.</li>
+    <li><strong>거절하는 방법</strong>: 동의 화면에서 취소를 누르면 사진을 보내지 않아요. 이미 동의했다면 설정의 '동의 취소'를 눌러 주세요. 거절하면 실제 서류는 읽을 수 없고 가상 샘플만 써 볼 수 있어요.</li>
+  </ul>
+
+  <h3 class="t-title section-title">4. 저장하지 않는 것, 남는 것</h3>
+  <ul class="points" role="list">
+    <li>온소리 서버에는 데이터베이스가 없어요. 서버 기록에는 응답 코드, 걸린 시간, 오류 종류만 남겨요.</li>
+    <li>화면의 결과와 사진은 '결과 지우기'를 누르거나 첫 화면으로 돌아가면 지워져요.</li>
+    <li>일정 파일과 복사한 문의 문자는 휴대폰에 남아요. 온소리가 지울 수 없어요.</li>
+    <li>휴대폰에 한국어 음성이 없으면 온라인 음성을 쓰고, 그때는 읽는 문장이 그 음성을 만든 회사 서버로 가요.</li>
+  </ul>
+
+  <h3 class="t-title section-title">5. 조심할 것</h3>
+  <ul class="points" role="list">
+    <li>주민등록번호나 계좌번호가 적힌 서류도 사진 그대로 보내져요. 온소리는 읽은 결과에서 이런 번호를 가리지만, 사진 자체를 가리지는 못해요.</li>
+    <li>문자 화면에는 다른 사람의 이름이나 전화번호가 들어 있을 수 있어요.</li>
+    <li>만 14세가 안 되었다면 보호자와 함께 써 주세요.</li>
+  </ul>
+
+  <h3 class="t-title section-title">6. 문의</h3>
+  <p class="lead">온소리는 사진과 결과를 저장하지 않아서 보여 드리거나 지워 드릴 자료가 없어요. 궁금한 점은 <a href="https://github.com/skala4-gwangju-3-3/onsori/issues">온소리 저장소의 GitHub 이슈</a>로 알려 주세요. 이슈는 누구나 볼 수 있으니 개인정보는 적지 마세요.</p>
+  <p class="note">바뀐 날: 2026년 12월 14일</p>
+  <p class="lead"><a href="/">온소리 첫 화면으로</a></p>
+</main>
+<footer class="foot">온소리 | 운영: SKALA 4기 광주 3반 3팀(비영리)</footer>
+</body>
+</html>

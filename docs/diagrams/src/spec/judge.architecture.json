@@ -1,0 +1,313 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "판독 결과를 믿을 수 있게 하는 확인",
+    "locale": "ko",
+    "quality_profile": "showcase",
+    "viewBox": [
+      1120,
+      1120
+    ],
+    "legend": {
+      "mode": "auto",
+      "entries": {
+        "external": {
+          "label": "AI가 낸 답"
+        },
+        "security": {
+          "label": "코드가 하는 확인"
+        },
+        "backend": {
+          "label": "서버 코드"
+        },
+        "frontend": {
+          "label": "브라우저 화면·음성"
+        }
+      }
+    }
+  },
+  "components": [
+    {
+      "id": "cand",
+      "type": "external",
+      "label": "금액·기한 후보",
+      "sublabel": "값 + 인쇄된 구절 + 확신도",
+      "pos": [
+        100,
+        80
+      ],
+      "size": [
+        240,
+        72
+      ]
+    },
+    {
+      "id": "recheck",
+      "type": "external",
+      "label": "두 번째 판독",
+      "sublabel": "확신도 high가 아닌 값이 있을 때만",
+      "pos": [
+        460,
+        80
+      ],
+      "size": [
+        240,
+        72
+      ]
+    },
+    {
+      "id": "risk",
+      "type": "external",
+      "label": "위험 등급·본 사실",
+      "sublabel": "낮음·주의·위험 + 신호 8가지",
+      "pos": [
+        820,
+        80
+      ],
+      "size": [
+        240,
+        72
+      ]
+    },
+    {
+      "id": "quote",
+      "type": "security",
+      "label": "원문 대조",
+      "sublabel": "구절에 같은 숫자가 통째로 있나",
+      "pos": [
+        100,
+        330
+      ],
+      "size": [
+        240,
+        72
+      ]
+    },
+    {
+      "id": "agree",
+      "type": "security",
+      "label": "두 값 비교",
+      "sublabel": "두 번 읽은 값이 같은가",
+      "pos": [
+        460,
+        330
+      ],
+      "size": [
+        240,
+        72
+      ]
+    },
+    {
+      "id": "floor",
+      "type": "security",
+      "label": "신호별 하한",
+      "sublabel": "모델 등급과 하한 중 높은 쪽",
+      "pos": [
+        820,
+        330
+      ],
+      "size": [
+        240,
+        72
+      ]
+    },
+    {
+      "id": "build",
+      "type": "backend",
+      "label": "응답 조립",
+      "sublabel": "확인하지 못한 값 지움 · 주의·위험이면 비움 · 가림",
+      "pos": [
+        400,
+        500
+      ],
+      "size": [
+        360,
+        72
+      ]
+    },
+    {
+      "id": "view",
+      "type": "frontend",
+      "label": "보일 것·읽을 말",
+      "sublabel": "core.js · 주의·위험이면 고정 문구만",
+      "pos": [
+        450,
+        750
+      ],
+      "size": [
+        260,
+        72
+      ]
+    },
+    {
+      "id": "ok",
+      "type": "frontend",
+      "label": "기한·금액·할 일",
+      "sublabel": "'원문과 일치' 표시",
+      "pos": [
+        100,
+        920
+      ],
+      "size": [
+        240,
+        72
+      ]
+    },
+    {
+      "id": "unsure",
+      "type": "frontend",
+      "label": "확실하지 않음",
+      "sublabel": "다시 찍기 또는 기관 확인 안내",
+      "pos": [
+        460,
+        920
+      ],
+      "size": [
+        240,
+        72
+      ]
+    },
+    {
+      "id": "warn",
+      "type": "frontend",
+      "label": "사기 경고",
+      "sublabel": "고정 문구 · 신고 112·1394·118",
+      "pos": [
+        820,
+        920
+      ],
+      "size": [
+        240,
+        72
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "AI가 낸 답(Anthropic API)",
+      "wraps": [
+        "cand",
+        "recheck",
+        "risk"
+      ],
+      "pad": 40
+    },
+    {
+      "kind": "security-group",
+      "label": "서버 함수",
+      "wraps": [
+        "quote",
+        "agree",
+        "floor",
+        "build"
+      ],
+      "pad": 40
+    },
+    {
+      "kind": "region",
+      "label": "브라우저",
+      "wraps": [
+        "view",
+        "ok",
+        "unsure",
+        "warn"
+      ],
+      "pad": 40
+    }
+  ],
+  "connections": [
+    {
+      "id": "cand-quote",
+      "from": "cand",
+      "to": "quote",
+      "label": "값 + 구절",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "cand-agree",
+      "from": "cand",
+      "to": "agree",
+      "label": "첫 번째 값",
+      "variant": "dashed",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "recheck-agree",
+      "from": "recheck",
+      "to": "agree",
+      "label": "두 번째 값",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "risk-floor",
+      "from": "risk",
+      "to": "floor",
+      "label": "등급 + 신호",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "quote-build",
+      "from": "quote",
+      "to": "build",
+      "label": "맞음 / 틀림",
+      "fromSide": "bottom",
+      "toSide": "left"
+    },
+    {
+      "id": "agree-build",
+      "from": "agree",
+      "to": "build",
+      "label": "같음 / 다름",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "floor-build",
+      "from": "floor",
+      "to": "build",
+      "label": "낮음·주의·위험",
+      "fromSide": "bottom",
+      "toSide": "right"
+    },
+    {
+      "id": "build-view",
+      "from": "build",
+      "to": "view",
+      "label": "검증하고 가린 JSON",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "view-ok",
+      "from": "view",
+      "to": "ok",
+      "label": "모두 확정",
+      "fromSide": "left",
+      "toSide": "top"
+    },
+    {
+      "id": "view-unsure",
+      "from": "view",
+      "to": "unsure",
+      "label": "확정 못 함",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "view-warn",
+      "from": "view",
+      "to": "warn",
+      "label": "주의·위험",
+      "fromSide": "right",
+      "toSide": "top"
+    }
+  ]
+}

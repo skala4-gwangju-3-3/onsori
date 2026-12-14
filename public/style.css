@@ -188,7 +188,8 @@ a, button, summary, label { touch-action: manipulation; -webkit-tap-highlight-co
 main > section { padding-block: var(--s-3) var(--s-6); }
 .foot { margin-top: var(--s-6); padding-bottom: var(--s-6); text-align: center; font-size: var(--fs-note); color: var(--text-sub); }
 .foot::before { content: ""; display: block; margin-bottom: var(--s-5); border-top: var(--bw) solid var(--line-soft); }
-.foot a { display: inline-block; padding: var(--s-3) 0; }
+/* a link alone on its line is a tap target too (24 px and up), like the footer ones */
+.foot a, .link-row a { display: inline-block; padding: var(--s-3) 0; }
 
 /* ---- Tight screens: large text on a small or low screen. app.js adds .tight when the one thing a screen is for
    (사진 찍기, 취소 while reading, the first to-do, 취소 in the camera) would not fit on the first screenful. The text

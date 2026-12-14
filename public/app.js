@@ -31,8 +31,9 @@ const TITLES = {
 let shown = 'home';
 let scene = 0; // counts every change of what is in front (a screen, or the camera over one): a late answer compares it
 // Tap shield: the second tap of a double tap (tremor, habit) must not start a second reading on a button the new
-// screen put under the finger. Only the buttons that send a photo are shielded (data-sends in index.html); 취소, 닫기,
-// 멈추기 and everything else that only stops or closes is never held back. A tap on a shielded button is dropped for
+// screen put under the finger. The buttons that send a photo are shielded (data-sends in index.html), and the switches
+// and choices: a second tap on 취소 or 닫기 used to land on the home screen's voice switch and turn the voice off for good.
+// 취소, 닫기, 멈추기 and everything else that only stops or closes is never held back. A tap on a shielded one is dropped for
 // half a second after a change of screen when it repeats the place of a tap made in the second before it, also when
 // the change came by itself (a retry that fails at once puts 다시 해 보기 back under the finger). Keyboard and
 // assistive-technology clicks, and a tap anywhere else, always go through.
@@ -42,7 +43,7 @@ const shield = () => {
   shieldTap = lastTap && Date.now() - lastTap.at < 1000 ? lastTap : null; // a tap just before the change, if there was one
 };
 if (ready) document.addEventListener('click', (e) => {
-  if (e.isTrusted && Date.now() < shieldUntil && e.target.closest?.('[data-sends]') && core.repeatTap(e, shieldTap)) { e.preventDefault(); e.stopPropagation(); return; }
+  if (e.isTrusted && Date.now() < shieldUntil && e.target.closest?.('[data-sends], .switch, .choice') && core.repeatTap(e, shieldTap)) { e.preventDefault(); e.stopPropagation(); return; }
   if (e.isTrusted && e.detail > 0) lastTap = { at: Date.now(), x: e.clientX, y: e.clientY };
 }, true);
 function show(name, title = TITLES[name]) {
@@ -137,6 +138,8 @@ $('contrast').addEventListener('change', (e) => setLook({ contrast: e.target.che
 let settingsFrom = 'home', settingsClosing = false;
 function openSettings() {
   settingsFrom = shown;
+  // the consent line says the state as it is now (it may have been given again since it was taken back)
+  $('consent-state').textContent = sendAgreed ? '취소하면 다음에 사진을 보낼 때 다시 물어요.' : '지금은 동의하지 않은 상태예요. 사진을 보낼 때 물어요.';
   settingsClosing = false;
   show('settings');
   $('settings-title').focus();
@@ -182,6 +185,12 @@ const utter = (text, slower = 0) => Object.assign(new SpeechSynthesisUtterance(t
 // a task from an earlier turn is dropped when its moment comes. tone: a signal played first. pause: ms to wait first.
 // unheard: the task handed to the voice, until its first sound. Leaving the app before that says it again on the return.
 let turn = 0, speakTimer = null, speechCheck = null, unheard = null;
+// saying: the read-out under way and the sentence it has reached (at). A phone locks itself after about 30 s untouched
+// and a bill takes 20 to 40 s to read, so the screen is kept on (core.awake) while the camera is open, a photo is read
+// or the voice reads. Where that is refused, a read-out cut off by the lock goes on from its sentence on the return.
+let saying = null, sayingTimer = null;
+const keep = core ? core.awake(navigator.wakeLock ? () => navigator.wakeLock.request('screen') : null) : { hold() {}, drop() {}, back() {} };
+const wake = () => { if (!$('camera').hidden || busy || saying) keep.hold(); else keep.drop(); };
 function tell(make, { tone = '', pause = 0, slower = 0, always = false } = {}) {
   const mine = hush();
   const words = () => {
@@ -190,18 +199,27 @@ function tell(make, { tone = '', pause = 0, slower = 0, always = false } = {}) {
     return typeof made === 'string' ? { voice: made, sr: made } : made;
   };
   const toReader = () => { if (words().sr) announce(() => words().sr); }; // made again at the moment they are written
-  const speak = () => seen(() => {
+  const speak = (from = 0) => seen(() => { // from: the sentence to go on from after a lock screen cut it off
     if (mine !== turn) return;
     if (!(always || autoread.checked) || !('speechSynthesis' in window)) { toReader(); return; }
     quiet();
     unheard = speak;
     // one utterance per sentence, queued in order: desktop Chrome cuts a long one off after about 15 s
-    words().voice.replace(/([가-힣][.!?])\s+/g, '$1\n').split('\n').forEach((part, i) => {
+    const parts = words().voice.replace(/([가-힣][.!?])\s+/g, '$1\n').split('\n');
+    const first = from < parts.length ? from : 0, me = { speak, at: first };
+    saying = me;
+    wake();
+    // a voice that never reports its end must not keep the screen on for good: the slowest these lines could take
+    sayingTimer = setTimeout(() => { if (saying === me) { saying = null; wake(); } }, parts.slice(first).join('').length * 400 + 10000);
+    parts.slice(first).forEach((part, i, rest) => {
       const u = utter(part, slower);
-      if (i === 0) u.onstart = () => { if (unheard === speak) unheard = null; };
+      // a voice that starts after the 2 s check (a cold engine) still holds the screen for the rest of the reading
+      if (i === 0) u.onstart = () => { if (unheard === speak) unheard = null; if (!saying && mine === turn) { saying = me; wake(); } };
+      else u.onstart = () => { if (saying === me) me.at = first + i; };
+      if (i === rest.length - 1) u.onend = u.onerror = () => { if (saying === me) { saying = null; wake(); } };
       speechSynthesis.speak(u);
     });
-    speechCheck = setTimeout(() => seen(() => { if (unheard === speak && mine === turn) { unheard = null; toReader(); } }), 2000);
+    speechCheck = setTimeout(() => seen(() => { if (unheard === speak && saying === me) { saying = null; wake(); } if (unheard === speak && mine === turn) { unheard = null; toReader(); } }), 2000);
   });
   seen(() => {
     if (mine !== turn) return;
@@ -211,7 +229,7 @@ function tell(make, { tone = '', pause = 0, slower = 0, always = false } = {}) {
   });
 }
 // the voice stops now, and its stand-in for a screen reader with it
-function quiet() { clearTimeout(speechCheck); window.speechSynthesis?.cancel(); }
+function quiet() { clearTimeout(speechCheck); clearTimeout(sayingTimer); window.speechSynthesis?.cancel(); saying = null; wake(); }
 // a new command or a new screen: what is being said stops, and what was waiting to be said is dropped
 function hush() { clearTimeout(speakTimer); quiet(); return ++turn; }
 function unlockSpeech() { // iOS needs the first utterance and the AudioContext inside a tap
@@ -321,6 +339,7 @@ function end() {
   busy = false;
   clearInterval(tick);
   if (!$('camera').hidden) closeCamera();
+  wake();
 }
 
 // Android back: every screen but the first is one history entry above the entry the page was opened on, so back
@@ -446,6 +465,7 @@ async function analyze(blob, { wait = 0, sample = false, op = null } = {}) {
   const my = op ?? begin();
   if (!job.alive(my)) return;
   busy = true;
+  wake();
   wipe(); // one paper at a time: the previous reading and photo are gone before the next is read
   showLoading();
   let timer = null, timedOut = false, kind = sample ? 'sample' : 'read';
@@ -604,6 +624,7 @@ function addChips(box, labels) {
 function draw(d) {
   const v = core.view(d);
   $('scam').hidden = !v.risk;
+  $('scam-help').hidden = !v.risk; // the report numbers are static links in index.html: only shown, never written here
   if (v.risk) {
     // danger: octagon icon and a solid edge; caution: triangle icon and a dashed edge. The words differ too.
     $('scam-title').textContent = v.scam.title;
@@ -834,6 +855,7 @@ function setCamera(open) {
   $('camera').hidden = !open;
   document.querySelectorAll('.skip, header, footer, main > section:not(#camera)').forEach((part) => { part.inert = open; });
   document.title = open ? `사진 찍기 - ${SERVICE_NAME}` : TITLES[shown];
+  wake();
 }
 // Shows the live picture of the capture under job `my`. False when the picture could not start.
 async function openCamera(stream, my) {
@@ -1019,6 +1041,12 @@ $('b-consent-yes').addEventListener('click', () => {
   consentThen();
 });
 $('b-consent-no').addEventListener('click', () => { closeConsent(); focusOpener(); });
+// an agreement must be as easy to take back as to give: from settings, and the next real photo asks again
+$('b-consent-reset').addEventListener('click', () => {
+  sendAgreed = false;
+  try { store.removeItem('onsori.send'); } catch { /* nothing was saved */ }
+  $('consent-state').textContent = '동의를 취소했어요. 다음에 사진을 보낼 때 다시 물어요.';
+});
 $('b-consent-sample').addEventListener('click', () => {
   closeConsent();
   const first = document.querySelector('[data-sample]');
@@ -1096,7 +1124,8 @@ $('cam-fallback').addEventListener('click', () => {
 // open. Two things are left alone: a photo already sent (its answer is wanted), and a job whose picker is open: the
 // album or system camera taking the screen is not leaving.
 function leftApp() {
-  if (unheard) seen(unheard);
+  // cut off mid-way: on from the sentence it was in (also when a resumed reading is cut again before it is heard)
+  if (saying) { const { speak, at } = saying; seen(() => speak(at)); } else if (unheard) seen(unheard);
   quiet();
   if (!job) return;
   if (!$('camera').hidden) {
@@ -1114,6 +1143,7 @@ function leftApp() {
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { leftApp(); return; }
   resumeAudio(); // iOS leaves the context suspended after a locked screen
+  keep.back(); // the system takes the screen lock back whenever the page is hidden
   later.splice(0).forEach((run) => run()); // what waited, said now and made now
   refreshToday();
 });
