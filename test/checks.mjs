@@ -1968,6 +1968,8 @@ console.log('v2 review checks ok');
     ['2027-06-03', '3 Junior 2027'],
     // a bare run beside a real date is a bill or customer number, never the date: the real one still counts
     ['2026-12-01', '납부기한 12/20 (발행번호 20261201)'], ['2026-11-30', '납부기한 12월 20일 고지번호 2026 11 30'], ['2027-01-15', '고객번호 20270115 납부기한 2027.02.10'],
+    // a bare run with no due label before it is a customer or bill number
+    ['2027-01-15', '고객번호 20270115'], ['2027-01-15', '고지번호 2027 01 15'], ['2027-01-15', '계좌 1002-20270115'], ['2027-01-15', '주문번호 20270115-1234'], ['2027-01-15', '납부금액 20270115원'],
     // two bare runs that differ: no date at all
     ['2027-01-25', '납기일 20270115 (고객번호 20270125)'], ['2027-01-15', '납기일 20270115 (고객번호 20270125)']]) {
     assert.ok(!dateMatches(iso, quote, T), `${iso} <- ${quote}`);

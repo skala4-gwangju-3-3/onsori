@@ -153,7 +153,8 @@ function fullDates(q) {
   return [...numeric, ...words];
 }
 // "20270115", "2027 01 20": only when the quote has no other date, since beside a real date a run like this is more
-// often a bill or customer number
+// often a bill or customer number; and only right after a due label, so "고객번호 20270115" or "20270115원" is no date
+const DUE_LABEL = /(?:기한|납기일?|마감일?|기일)\s*:?\s*$/;
 const BARE_DATE = /(?<!\d)20(\d{2})( ?)(0[1-9]|1[0-2])\2(0[1-9]|[12]\d|3[01])(?!\d)/g;
 export function quoteDates(quote) {
   if (!quote) return [];
@@ -166,8 +167,10 @@ export function quoteDates(quote) {
   const yearless = [...q.matchAll(YEARLESS)].map((m) => ({ y: null, mo: +(m[1] || m[4]), d: +(m[2] || m[3] || m[5]) }));
   if (yearless.length) return yearless;
   // two such runs that differ (a date and a customer number) leave no date: which one is the date cannot be told
-  const bare = [...q.matchAll(BARE_DATE)].map((m) => ({ y: 2000 + +m[1], mo: +m[3], d: +m[4] }));
-  return new Set(bare.map((x) => `${x.y}-${x.mo}-${x.d}`)).size === 1 ? bare : [];
+  const runs = [...q.matchAll(BARE_DATE)];
+  const bare = runs.map((m) => ({ y: 2000 + +m[1], mo: +m[3], d: +m[4] }));
+  if (new Set(bare.map((x) => `${x.y}-${x.mo}-${x.d}`)).size !== 1) return [];
+  return bare.filter((_, i) => DUE_LABEL.test(q.slice(0, runs[i].index)));
 }
 
 const validDay = (y, mo, d) => {
