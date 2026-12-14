@@ -312,10 +312,10 @@ function loadImage(blob) {
 }
 async function toJpeg(blob) {
   const img = await loadImage(blob);
-  const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
   const c = document.createElement('canvas');
-  c.width = Math.round(img.naturalWidth * scale);
-  c.height = Math.round(img.naturalHeight * scale);
+  // sized by its short side too, so a tall screenshot is not shrunk to an unreadable strip (core.photoSize)
+  ({ w: c.width, h: c.height } = core.photoSize(img.naturalWidth, img.naturalHeight));
+  if (!c.width || !c.height) throw new Error('empty'); // an empty picture would go out as an empty upload
   const ctx = c.getContext('2d');
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, c.width, c.height);
@@ -402,25 +402,30 @@ function showLoading() {
   $('loading-img').hidden = true;
   $('loading-title').focus();
   loadingAt = Date.now();
-  let shownSec = -1, nudged = false;
+  let shownSec = -1;
   const update = () => {
     const sec = Math.floor((Date.now() - loadingAt) / 1000);
     if (sec === shownSec) return; // the page is written to only when the number changes
+    // spoken at 8, 20 and 40 s, so a slow reading is never a long silence (core.nudge)
+    const say = core.nudge(shownSec, sec);
     shownSec = sec;
-    $('elapsed').textContent = T.elapsed(sec);
-    if (!nudged && sec >= 8) { nudged = true; tell('조금만 더 기다려 주세요.'); }
+    $('elapsed').textContent = T.elapsed(sec); // core.waitText on the web; the phone's own words in the app
+    if (say) tell(say);
   };
   update();
   clearInterval(tick);
   tick = setInterval(update, 250);
 }
-function loadingError(msg) {
+// later: the server asked to wait (429). Its own line says when, so no "press 다시 해 보기 to read again" (refused until
+// then); the button stays for later, since a refused request is not counted
+function loadingError(msg, later = false) {
   clearInterval(tick);
   show('loading', TITLES.error); // also when a result failed halfway through drawing: never leave a half-filled result up
   $('loading-title').textContent = '읽지 못했어요';
   ['loader', 'elapsed'].forEach((id) => { $(id).hidden = true; });
   // what went wrong, then what to do next; nothing to retry after a failed sample download or an unreadable file
-  const full = `${msg} ${lastBlob ? '다시 해 보기 버튼을 누르면 같은 사진으로 다시 읽어요.' : '처음으로 버튼을 눌러 돌아가 주세요.'}`;
+  const next = later ? '' : lastBlob ? '다시 해 보기 버튼을 누르면 같은 사진으로 다시 읽어요.' : '처음으로 버튼을 눌러 돌아가 주세요.';
+  const full = `${msg} ${next}`.trim();
   $('loading-msg').textContent = full;
   $('loading-error').hidden = false;
   $('b-retry').hidden = !lastBlob;
@@ -456,7 +461,7 @@ function goHome(said = '', voiced = false, focus = $('shoot')) {
 
 // Main flow
 // a failure already put in the user's words (the rest are named in core.failText)
-const told = (msg) => Object.assign(new Error(msg), { told: true });
+const told = (msg, later = false) => Object.assign(new Error(msg), { told: true, later });
 const whenInFront = () => new Promise(seen); // resolves once the page is in front (at once when it is)
 // blob may be a promise (sample download), so the waiting screen shows on the tap itself.
 // wait: how long the photo is held before it is sent (after an automatic shot, so "찍었어요" is heard first).
@@ -503,7 +508,7 @@ async function analyze(blob, { wait = 0, sample = false, op = null } = {}) {
     if (timedOut) throw new Error();
     if (!r.ok) {
       const msg = data.error || (r.status === 413 ? '사진이 너무 커요.' : '서류를 읽지 못했어요. 잠시 후 다시 해 주세요.');
-      if (r.status !== 400 && r.status !== 413) throw told(msg);
+      if (r.status !== 400 && r.status !== 413) throw told(msg, r.status === 429);
       lastBlob = null; // the same photo would be refused again: no "다시 해 보기", ask for another photo instead
       throw told(`${msg} 다른 사진으로 해 주세요.`);
     }
@@ -516,7 +521,7 @@ async function analyze(blob, { wait = 0, sample = false, op = null } = {}) {
     $('loading-img').removeAttribute('src');
   } catch (e) {
     if (!job.alive(my)) return;
-    loadingError(core.failText({ kind, offline: navigator.onLine === false, timedOut, ondevice: ONDEVICE, message: e.told ? e.message : '' }));
+    loadingError(core.failText({ kind, offline: navigator.onLine === false, timedOut, ondevice: ONDEVICE, message: e.told ? e.message : '' }), !!e.later);
   } finally {
     clearTimeout(timer);
     if (job.alive(my)) end();

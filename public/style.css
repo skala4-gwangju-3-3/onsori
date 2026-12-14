@@ -357,6 +357,8 @@ main > section { padding-block: var(--s-3) var(--s-6); }
 /* whatever comes first sits right under the header; only something after a visible alert gets a gap */
 #result > .alert, .result-title { margin-top: 0; }
 #result > .alert:not([hidden]) ~ .alert, .alert:not([hidden]) ~ .result-title { margin-top: var(--s-4); }
+/* the report numbers right under the warning box: the same gap as anything else after a visible alert */
+#scam:not([hidden]) + #scam-help { margin-top: var(--s-4); }
 /* glance: when and how much, the largest text on the screen. Label, value and badges flow like words: on one line
    when they fit, wrapping whole when they do not. Tiles sit side by side only when both fit. */
 .glance { display: flex; flex-wrap: wrap; gap: 0 var(--s-5); margin-top: var(--s-2); }
