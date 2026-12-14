@@ -415,7 +415,8 @@ console.log('verify badge checks ok');
   assert.deepEqual(badge(10), { text: 'D-10', sr: '10일 남음', tone: 'neutral' });
   assert.deepEqual(badge(4), { text: 'D-4', sr: '4일 남음', tone: 'neutral' });
   assert.deepEqual(badge(3), { text: 'D-3', sr: '3일 남음', tone: 'warning' });
-  assert.deepEqual(badge(1), { text: 'D-1', sr: '1일 남음', tone: 'warning' });
+  assert.deepEqual(badge(2), { text: 'D-2', sr: '2일 남음', tone: 'warning' });
+  assert.deepEqual(badge(1), { text: '내일까지', sr: '1일 남음', tone: 'warning' }); // round 6 (49): said in words, like "오늘까지"; read as before
   assert.deepEqual(badge(0), { text: '오늘까지', sr: '오늘까지', tone: 'warning' });
   assert.deepEqual(badge(-10), { text: '기한 지남', sr: '기한이 10일 지남', tone: 'danger' });
   assert.deepEqual(badge(-2, '마감'), { text: '마감 지남', sr: '마감이 2일 지남', tone: 'danger' });
@@ -1460,15 +1461,15 @@ console.log('round 4 wiring checks ok');
   // 7. The fold goes one step at a time and measures after each. The last step stays only when it brings the first
   // to-do into the first screenful, or one more of the date and the amount than the step before it showed.
   assert.match(fit, /const fits = \(part\) => !part \|\| !part\.getClientRects\(\)\.length \|\| part\.getBoundingClientRect\(\)\.bottom \+ window\.scrollY <= room \+ 0\.5;/);
-  assert.match(fit, /if \(fits\(key\)\) return;\s*fold\(1\);\s*if \(fits\(key\)\) return;\s*(?:\/\/[^\n]*\n\s*)*const inView = \(\) => \[\.\.\.document\.querySelectorAll\('\.value, \.unsure'\)\]\.filter\(fits\)\.length;\s*const had = inView\(\);\s*fold\(2\);\s*if \(!fits\(key\) && inView\(\) === had\) fold\(1\);$/);
+  assert.match(fit, /if \(fits\(key\)\) return;\s*fold\(1\);\s*if \(fits\(key\) \|\| shown !== 'result'\) return;\s*(?:\/\/[^\n]*\n\s*)*const inView = \(\) => \[\.\.\.document\.querySelectorAll\('\.value, \.unsure'\)\]\.filter\(fits\)\.length;\s*const had = inView\(\);\s*fold\(2\);\s*const settled = WIDE\.matches && \$\('scam'\)\.hidden && \$\('retake'\)\.hidden;\s*if \(!settled && !fits\(key\) && inView\(\) === had\) fold\(1\);$/); // round 6: not taken back on a plain result in a wide window
   // what each step takes out of sight is still read where it is (.sr-only), and the last step is a class of its own
   assert.match(fit, /page\.classList\.toggle\('tight', step > 0\);\s*page\.classList\.toggle\('tighter', step > 1\);/);
-  assert.match(fit, /querySelectorAll\('\.tile \.badge, #actions-title'\)\.forEach\(\(part\) => part\.classList\.toggle\('sr-only', step > 1\)\);/);
+  assert.match(fit, /querySelectorAll\('\.tile \.badge:not\(\.urgent\), #actions-title'\)\.forEach\(\(part\) => part\.classList\.toggle\('sr-only', step > 1\)\);/); // round 6: all but "오늘까지"·"내일까지"
   // the marks are not lost to the eye: the same ones are drawn under the to-dos, kept from screen readers (the ones
   // in the tiles are read), shown on the last step only, and gone with the paper
   assert.match(html, /<ol id="actions"[^>]*><\/ol>\s*<\/section>\s*(?:<!--[\s\S]*?-->\s*)?<div id="marks" class="marks" aria-hidden="true"><\/div>\s*<dl class="facts">/);
-  assert.match(fn('draw'), /\$\('marks'\)\.replaceChildren\(\.\.\.\[\.\.\.document\.querySelectorAll\('\.tile'\)\]\.filter\(\(tile\) => tile\.querySelector\('\.badge'\)\)\.map\(/);
-  assert.match(fn('draw'), /row\.append\(el\('span', 't-label', tile\.firstElementChild\.textContent\), \.\.\.\[\.\.\.tile\.querySelectorAll\('\.badge'\)\]\.map\(\(mark\) => mark\.cloneNode\(true\)\)\);/);
+  assert.match(fn('draw'), /\$\('marks'\)\.replaceChildren\(\.\.\.\[\.\.\.document\.querySelectorAll\('\.tile'\)\]\.filter\(\(tile\) => tile\.querySelector\('\.badge:not\(\.urgent\)'\)\)\.map\(/);
+  assert.match(fn('draw'), /row\.append\(el\('span', 't-label', tile\.firstElementChild\.textContent\), \.\.\.\[\.\.\.tile\.querySelectorAll\('\.badge:not\(\.urgent\)'\)\]\.map\(\(mark\) => mark\.cloneNode\(true\)\)\);/);
   assert.ok(fn('draw').indexOf("$('marks')") > fn('draw').indexOf('renderGlance(d)'), 'the copy is made from the marks just drawn');
   assert.match(fn('wipe'), /\['actions', 'marks', 'checks'\]\.forEach\(\(id\) => \$\(id\)\.replaceChildren\(\)\);/);
   assert.match(css, /\.marks \{ display: none; \}\s*\.tighter \.marks \{ display: block;/);
@@ -1485,3 +1486,36 @@ console.log('round 4 wiring checks ok');
   assert.equal((js.match(/addEventListener\('popstate'/g) || []).length, 1);
 }
 console.log('round 5 wiring checks ok');
+
+// ---- review fixes (round 6): a low window on its side, and the urgent day count on a folded result ----
+{
+  const { readFileSync } = await import('node:fs');
+  const read = (f) => readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8');
+  const css = read('style.css'), js = read('app.js');
+  const fn = (name) => { const at = js.indexOf(`function ${name}(`); assert.ok(at >= 0, name); return js.slice(at, js.indexOf('\n}\n', at)); };
+  const fit = fn('fitBar');
+
+  // 7. One query says what a low window on its side is, the same in the style sheet and in the script. There the last
+  // step is the layout: its rules give up height only (the top padding, the line height of the title and of a value),
+  // and the script never takes the step back, so the height alone decides and a pixel does not turn it over.
+  const query = js.match(/const WIDE = window\.matchMedia\('([^']+)'\);/)[1];
+  assert.equal(query, '(min-width: 35.5em)'); // 568px at the default font size: the width the layout is promised from. No height in it: a height edge would be a place to flip
+  const low = css.match(new RegExp(`@media ${query.replace(/[()]/g, '\\$&')} \\{\\n([\\s\\S]*?)\\n\\}\\n`));
+  assert.ok(low, 'the same query in style.css');
+  assert.match(low[1], /^  \.tighter \{ --lh-value: 1\.17; \}[^\n]*\n  \.tighter \.top, \.tighter #result \{ padding-top: 0; \}\n  \.tighter \.result-title \{ line-height: 1\.2; \}\n  \.tighter \.top \.ico \{ height: 1\.25em; \}[^\n]*\n  \.tighter \.tile:not\(\.is-unsure\), \.tighter \.block \{ border-top-width: 2px; \}[^\n]*$/);
+  // the gaps the last step gave up in round 5 stay given up: either one back and the first to-do is past 280px again
+  assert.match(css, /\.tighter \.block \{ margin-top: 0; border-top: var\(--bw\) solid var\(--line\); \}\n\.tighter \.todo \{ margin-top: 0; \}/);
+  assert.match(css, /--lh-value: 1\.25;/); assert.match(css, /\.value \{[^}]*line-height: var\(--lh-value\);/);
+  assert.equal((fit.match(/fold\(1\);/g) || []).length, 2, 'one way back from the last step, and only outside a low window');
+  assert.match(fit, /const settled = WIDE\.matches && \$\('scam'\)\.hidden && \$\('retake'\)\.hidden;\s*if \(!settled && !fits\(key\) && inView\(\) === had\) fold\(1\);$/); // under a warning the step still has to earn its place
+  assert.match(fit, /fold\(1\);\s*if \(fits\(key\) \|\| shown !== 'result'\) return;/); // the last step is a result's: no other screen is left in it where nothing takes it back
+
+  // 49. "오늘까지" and "내일까지" never leave the tile: the fold does not hide that mark and makes no copy of it; on the
+  // last step the one mark moves up before the date (with the space it was drawn behind, and back the same way).
+  // Nothing in the fold takes a mark away from a screen reader: the day count is read once, where it is seen.
+  assert.match(fn('renderGlance'), /el\('span', `badge \$\{badge\.tone\}\$\{d\.due\.dday === 0 \|\| d\.due\.dday === 1 \? ' urgent' : ''\}`\);/);
+  assert.match(fit, /querySelectorAll\('\.tile \.urgent'\)\.forEach\(\(mark\) => \{[^\n]*\n\s*const value = mark\.parentElement\.querySelector\('\.value'\), up = mark\.nextElementSibling === value;\s*if \(up !== step > 1\) \{ if \(up\) value\.after\(mark\.nextSibling, mark\); else value\.before\(mark, mark\.previousSibling\); \}/);
+  assert.ok(!/aria-hidden|setAttribute|\.remove(Child)?\(/.test(fit), 'the fold hides nothing from a screen reader');
+  assert.match(css, /\.tighter \.tile \.urgent \{ min-height: 0; padding: 0; border: 0; background: none; line-height: 1; \}/);
+}
+console.log('round 6 wiring checks ok');

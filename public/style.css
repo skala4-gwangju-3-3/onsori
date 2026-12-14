@@ -35,6 +35,7 @@
   --fs-title: 1.5rem;
   --fs-display: 1.75rem;
   --fs-value: 2.25rem; /* due date and amount: the largest text on the result screen at every text size (no width cap; a long amount wraps between its thousands groups instead, and a group that still does not fit is scaled to its line by app.js) */
+  --lh-value: 1.25;
   --lh-body: 1.6;
   --lh-tight: 1.35;
   --fw-body: 500;
@@ -208,7 +209,9 @@ main > section { padding-block: var(--s-3) var(--s-6); }
 /* The last step, on a result that still does not show the first to-do (or the amount) on the first screenful
    (app.js adds .tighter): the D-day and verification marks leave the tiles for a row of their own under the to-dos
    (.marks), the label of the to-dos goes out of sight (both still read in place, .sr-only), and the tiles and the
-   list give up the gaps they had left. The list starts under a line of its own, like a tile. */
+   list give up the gaps they had left. The list starts under a line of its own, like a tile.
+   "오늘까지" and "내일까지" stay in the tile: app.js moves the mark up beside the label, before the date, and here it
+   gives up its pill so that it fits on that line. */
 .tile .badge.sr-only { position: absolute; min-height: 0; margin: -1px; padding: 0; border: 0; } /* named this closely because a badge's own rules (its box, the wider edge of a warning) would otherwise outweigh .sr-only and leave a box to scroll to */
 .tighter .tile { padding-block: 0; line-height: var(--lh-tight); } /* the line of a label is as high as the label, not as a line of body text */
 .tighter .block { margin-top: 0; border-top: var(--bw) solid var(--line); }
@@ -216,6 +219,20 @@ main > section { padding-block: var(--s-3) var(--s-6); }
 .marks { display: none; }
 .tighter .marks { display: block; margin-top: var(--s-3); }
 .marks p { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s-2); }
+.tighter .tile .urgent { min-height: 0; padding: 0; border: 0; background: none; line-height: 1; }
+/* The last step in a wide window (a phone on its side: 568px or more at the default font size; em here is the
+   browser's font size; the same query as WIDE in app.js). No layout brings the first to-do up beside the values: a
+   date with its year alone fills the line. So the step takes the height it still can: the title shares the top line
+   with the settings button, a value's line is as high as its digits need, and the rules between the rows and the
+   settings button keep one height in every theme. Decided here, by the width alone: on a plain result app.js does
+   not take this step back, so the height of the window never turns the layout over. */
+@media (min-width: 35.5em) {
+  .tighter { --lh-value: 1.17; } /* the least that keeps the line boxes of the two values apart (their font's own height is 1.19) */
+  .tighter .top, .tighter #result { padding-top: 0; }
+  .tighter .result-title { line-height: 1.2; }
+  .tighter .top .ico { height: 1.25em; } /* the folded settings button is its 44px whatever the width of its edge */
+  .tighter .tile:not(.is-unsure), .tighter .block { border-top-width: 2px; } /* dividers, not the edge of a control: 2px with "대비 더 높게" too */
+}
 
 /* ---- Type ---- */
 .t-display { font-size: var(--fs-display); line-height: var(--lh-tight); font-weight: var(--fw-heavy); text-wrap: balance; }
@@ -342,7 +359,7 @@ main > section { padding-block: var(--s-3) var(--s-6); }
 .tile dt { display: inline; margin-right: var(--s-3); font-size: var(--fs-body); line-height: var(--lh-tight); font-weight: var(--fw-heavy); color: var(--text-sub); }
 .tile dd { display: inline; word-spacing: 0.4em; } /* the gap between the value and its badges is a space, so nothing is indented after a wrap */
 .tile.is-unsure { border-top: var(--bw-strong) dashed var(--danger); }
-.value { position: relative; display: inline-block; max-width: 100%; font-size: var(--fs-value); line-height: 1.25; font-weight: var(--fw-heavy); font-variant-numeric: tabular-nums; letter-spacing: 0; word-spacing: 0; vertical-align: baseline; }
+.value { position: relative; display: inline-block; max-width: 100%; font-size: var(--fs-value); line-height: var(--lh-value); font-weight: var(--fw-heavy); font-variant-numeric: tabular-nums; letter-spacing: 0; word-spacing: 0; vertical-align: baseline; }
 /* badges: D-day and verification marks. neutral (plain), ok (check), warning (dashed + triangle), danger (thick + octagon) */
 .badge { position: relative; display: inline-flex; align-items: center; gap: var(--s-1); max-width: 100%; min-height: 2.25rem; margin-block: var(--s-1); padding: var(--s-1) var(--s-3); border: var(--bw) solid var(--line); border-radius: var(--r-pill); background: var(--surface); color: var(--text); font-size: var(--fs-note); line-height: var(--lh-tight); font-weight: var(--fw-heavy); word-spacing: 0; vertical-align: middle; }
 .badge .ico { width: 1.25em; height: 1.25em; stroke-width: 2.6; }

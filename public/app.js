@@ -569,7 +569,7 @@ function renderGlance(d) {
     due.append(value);
     const badge = onsoriDdayBadge(d.due.dday, label);
     if (badge) {
-      const b = el('span', `badge ${badge.tone}`);
+      const b = el('span', `badge ${badge.tone}${d.due.dday === 0 || d.due.dday === 1 ? ' urgent' : ''}`); // today or tomorrow: never folded out of sight (fitBar)
       if (BADGE_ICON[badge.tone]) b.innerHTML = icon(BADGE_ICON[badge.tone]);
       const text = el('span', '', badge.text);
       text.setAttribute('aria-hidden', 'true'); // "D-10" is read as "10일 남음" instead
@@ -631,9 +631,9 @@ function draw(d) {
   else { $('glance-due').replaceChildren(); $('glance-amount').replaceChildren(); $('glance').hidden = true; }
   // The marks beside the date and the amount once more, each row behind its label: for the eye only, and shown only
   // on a screen folded to its last step, where the ones in the tiles are out of sight (fitBar)
-  $('marks').replaceChildren(...[...document.querySelectorAll('.tile')].filter((tile) => tile.querySelector('.badge')).map((tile) => {
+  $('marks').replaceChildren(...[...document.querySelectorAll('.tile')].filter((tile) => tile.querySelector('.badge:not(.urgent)')).map((tile) => {
     const row = el('p');
-    row.append(el('span', 't-label', tile.firstElementChild.textContent), ...[...tile.querySelectorAll('.badge')].map((mark) => mark.cloneNode(true)));
+    row.append(el('span', 't-label', tile.firstElementChild.textContent), ...[...tile.querySelectorAll('.badge:not(.urgent)')].map((mark) => mark.cloneNode(true)));
     return row;
   }));
   $('actions').replaceChildren(...v.actions.map((t) => keepNumbers(document.createElement('li'), t, v.phone)));
@@ -717,9 +717,12 @@ setInterval(refreshToday, 60000); // a result left open over midnight
 //   1  the header folds into the corner and gaps shrink (style.css, .tight); the service name and the words of the
 //      verification marks go out of sight but stay readable (.sr-only)
 //   2  a result only (.tighter): the marks beside the date and the amount and the label of the to-dos go out of sight
-//      too, still read where they are; the eye finds the same marks under the to-dos (draw, #marks)
+//      too, still read where they are; the eye finds the same marks under the to-dos (draw, #marks). "오늘까지" and
+//      "내일까지" are not among them: the mark moves up beside the label, in sight and read once. (A deadline that has
+//      passed is said by the first to-do, which this step is there to bring up.)
 // Measured unfolded first, so the answer does not depend on the last one.
 const bar = document.querySelector('.actionbar');
+const WIDE = window.matchMedia('(min-width: 35.5em)'); // room for a date with its year on one line (568px at the default font size): a phone on its side; the same query as in style.css
 const firstScreen = () => ({ home: $('shoot'), loading: $('b-cancel'), consent: $('b-consent-yes'), result: $('actions').firstElementChild }[shown] || null);
 let foldWidth = 0;
 function fitBar() {
@@ -728,7 +731,11 @@ function fitBar() {
     page.classList.toggle('tight', step > 0);
     page.classList.toggle('tighter', step > 1);
     document.querySelectorAll('.brand, .tile .chip-text, .facts .chip-text').forEach((part) => part.classList.toggle('sr-only', step > 0)); // not the copies in #marks: those keep their words
-    document.querySelectorAll('.tile .badge, #actions-title').forEach((part) => part.classList.toggle('sr-only', step > 1));
+    document.querySelectorAll('.tile .badge:not(.urgent), #actions-title').forEach((part) => part.classList.toggle('sr-only', step > 1));
+    document.querySelectorAll('.tile .urgent').forEach((mark) => { // with the space it was drawn behind, so the way back is exact
+      const value = mark.parentElement.querySelector('.value'), up = mark.nextElementSibling === value;
+      if (up !== step > 1) { if (up) value.after(mark.nextSibling, mark); else value.before(mark, mark.previousSibling); }
+    });
   };
   // Parts drawn since the last time (a new day's marks) take the fold as it is before anything is measured: left
   // unfolded for that moment they would push the page down under a reader.
@@ -756,13 +763,16 @@ function fitBar() {
   const fits = (part) => !part || !part.getClientRects().length || part.getBoundingClientRect().bottom + window.scrollY <= room + 0.5;
   if (fits(key)) return;
   fold(1);
-  if (fits(key)) return;
-  // The last step stays only for what it brings into the first screenful: the first to-do, or one more of the due
-  // date and the amount (or of the marks that say one is not certain). Where it brings neither, nothing is given up.
+  if (fits(key) || shown !== 'result') return;
+  // The last step, on a result. For a plain one (no warning above the title) in a wide window it is the layout
+  // (style.css) and stays whatever it measures, so a pixel of height never turns it back. Elsewhere it stays only
+  // for what it brings into the first screenful: the first to-do, or one more of the due date and the amount (or of
+  // the marks that say one is not certain).
   const inView = () => [...document.querySelectorAll('.value, .unsure')].filter(fits).length;
   const had = inView();
   fold(2);
-  if (!fits(key) && inView() === had) fold(1);
+  const settled = WIDE.matches && $('scam').hidden && $('retake').hidden;
+  if (!settled && !fits(key) && inView() === had) fold(1);
 }
 window.addEventListener('resize', fitBar);
 // Anything else that changes how much room the text takes (a guidance line that wraps, the browser's own font size):
