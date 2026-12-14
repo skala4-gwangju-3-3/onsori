@@ -1,0 +1,276 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "온소리 시스템 구성도",
+    "locale": "ko",
+    "quality_profile": "showcase",
+    "viewBox": [
+      1800,
+      680
+    ],
+    "legend": {
+      "mode": "auto",
+      "entries": {
+        "frontend": {
+          "label": "휴대폰 브라우저 안"
+        },
+        "backend": {
+          "label": "서버 코드"
+        },
+        "security": {
+          "label": "요청 제한"
+        },
+        "cloud": {
+          "label": "Vercel 플랫폼"
+        },
+        "external": {
+          "label": "외부 AI API"
+        }
+      }
+    }
+  },
+  "components": [
+    {
+      "id": "frame",
+      "type": "frontend",
+      "label": "촬영 판정",
+      "sublabel": "frame.js · 기기 안에서만",
+      "pos": [
+        40,
+        140
+      ],
+      "size": [
+        190,
+        72
+      ]
+    },
+    {
+      "id": "core",
+      "type": "frontend",
+      "label": "화면 규칙",
+      "sublabel": "core.js · 주의·위험이면 고정 문구",
+      "pos": [
+        40,
+        280
+      ],
+      "size": [
+        250,
+        72
+      ]
+    },
+    {
+      "id": "speech",
+      "type": "frontend",
+      "label": "음성·신호음·진동",
+      "sublabel": "브라우저 API · 기기 음성 먼저",
+      "pos": [
+        40,
+        450
+      ],
+      "size": [
+        230,
+        72
+      ]
+    },
+    {
+      "id": "app",
+      "type": "frontend",
+      "label": "화면·사진 준비",
+      "sublabel": "app.js · 동의 · 1600px JPEG",
+      "pos": [
+        420,
+        266
+      ],
+      "size": [
+        230,
+        100
+      ]
+    },
+    {
+      "id": "static",
+      "type": "cloud",
+      "label": "정적 파일 public/",
+      "sublabel": "보안 헤더(CSP 등)",
+      "pos": [
+        870,
+        90
+      ],
+      "size": [
+        240,
+        72
+      ]
+    },
+    {
+      "id": "fn",
+      "type": "backend",
+      "label": "서버 함수 /api/analyze",
+      "sublabel": "요청 검사 · 원문 대조 · 가림",
+      "pos": [
+        870,
+        266
+      ],
+      "size": [
+        240,
+        100
+      ]
+    },
+    {
+      "id": "mem",
+      "type": "security",
+      "label": "요청 제한",
+      "sublabel": "IP별 요청 시각 · 서버 메모리",
+      "pos": [
+        870,
+        450
+      ],
+      "size": [
+        240,
+        72
+      ]
+    },
+    {
+      "id": "log",
+      "type": "cloud",
+      "label": "서버 로그",
+      "sublabel": "응답 코드·시간·오류 종류",
+      "pos": [
+        1150,
+        450
+      ],
+      "size": [
+        220,
+        72
+      ]
+    },
+    {
+      "id": "claude",
+      "type": "external",
+      "label": "Anthropic API",
+      "sublabel": "Claude Sonnet 5.5",
+      "pos": [
+        1550,
+        266
+      ],
+      "size": [
+        200,
+        100
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "휴대폰 브라우저",
+      "wraps": [
+        "frame",
+        "core",
+        "speech",
+        "app"
+      ],
+      "pad": 40
+    },
+    {
+      "kind": "region",
+      "label": "Vercel",
+      "wraps": [
+        "static",
+        "fn",
+        "mem",
+        "log"
+      ],
+      "pad": 40
+    }
+  ],
+  "connections": [
+    {
+      "id": "app-frame",
+      "from": "app",
+      "to": "frame",
+      "label": "0.25초마다 화면",
+      "fromSide": "top",
+      "toSide": "right"
+    },
+    {
+      "id": "app-core",
+      "from": "app",
+      "to": "core",
+      "label": "보일 것·읽을 말",
+      "fromSide": "left",
+      "toSide": "right"
+    },
+    {
+      "id": "app-speech",
+      "from": "app",
+      "to": "speech",
+      "label": "낭독·신호음",
+      "fromSide": "bottom",
+      "toSide": "right"
+    },
+    {
+      "id": "static-app",
+      "from": "static",
+      "to": "app",
+      "label": "HTML·JS·CSS",
+      "fromSide": "left",
+      "toSide": "top",
+      "labelSegment": 0,
+      "labelDx": 60
+    },
+    {
+      "id": "app-fn",
+      "from": "app",
+      "to": "fn",
+      "label": "POST 사진(JPEG)",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "fn-app",
+      "from": "fn",
+      "to": "app",
+      "label": "검증하고 가린 JSON",
+      "variant": "emphasis",
+      "fromSide": "left",
+      "toSide": "right",
+      "labelDy": 26
+    },
+    {
+      "id": "fn-claude",
+      "from": "fn",
+      "to": "claude",
+      "label": "사진 + 지시",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left",
+      "labelDy": 26
+    },
+    {
+      "id": "claude-fn",
+      "from": "claude",
+      "to": "fn",
+      "label": "JSON 스키마 출력",
+      "fromSide": "left",
+      "toSide": "right"
+    },
+    {
+      "id": "fn-mem",
+      "from": "fn",
+      "to": "mem",
+      "label": "IP당 10분 10건",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "fn-log",
+      "from": "fn",
+      "to": "log",
+      "label": "사진·글은 안 남김",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top"
+    }
+  ]
+}
