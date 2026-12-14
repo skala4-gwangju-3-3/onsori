@@ -2,7 +2,7 @@
 // Each numbered block fails if the rule it names is removed from pipeline.js.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { prepare, toX, reread, RULES } from '../ondevice/pipeline.js';
+import { prepare, toX, reread, RULES, CAUTION } from '../ondevice/pipeline.js';
 import { assemble } from '../api/analyze.js';
 const rulesFile = JSON.parse(readFileSync(new URL('../ondevice/scam_rules.json', import.meta.url), 'utf8'));
 const T = '2026-12-14';
@@ -204,7 +204,12 @@ const paperMarket = prepare(L(['가람마켓 안내문', '판매자 전용 결�
 assert.equal(levelOf(paperMarket, { signals: ['money_request'], scam_quote: '여기로 입금하시면 바로 발송됩니다' }), 'high', 'paper too');
 assert.equal(levelOf(paperMarket, { signals: ['money_request'] }), 'low');
 assert.equal(levelOf(family, { signals: [], scam_quote: null, kind: 'paper' }), 'high', 'in a text message the model cannot lower a rule warning');
-assert.equal(levelOf(market, { signals: ['impersonation'], scam_quote: '여기로 입금하시면 바로 발송됩니다' }), 'low', 'the quote must show a request of the signal it backs');
+assert.equal(levelOf(paperMarket, { signals: ['impersonation'], scam_quote: '여기로 입금하시면 바로 발송됩니다' }), 'low', 'on paper the quote must show a request of the signal it backs');
+// ...in a text any request shape in the quote is enough (the model sees excuses the rules do not know)
+assert.equal(levelOf(market, { signals: ['impersonation'], scam_quote: '여기로 입금하시면 바로 발송됩니다' }), 'high');
+// ...but a short quote cannot bring back a request the whole text shows as a warning
+const warnText = prepare(L(['[Web발신]', '[가람은행] 앱 설치 요구는 무조건 거절하세요']), T);
+assert.equal(levelOf(warnText, { signals: ['app_install'], scam_quote: '앱 설치' }), 'low');
 assert.equal(levelOf(market, { signals: ['money_request'], scam_quote: '여기로입금하시면  바로발송됩니다' }), 'high', 'spaces do not matter in the match');
 // ...a real bill (labelled amount or due date) asks for payment by nature, so a model-only raise on it is not trusted
 const gasBill = prepare(L(['가람가스 요금 고지서', '청구금액 42,000원', '납부기한 2026.12.25', '가상계좌로 입금 바랍니다']), T);
@@ -230,7 +235,44 @@ assert.ok(Date.now() - t0 < 1000, `${Date.now() - t0}ms`);
 // ...and every situation a rule names exists, and every request is either alone or paired (a typo would break every reading)
 for (const a of rulesFile.scam.ask) assert.ok(a.alone || (a.with && a.with.every((n) => n in rulesFile.scam.situation)), a.source);
 
+// 26) Rules v7, two levels. '주의': any request shape in a text, no situation needed; the amount and due date stay and one
+//     line of ours comes first. '위험' stays request x situation. Completed notices, warnings and a family member's
+//     "send me your account number" are no request.
+const textOf = (...rows) => assemble(toX(prepare(L(['[Web발신]', ...rows]), T), null), null, T);
+const cautioned = (r) => r.scam.level === 'low' && r.actions[0] === CAUTION;
+for (const m of ['가람몰 판매자입니다. 아래 계좌로 입금해 주세요', '물품 대금은 이 계좌로 보내 주세요', '아래 링크 눌러서 확인 부탁드립니다', '텔레그램 아이디로 연락 주세요',
+  '배송비 3,000원 결제 후 받으실 수 있어요', '카드 발급 완료. 본인이 아니시면 고객센터로 연락 주세요']) assert.ok(cautioned(textOf(m)), m);
+for (const m of ['엄마 용돈 30만원 보냈어요', '[가람은행] 50,000원 입금되었습니다', '가람페이 결제 완료 23,500원', '엄마 계좌번호 좀 불러줘 선물 보내게', '아들 계좌 좀 보내줘 용돈 넣게',
+  '[가람은행] 인증번호 [123456] 타인에게 절대 알려주지 마세요', '[가람증권] 인증번호 [482913]를 입력해 주세요', '앱 설치 요구는 무조건 거절하세요',
+  '검찰은 절대 현금 전달을 요구하지 않습니다']) assert.deepEqual([textOf(m).scam.level, textOf(m).actions.includes(CAUTION)], ['low', false], m);
+const shopText = textOf('[가람학원] 1월 수강료 120,000원은 12월 31일까지', '이 계좌로 보내 주세요');
+assert.ok(cautioned(shopText)); assert.equal(shopText.status, 'check', "'주의' hides nothing: the amount stays, as 'check'");
+// ...but a bill (labelled amount or due date) asks for payment by nature, sent by text or printed with a clock time ('오전 9:00')
+assert.ok(!textOf('[가람가스] 청구금액 42,000원', '납부기한 2026.12.25', '기한 내 납부해 주세요').actions.includes(CAUTION));
+assert.ok(!assemble(toX(prepare(L(['가람가스 요금 고지서', '청구금액 42,000원', '납부기한 2026.12.25', '상담시간 오전 9:00', '기한 내 납부해 주세요']), T), null), null, T).actions.includes(CAUTION));
+// ...done or plain mentions of cash are no request ('인출 완료', '돈 준비 다 했어'); a cash request goes on ('인출해서', '찾아서')
+for (const m of ['현금 인출 완료되었습니다', '세뱃돈 준비 다 했어?']) assert.ok(!textOf(m).actions.includes(CAUTION), m);
+// ...the account-number exception is for '보내' only, and a conditional ('않을 경우') is no warning text
+for (const m of ['대출 승인. 안내드린 계좌 이체 바랍니다', '투자 수익 출금하려면 지정 계좌 송금 필요합니다', '보안 앱 설치하지 않을 경우 계좌가 정지됩니다']) assert.equal(textOf(m).scam.level, 'high', m);
+// ...the five common shapes v6 missed are '위험' again (cash handed to an agent, all money withdrawn, a kidnapping threat, a code, a security card)
+for (const m of ['사이버수사대입니다. 현금으로 찾아서 방문하는 직원에게 전달하세요', '금융감독원입니다. 돈을 모두 인출해서 준비해 두세요', '당신 딸을 데리고 있다. 2천만원 보내지 않으면 못 본다',
+  '휴대폰으로 간 인증번호 알려주시겠어요?', '보안카드 번호를 입력해 주셔야 합니다']) assert.equal(textOf(m).scam.level, 'high', m);
+// ...a charge or card the reader may not know, with a number to call, is '위험' (server prompt: "카드 발급처럼 모르는 거래")
+assert.equal(textOf('[가람몰] 결제 완료 39,800원. 주문하신 적 없으면 1600-1234 로 전화 주세요').scam.level, 'high');
+// P9: a chat bubble wraps a request over lines; a text is read as one stream
+assert.equal(textOf('고객님 휴대폰 인증번호', '알려주세요').scam.level, 'high');
+// P3: 정지·미수령 count near an account, card, customs, name or service word; 폐기·반송 only with a parcel or mail word
+for (const m of ['엘리베이터 운행 정지 안내. 문의 02-123-4567', '[가람약국] 유효기간 지난 약은 폐기해 드려요. 문의 02-123-4567', '[가람센터] 반송 서류 안내 문의 02-123-4567'])
+  assert.equal(textOf(m).scam.level, 'low', m);
+for (const m of ['[가람카드] 카드 사용이 정지될 예정입니다. 문의 02-123-4567', '[가람택배] 미수령 시 반송 후 폐기됩니다. 문의 070-4000-1234']) assert.equal(textOf(m).scam.level, 'high', m);
+// P4: a bill sent by text (labelled amount or due date) asks for payment by nature; the model alone cannot raise it
+const billSms = prepare(L(['[Web발신]', '[가람가스] 청구금액 42,000원', '납부기한 2026.12.25', '기한 내 납부해 주세요']), T);
+assert.equal(levelOf(billSms, { signals: ['money_request'], scam_quote: '기한 내 납부해 주세요' }), 'low');
+// P5: with no bill word, the rules alone call a '원' amount with '까지' "기타" and only ask to check it
+const dues = assemble(toX(prepare(L(['회비 120,000원', '2026.12.31 까지 입금']), T), null), null, T);
+assert.deepEqual([dues.doc_type, dues.status], ['기타', 'check']);
+
 // 25) The page switches to the on-device wording through one line of public/app.js; this pins that line word for word
 assert.ok(readFileSync(new URL('../public/app.js', import.meta.url), 'utf8').includes('const ONDEVICE = window.onsoriOnDevice === true;'));
 
-console.log(`ondevice checks ok: 25 blocks, hard bills confirmed ${said}/12, none wrong`);
+console.log(`ondevice checks ok: 26 blocks, hard bills confirmed ${said}/12, none wrong`);

@@ -1,0 +1,6 @@
+# holdout 파일이 규칙을 보기 전에 쓴 그대로인지 확인하는 값. 확인: shasum -a 256 -c 가 아니라 아래 두 명령의 출력과 대조한다.
+# holdout.tsv: 규칙 v6를 짜기 전에 파일 전체의 값(8159908433ef…)을 저장소 밖 작업 기록에 남겼다. 그 뒤 머리줄(1행)의 작업 이름만 바꿨으므로
+#   문장 줄의 값을 적는다. tail -n +2 holdout.tsv | shasum -a 256
+a7e1ad4be7001fc5d60d9d12ae9c5328407bcd96454025aeb9fa795bf41c2eb9  holdout.tsv (2행부터)
+# holdout2.tsv: 규칙 v7을 짜기 전에 쓰고 값을 남긴 뒤 고치지 않았다. shasum -a 256 holdout2.tsv
+31327fb8744f1ecb6d1dc4c90532d2a3d4639240b8110dc82a323687317e6505  holdout2.tsv

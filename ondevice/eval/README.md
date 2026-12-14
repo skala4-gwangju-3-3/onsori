@@ -16,7 +16,7 @@ EVAL_OUT=/path/to/results python3 ondevice/eval/selftest_score.py   # 채점 문
 | `eval_choice.mjs <52\|hard\|smish> [--android]` | 한 세트를 `prepare → 모델 → toX → assemble`로 돌려 `preds_*.json`을 만든다 |
 | `score_choice.py [--android]` | `ondevice/README.md` 측정 표의 '기준'으로 채점. 출하 조건('규칙만', '모델 있음') 중 하나라도 기준 미달이면 종료 코드 1 |
 | `hard_cases.mjs` | 손으로 쓴 고지서 6종(증명 때부터 있던 것: 이 저장소를 만들기 전 시제품 단계의 자료) |
-| `scam_text.mjs <문장 파일> [다른 판의 pipeline.js]`, `sets/scam_text/` | 글로 쓴 문장을 문자 화면으로 보고 규칙만으로 사기 판정. `learn.tsv`는 앞선 AI 점검 세 번과 스미싱 세트의 문자 글(규칙 v6를 짤 때 본 자료), `holdout.tsv`는 v6를 짜기 전에 쓰고 고치지 않은 사기 30·정상 30(규칙을 짠 같은 AI 에이전트가 씀) |
+| `scam_text.mjs <문장 파일> [다른 판의 pipeline.js]`, `sets/scam_text/` | 글로 쓴 문장을 문자 화면으로 보고 규칙만으로 사기 판정. `learn.tsv`는 앞선 AI 점검 세 번과 스미싱 세트의 문자 글(규칙 v6를 짤 때 본 자료), `holdout.tsv`는 v6를 짜기 전에 쓰고 고치지 않은 사기 30·정상 30(규칙을 짠 같은 AI 에이전트가 씀), `holdout2.tsv`는 v7을 짜기 전에 쓰고 고치지 않은 사기 40·정상 40(같은 AI 에이전트가 씀), `holdout.sha256`은 두 holdout의 해시. 출력은 등급별(놓침·주의·위험, 정상의 괜한 주의·괜한 위험) |
 | `results/score.txt`, `results/score_android.txt` | `ondevice/README.md` 측정 표의 숫자를 옮겨 온 채점 결과(애플, 안드로이드 흉내). 다시 재면 `EVAL_OUT` 폴더에 같은 이름으로 생긴다 |
 
 **평가 자료는 모두 가상 자료다.** 스미싱 세트의 회사 이름·주소·전화번호는 사기 예시로 지어낸 것이니 그 주소에 접속하거나 번호로 연락하지 말 것.
