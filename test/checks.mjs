@@ -1,4 +1,4 @@
-// Self-check for the deterministic checks in api/analyze.js. Run: node test/checks.mjs
+// Self-checks for the server's checks (api/analyze.js) and the page's rules and wiring (public/). Run: npm test
 import assert from 'node:assert/strict';
 import handler, { amountMatches, dateMatches, dday, mask, assemble, todaySeoul, rateLimited, verifiedPhone } from '../api/analyze.js';
 
@@ -47,7 +47,7 @@ assert.ok(dis.actions.every((a) => !/\d/.test(a)));
 const scam = assemble({ ...base, scam_risk: { level: 'high', reasons: ['r'] } }, null, '2026-11-23');
 assert.equal(scam.phone, null); assert.ok(scam.scam.advice);
 const scam2 = assemble({ ...base, scam_risk: { level: 'high', reasons: ['문의 070-0000-1234'] }, contact_phone: { value: '070-0000-1234', evidence_quote: '070-0000-1234', confidence: 'high' } }, null, '2026-11-23');
-assert.equal(scam2.scam.reasons[0], '문의 ***-****-1234');
+assert.deepEqual(scam2.scam.reasons, []); // under scam risk nothing the model wrote comes back, masked or not
 const blurry = assemble({ ...base, image_quality: { ok: false, problem: 'p', retake_hint: '아래쪽이 잘렸어요.' } }, null, '2026-11-23');
 assert.equal(blurry.status, 'retake'); assert.equal(blurry.retake_hint, '아래쪽이 잘렸어요.');
 const late = assemble(base, null, '2026-12-12');
@@ -103,7 +103,7 @@ assert.equal(mismatch.how_to, '자동이체도 돼요.');
 assert.ok(mismatch.actions.every((a) => !/\d/.test(a)));
 assert.equal(assemble({ ...base, amount_krw: { value: 120000, evidence_quote: '12만원', confidence: 'high' } }, null, '2026-11-23').status, 'ok');
 const noAmount = assemble({ ...base, amount_krw: { value: null, evidence_quote: null, confidence: 'medium' } }, null, '2026-11-23');
-// round 2: a clean bill with no amount stays ok (a tax notice may print none); only a retake makes it uncertain
+// a clean bill with no amount stays ok (a tax notice may print none); only a retake makes it uncertain
 assert.equal(noAmount.status, 'ok'); assert.equal(noAmount.amount.certain, true); assert.ok(noAmount.actions.length);
 const noAmountBlur = assemble({ ...base, amount_krw: { value: null, evidence_quote: null, confidence: 'medium' }, image_quality: { ok: false, problem: 'p', retake_hint: 'h' } }, null, '2026-11-23');
 assert.equal(noAmountBlur.status, 'retake'); assert.equal(noAmountBlur.amount.certain, false);
@@ -113,7 +113,7 @@ assert.equal(assemble({ ...base, doc_type: '채용공고', amount_krw: { value: 
 const overdue = assemble({ ...base, actions: ['12월 10일까지 58,320원을 내세요.', '2026. 12. 10.까지 은행에 내세요.', '자동이체도 돼요.'],
   how_to_pay_or_apply: '12월 10일까지 은행에서 내세요. 자동이체도 돼요.' }, null, '2026-12-12');
 assert.deepEqual(overdue.actions, ['기한이 지났어요. 기관에 문의하세요.', '자동이체도 돼요.']);
-assert.equal(overdue.how_to, '자동이체도 돼요.'); // round 3: the fixed line lives in the to-do list only
+assert.equal(overdue.how_to, '자동이체도 돼요.'); // the fixed line lives in the to-do list only
 assert.deepEqual(assemble(base, null, '2026-11-23').actions, ['a']);
 
 // scam medium: no call, a milder warning
@@ -146,16 +146,16 @@ res = await call('twice', [503, 503, 200]);
 assert.equal(res.code, 502); assert.equal(sent.length, 2);
 globalThis.fetch = realFetch;
 if (env === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = env;
-console.log('checks ok');
+console.log('server checks ok');
 
-// ---- round 2 (re-verification inputs) ----
+// ---- server: yearless dates, the verified contact, phone shapes, overdue sentences, the shared deadline ----
 {
   const { dateMatches: dm, mentionsDate, mask: mk, verifiedPhone: vp, assemble: as, post } = await import('../api/analyze.js');
-  // 1. yearless dates only vouch for the next occurrence within a year, and fractions are not dates
+  // yearless dates only vouch for the next occurrence within a year, and fractions are not dates
   assert.equal(dm('2025-12-10', '12/10까지', '2026-11-30'), false);
   assert.equal(dm('2026-12-10', '12/10까지', '2026-11-30'), true);
   assert.equal(dm('2027-01-10', '1월 10일', '2026-11-30'), true);
-  assert.equal(dm('2026-11-15', '11월 15일', '2026-11-30'), true); // round 3: a recently passed yearless date stays passed
+  assert.equal(dm('2026-11-15', '11월 15일', '2026-11-30'), true); // a recently passed yearless date stays passed
   assert.equal(dm('2027-01-02', '1/2 페이지', '2026-11-30'), false);
   assert.equal(dm('2027-03-04', '3/4분기', '2026-11-30'), false);
   assert.equal(dm('2027-02-30', '2/30', '2026-11-30'), false);
@@ -169,7 +169,7 @@ console.log('checks ok');
   const y1 = as(yearless, null, '2026-11-30');
   assert.equal(y1.due.certain, false); assert.equal(y1.due.overdue, false); assert.equal(y1.status, 'check');
 
-  // 2. the verified contact survives masking whole
+  // the verified contact survives masking whole
   assert.equal(mk('문의 0507-1234-5678', '0507-1234-5678'), '문의 0507-1234-5678');
   assert.equal(mk('문의 +82-10-1234-5678', '+82-10-1234-5678'), '문의 +82-10-1234-5678');
   const c1 = as({ ...yearless, due_date: { value: '2026-12-10', evidence_quote: '2026.12.10', confidence: 'high' },
@@ -179,7 +179,7 @@ console.log('checks ok');
     contact_phone: { value: '+82-10-1234-5678', evidence_quote: '+82-10-1234-5678', confidence: 'high' } }, null, '2026-11-30');
   assert.equal(c2.phone, '+82-10-1234-5678');
 
-  // 3. phone shapes; trailing numbers are not absorbed
+  // phone shapes; trailing numbers are not absorbed
   assert.equal(vp('1600-0000 24시간', '고객센터 1600-0000 24시간 상담'), '1600-0000');
   assert.equal(vp('02-123-4567 09:00~18:00', '문의 02-123-4567 09:00~18:00'), '02-123-4567');
   assert.equal(vp('126', '국세청 126'), '126');
@@ -189,12 +189,12 @@ console.log('checks ok');
   { const t = Date.now(); mk('a-'.repeat(10000) + 'b', null, true); mk('a-'.repeat(10000)); assert.ok(Date.now() - t < 300, 'link regex must stay linear'); }
   assert.equal(vp('010-1234-5678', '문의 010-1234-5679'), null);
 
-  // 4. full-width digits count as digits in the uncertain-number filter
+  // full-width digits count as digits in the uncertain-number filter
   const fw = as({ ...yearless, due_date: { value: '2026-12-10', evidence_quote: '2026.12.10', confidence: 'high' },
     amount_krw: { value: 5000, evidence_quote: '4,000원', confidence: 'high' }, actions: ['５,０００원을 내세요.', '기관에 문의하세요.'] }, null, '2026-11-30');
   assert.deepEqual(fw.actions, ['기관에 문의하세요.']);
 
-  // 5. overdue: only sentences about the due date (or "N일까지") are replaced; a later seizure date stays
+  // overdue: only sentences about the due date (or "N일까지") are replaced; a later seizure date stays
   assert.equal(mentionsDate('10일까지 내세요.', '2026-11-10'), true);
   assert.equal(mentionsDate('12.10까지 내세요.', '2026-12-10'), true);
   assert.equal(mentionsDate('12월 20일 이후 압류될 수 있어요.', '2026-12-10'), false);
@@ -203,14 +203,14 @@ console.log('checks ok');
     actions: ['11월 10일까지 5,000원을 내세요.', '10일까지 못 내면 연체료가 붙어요.', '12월 20일 이후 압류될 수 있어요.'] }, null, '2026-11-30');
   assert.equal(od.due.overdue, true);
   assert.deepEqual(od.actions, ['기한이 지났어요. 기관에 문의하세요.', '12월 20일 이후 압류될 수 있어요.']);
-  assert.equal(od.summary, 'S에서 보낸 공과금 고지서예요.'); // round 3: the fixed line is said once, in the to-do list
+  assert.equal(od.summary, 'S에서 보낸 공과금 고지서예요.'); // the fixed line is said once, in the to-do list
 
-  // 6. no amount on a clean tax notice: ok, to-dos kept
+  // no amount on a clean tax notice: ok, to-dos kept
   const tax = as({ ...yearless, doc_type: '세금·보험료', due_date: { value: '2026-12-10', evidence_quote: '2026.12.10', confidence: 'high' },
     amount_krw: { value: null, evidence_quote: null, confidence: 'high' } }, null, '2026-11-30');
   assert.equal(tax.status, 'ok'); assert.ok(tax.actions.length);
 
-  // 8. masking: no false links or IDs on amounts; scam links masked even without a path
+  // masking: no false links or IDs on amounts; scam links masked even without a path
   assert.equal(mk('요금은 www.kepco.co.kr 에서 확인'), '요금은 www.kepco.co.kr 에서 확인');
   assert.equal(mk('요금은 www.kepco.co.kr 에서 확인', null, true), '요금은 문자 속 링크 에서 확인');
   assert.equal(mk('사용량 123.kWh/월'), '사용량 123.kWh/월');
@@ -222,13 +222,13 @@ console.log('checks ok');
   assert.equal(mk('주민번호 991231–1234567'), '주민번호 991231-*******');
   assert.equal(mk('결제 bit.ly/3kQ9aZ'), '결제 문자 속 링크');
 
-  // 9. scam medium/high: phone numbers and links never reach the to-do list
+  // scam medium/high: phone numbers and links never reach the to-do list
   const sc = as({ ...yearless, scam_risk: { level: 'medium', reasons: ['r'] }, due_date: { value: null, evidence_quote: null, confidence: 'high' },
     amount_krw: { value: null, evidence_quote: null, confidence: 'high' }, doc_type: '등기·택배 안내',
     actions: ['070-1234-5678로 전화하세요.', 'dlv-kr.top 에서 신청하세요.', '1588-0000으로 확인하세요.'] }, null, '2026-11-30');
   assert.ok(sc.actions.every((a) => !/\d{3,}/.test(a) && !/dlv-kr/.test(a)), JSON.stringify(sc.actions));
 
-  // 7. shared deadline: with under 10 s left the retry is skipped
+  // shared deadline: with under 10 s left the retry is skipped
   const realFetch2 = globalThis.fetch; let calls = 0;
   globalThis.fetch = async () => { calls++; return new Response('{}', { status: 503 }); };
   calls = 0; await post('{}', Date.now() + 5000); assert.equal(calls, 1);
@@ -236,12 +236,12 @@ console.log('checks ok');
   await assert.rejects(post('{}', Date.now() - 1), { name: 'TimeoutError' });
   globalThis.fetch = realFetch2;
 }
-console.log('round 2 checks ok');
+console.log('server date and phone checks ok');
 
-// ---- round 3 (final verification inputs) ----
+// ---- server: short numbers, date windows, 원본 is not 원, the overdue line, linear 만 parsing ----
 {
   const { dateMatches: dm, mask: mk, verifiedPhone: vp, amountMatches: am, assemble: as } = await import('../api/analyze.js');
-  // 1. short-number fallback never verifies a fragment of a longer number
+  // short-number fallback never verifies a fragment of a longer number
   assert.equal(vp('0505-123-4567', '문의 0505-123-4567'), '0505-123-4567');
   assert.equal(vp('0503-1234-5678', '문의 0503-1234-5678'), '0503-1234-5678');
   assert.equal(vp('1577 - 1234', '문의 1577 - 1234'), null);
@@ -251,7 +251,7 @@ console.log('round 2 checks ok');
   assert.equal(vp('1355', '국민연금 1355'), '1355');
   for (const v of ['0505-123-4567', '0503-1234-5678', 'T.02-123-4567']) assert.ok(!['123', '1234'].includes(vp(v, `문의 ${v}`)));
 
-  // 2. yearless dates: allow-listed shapes only, -60..+180 days, a passed one stays passed
+  // yearless dates: allow-listed shapes only, -60..+180 days, a passed one stays passed
   const T = '2026-11-30';
   assert.equal(dm('2026-12-10', '1999/12/10', T), false);
   assert.equal(dm('2027-01-03', '분납 1/3회차', T), false);
@@ -274,42 +274,42 @@ console.log('round 2 checks ok');
   const far = as({ ...base3, due_date: { value: '2027-11-29', evidence_quote: '11/29까지', confidence: 'high' } }, null, T);
   assert.equal(far.due.certain, false); assert.equal(far.due.date, null);
 
-  // 3. 원본/원래 is not the currency: IDs next to it are still masked
+  // 원본/원래 is not the currency: IDs next to it are still masked
   assert.equal(mk('주민등록번호 991231-1234567 원본 지참'), '주민등록번호 991231-******* 원본 지참');
   assert.equal(mk('계좌 110-123-456789 원래 계좌'), '계좌 ********6789 원래 계좌');
   assert.equal(mk('보증금 100000-5000000원'), '보증금 100000-5000000원');
 
-  // 5. overdue: the fixed line appears once; summary falls back to sender + type
+  // overdue: the fixed line appears once; summary falls back to sender + type
   const od3 = as({ ...base3, summary: '11월 29일까지 내야 해요.', how_to_pay_or_apply: '11월 29일까지 은행에 내세요.' }, null, T);
   const all = [od3.summary, od3.how_to || '', ...od3.actions].join(' ');
   assert.equal(all.split('기한이 지났어요').length - 1, 1);
   assert.equal(od3.summary, 'S에서 보낸 공과금 고지서예요.'); assert.equal(od3.how_to, null);
 
-  // 6. 만-amount parsing stays linear on long digit runs
+  // 만-amount parsing stays linear on long digit runs
   { const t = Date.now(); am(1, '1,'.repeat(20000) + '만'); am(1, '1'.repeat(40000) + '만'); assert.ok(Date.now() - t < 300, 'man regex must stay linear'); }
   assert.equal(am(120000, '12만원'), true); assert.equal(am(123000, '12만 3,000원'), true);
   assert.equal(am(120000, '12 만료일'), false); assert.equal(am(100000, '납부기한 12.10 만기'), false); assert.equal(am(50012, '5만 12월 10일'), false);
 }
-console.log('round 3 checks ok');
+console.log('server edge case checks ok');
 
-// ---- round 4 ----
+// ---- server: phone and date edges, 만 + 천, 원금 is not 원, pieces of longer numbers ----
 {
   const { dateMatches: dm, mask: mk, verifiedPhone: vp, amountMatches: am } = await import('../api/analyze.js');
   const T = '2026-11-30';
-  // 1. no phone match starting right after "digit-" or "digit."
+  // no phone match starting right after "digit-" or "digit."
   assert.equal(vp('010-15881234', '담당자 010-15881234'), null);
   assert.equal(vp('0303-1588-1234', '0303-1588-1234'), null);
-  // 2. label before or time/weekday after makes a yearless M/D a date
+  // label before or time/weekday after makes a yearless M/D a date
   assert.equal(dm('2026-12-20', '납부기한 12/20', T), true);
   assert.equal(dm('2026-12-20', '12/20 18시까지', T), true);
   assert.equal(dm('2026-12-20', '납기일 12.20', T), true);
   assert.equal(dm('2026-12-20', '12. 20.(일)', T), true);
   assert.equal(dm('2027-02-03', '2/3 이상', T), false);
   assert.equal(dm('2027-01-03', '분납 1/3회차', T), false);
-  // 3. 만 + 천
+  // 만 + 천
   assert.equal(am(52000, '5만2천원'), true); assert.equal(am(35000, '3만5천원'), true);
   assert.equal(am(120000, '12 만료일'), false);
-  // 4. 원금/원서/원리금/원장 are not the currency
+  // 원금/원서/원리금/원장 are not the currency
   assert.equal(mk('주민등록번호 991231-1234567 원금 확인'), '주민등록번호 991231-******* 원금 확인');
   assert.equal(mk('주민등록번호 991231-1234567 원서 제출'), '주민등록번호 991231-******* 원서 제출');
   assert.equal(mk('계좌 110-123-456789 원리금'), '계좌 ********6789 원리금');
@@ -335,9 +335,9 @@ console.log('round 3 checks ok');
   assert.equal(vp('1600-0000 24시간', '고객센터 1600-0000 24시간 상담'), '1600-0000');
   assert.equal(vp('국번없이 126', '국세상담센터 국번없이 126'), '126');
 }
-console.log('round 4 checks ok');
+console.log('server number edge checks ok');
 
-// ---- visual review fixes ----
+// ---- server: the check hint names only what is unconfirmed; stale sentences after the deadline ----
 {
   const { assemble: as } = await import('../api/analyze.js');
   const T = '2026-11-30';
@@ -362,9 +362,9 @@ console.log('round 4 checks ok');
   assert.deepEqual(od.actions, ['기한이 지났어요. 기관에 문의하세요.', '자동이체를 신청하면 할인받을 수 있어요.']);
   assert.equal(od.how_to, '자동이체도 돼요.');
 }
-console.log('visual review checks ok');
+console.log('check hint checks ok');
 
-// ---- frontend audit: an unconfirmed value leaves no quote behind ----
+// ---- server: an unconfirmed value leaves no quote behind ----
 {
   const { assemble: as } = await import('../api/analyze.js');
   const b = { doc_type: '공과금 고지서', sender: 'S', summary: '요약이에요.', actions: ['내세요.'],
@@ -379,7 +379,7 @@ console.log('visual review checks ok');
   const ok = as({ ...b, due_date: { ...b.due_date, evidence_quote: '납부 기한 2026년 12월 10일' }, amount_krw: { ...b.amount_krw, value: 58320 } }, null, '2026-11-30');
   assert.equal(ok.amount.quote, '청구 금액 58,320원'); assert.equal(ok.due.quote, '납부 기한 2026년 12월 10일');
 }
-console.log('frontend audit checks ok');
+console.log('unconfirmed value checks ok');
 
 // ---- verification badges: structured per-field verify ----
 {
@@ -416,7 +416,7 @@ console.log('verify badge checks ok');
   assert.deepEqual(badge(4), { text: 'D-4', sr: '4일 남음', tone: 'neutral' });
   assert.deepEqual(badge(3), { text: 'D-3', sr: '3일 남음', tone: 'warning' });
   assert.deepEqual(badge(2), { text: 'D-2', sr: '2일 남음', tone: 'warning' });
-  assert.deepEqual(badge(1), { text: '내일까지', sr: '1일 남음', tone: 'warning' }); // round 6 (49): said in words, like "오늘까지"; read as before
+  assert.deepEqual(badge(1), { text: '내일까지', sr: '1일 남음', tone: 'warning' }); // said in words, like "오늘까지"; read as before
   assert.deepEqual(badge(0), { text: '오늘까지', sr: '오늘까지', tone: 'warning' });
   assert.deepEqual(badge(-10), { text: '기한 지남', sr: '기한이 10일 지남', tone: 'danger' });
   assert.deepEqual(badge(-2, '마감'), { text: '마감 지남', sr: '마감이 2일 지남', tone: 'danger' });
@@ -424,7 +424,7 @@ console.log('verify badge checks ok');
 }
 console.log('glance badge checks ok');
 
-// ---- regression fixes: poor photo badges, check lines, date normalization ----
+// ---- poor photo badges, check lines, date normalization ----
 {
   const { assemble: as, normDate } = await import('../api/analyze.js');
   const T = '2026-11-30';
@@ -449,9 +449,9 @@ console.log('glance badge checks ok');
   const bad = as({ ...b, due_date: { value: '12/2', evidence_quote: '12월 2일', confidence: 'high' } }, null, T);
   assert.equal(bad.due.certain, false); assert.equal(bad.due.date, null);
 }
-console.log('regression checks ok');
+console.log('poor photo checks ok');
 
-// ---- mobile / blind UX audit ----
+// ---- server: a poor photo with an agreeing second read; the retake hint told by hand position ----
 {
   const { assemble: as } = await import('../api/analyze.js');
   const b = { doc_type: '공과금 고지서', sender: 'S', summary: '요약이에요.', actions: ['내세요.'],
@@ -466,9 +466,9 @@ console.log('regression checks ok');
   // the default retake hint is told by hand position
   assert.equal(r.retake_hint, '글자가 잘 안 보여요. 휴대폰을 서류 가운데에 댔다가 한 뼘 반 들어 올린 뒤 찍어 주세요.');
 }
-console.log('mobile ux checks ok');
+console.log('retake hint checks ok');
 
-// ---- camera assist: analyzeFrame / sharpness / readyToShoot on synthetic frames (public/frame.js) ----
+// ---- camera guidance: analyzeFrame / sharpness / readyToShoot on synthetic frames (public/frame.js) ----
 {
   await import('../public/frame.js');
   const { onsoriAnalyzeFrame: analyze, onsoriSharpness: sharp, onsoriReadyToShoot: ready, onsoriSharpMin: SHARP_MIN } = globalThis;
@@ -550,10 +550,10 @@ console.log('mobile ux checks ok');
   assert.equal(ready([okAt(0), okAt(0), { state: 'cut', boxPx: okAt(0).boxPx }, okAt(0)]), false);
   assert.equal(ready([okAt(0), okAt(0), okAt(0)]), false);
 
-  // UX audit (camera assist): the wiring in the page and the script
+  // camera guidance: the wiring in the page and the script
   const { readFileSync } = await import('node:fs');
   const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8'), html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-  // 1: nobody waits forever. Two seconds of good frames from a drifting hand, or of a still phone that only reads as soft
+  // nobody waits forever. Two seconds of good frames from a drifting hand, or of a still phone that only reads as soft
   {
     const at = (state, dx) => ({ state, boxPx: { x0: 30 + dx, x1: 130 + dx, y0: 15, y1: 105 } });
     const eight = (fn) => Array.from({ length: 8 }, (_, i) => fn(i));
@@ -562,12 +562,16 @@ console.log('mobile ux checks ok');
     assert.equal(ready(eight((i) => at('blur', i % 2))), true); // still (1 px), sharpness stays low: the reading decides
     assert.equal(ready(eight((i) => at('blur', i * 2))), false); // really moving
     assert.equal(ready([...eight((i) => at('ok', i * 3)).slice(1), at('cut', 0)]), false); // a cut frame among them
-    assert.match(js, /const nudge = again && !cam\.nudged && now - cam\.openedAt > 8000;/); // the way out is said once, eight seconds in
+    assert.match(js, /const nudge = again && !cam\.nudged && now - cam\.openedAt > NUDGE_AFTER_MS;/); // the way out is said once, eight seconds in
+    assert.match(js, /\nconst NUDGE_AFTER_MS = 8000;/);
+    assert.match(js, /\nconst REPEAT_MS = 2500;/); assert.match(js, /if \(again && now - cam\.saidAt < REPEAT_MS\) return;/); // a line again after 2.5 s
+    assert.equal(globalThis.onsoriHistory, 8); // the eight frames above
+    assert.match(js, /\nconst HISTORY = globalThis\.onsoriHistory;/); assert.match(js, /if \(cam\.history\.length > HISTORY\) cam\.history\.shift\(\);/); // the page keeps as many as it looks at
     assert.match(js, /지금 찍기 버튼을 눌러 주세요/);
     assert.match(js, /camSay\(nudge \? CAM_NUDGE : again \? short : r\.hint\)/); // a repeat is the short line
     assert.match(js, /if \(\$\('cam-hint'\)\.textContent !== short\) \$\('cam-hint'\)\.textContent = short;/); // not rewritten four times a second
   }
-  // 2: the same sharp page at 60% brightness is still sharp once the paper's brightness is given
+  // the same sharp page at 60% brightness is still sharp once the paper's brightness is given
   {
     const page = (o, paper) => sharp(scene(S, S, { papers: [{ cx: 120, cy: 120, w: 260, h: 260, lw: 3, gap: 3 }], ...o }), S, S, paper);
     assert.ok(page({ light: () => 0.6 }) < page({}) / 2, 'raw edge strength falls with the square of brightness');
@@ -579,7 +583,7 @@ console.log('mobile ux checks ok');
     assert.ok(run({ papers: [{ cx: 80, cy: 60, w: 100, h: 90 }] }).paper > 200); // analyzeFrame reports the paper's brightness
     assert.match(js, /cropSharpness\(v, r\.paper\)/);
   }
-  // 3: too close. The page reaches past every border and has a gray table cell: "farther", never "no sheet"
+  // too close. The page reaches past every border and has a gray table cell: "farther", never "no sheet"
   {
     assert.equal(run({ papers: [{ cx: 80, cy: 60, w: 400, h: 400, lum: 235 }, { cx: 50, cy: 60, w: 40, h: 60, lum: 205, ink: 40 }] }).state, 'far');
     assert.equal(run({ papers: [{ cx: 80, cy: 60, w: 400, h: 400, lum: 235 }, { cx: 80, cy: 40, w: 400, h: 20, lum: 200, ink: 40 }] }).state, 'far');
@@ -587,23 +591,24 @@ console.log('mobile ux checks ok');
     assert.equal(run({ bg: 60, blobs: [{ cx: 80, cy: 60, rx: 25, ry: 25, lum: 240 }] }).state, 'none'); // glare on a dark desk is still no sheet
     assert.ok(run({ bg: 60 }).hint.startsWith('서류를 찾지 못했어요')); // the app did not find it; it does not claim there is none
   }
-  // 4: the voice switch is also on the question before the first photo
+  // the voice switch is also on the question before the first photo
   assert.match(html.slice(html.indexOf('<section id="consent"'), html.indexOf('<section id="camera"')), /data-pref="autoread"/);
   assert.match(js, /querySelectorAll\('#autoread-note, #autoread-s-note, #autoread-c-note'\)/); // its note too, where there is no voice
-  // 7: the first opening on a device says once how to hold the phone and that it shoots by itself
+  // the first opening on a device says once how to hold the phone and that it shoots by itself
   assert.match(js, /const CAM_TIP = '서류 가운데에 휴대폰을 댔다가 천천히 들어 올리세요\. 잘 맞으면 자동으로 찍어요\.'/);
   assert.match(js, /let camTipHeard = stored\('onsori\.camtip'\) === 'said';/);
   assert.match(js, /async function openCamera\([\s\S]*?\n {2}cam\.tip = !camTipHeard && camSay\(CAM_TIP\);\n {2}return true;\n\}/);
   // remembered only once the next line got through (a shot or 취소 that cut it off leaves it for the next opening),
   // and the eight seconds before "지금 찍기" count from there
   assert.match(js, /if \(cam\.tip\) \{ cam\.tip = false; camTipHeard = true; cam\.openedAt = now; remember\('onsori\.camtip', 'said'\); \}/);
-  // 9: after an automatic shot the photo is held until "찍었어요." is heard (about 0.85 s at the normal rate)
-  const hold = Number(js.match(/analyze\(blob, \{ wait: auto \? (\d+) : 0/)[1]);
+  // after an automatic shot the photo is held until "찍었어요." is heard (about 0.85 s at the normal rate)
+  const hold = Number(js.match(/\nconst SHOT_HOLD_MS = (\d+);/)[1]);
+  assert.match(js, /analyze\(blob, \{ wait: auto \? SHOT_HOLD_MS : 0, op: my \}\)/);
   assert.ok(hold >= 1000, `held ${hold} ms`);
 }
 console.log('camera frame checks ok');
 
-// ---- camera assist: what "사진 찍기" does when the camera cannot open ----
+// ---- camera guidance: what "사진 찍기" does when the camera cannot open ----
 {
   await import('../public/frame.js');
   const plan = globalThis.onsoriCameraPlan;
@@ -613,7 +618,7 @@ console.log('camera frame checks ok');
 }
 console.log('camera fallback checks ok');
 
-// ---- low-vision redesign: display preferences (public/prefs.js, shared with the page) ----
+// ---- display preferences (public/prefs.js, shared with the page) ----
 {
   await import('../public/prefs.js');
   const P = globalThis.onsoriPrefs;
@@ -670,7 +675,7 @@ console.log('camera fallback checks ok');
 }
 console.log('display preference checks ok');
 
-// ---- low-vision redesign: static checks on the page, the stylesheet and the script ----
+// ---- static checks on the page, the stylesheet and the script ----
 {
   const { readFileSync } = await import('node:fs');
   const read = (f) => readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8');
@@ -760,9 +765,9 @@ console.log('display preference checks ok');
     need('--bg', '--text', 7); // the main button under the pointer
   }
 }
-console.log('low-vision static checks ok');
+console.log('page static checks ok');
 
-// ---- review fixes (round 1): what a reading shows and says, shared with the page (public/core.js) ----
+// ---- result screen rules: what a reading shows and says, shared with the page (public/core.js) ----
 {
   await import('../public/core.js');
   const C = globalThis.onsoriCore;
@@ -785,7 +790,7 @@ console.log('low-vision static checks ok');
   });
   const everything = (d) => JSON.stringify([C.view(d), C.speech(d), C.digits(d)]);
 
-  // 1 + 6. the scam warning is the first heading and the first words, whatever the status (ok / check / retake)
+  // the scam warning is the first heading and the first words, whatever the status (ok / check / retake)
   const blurred = { image_quality: { ok: false, problem: '흐림', retake_hint: '글자가 흐려요. 1,200원 부분을 다시 찍어 주세요.' } };
   const mismatch = { amount_krw: { value: 1300, evidence_quote: '재배송 수수료(1,200원) 결제', confidence: 'high' } };
   for (const level of ['high', 'medium']) {
@@ -802,7 +807,7 @@ console.log('low-vision static checks ok');
       assert.equal(s.voice, `${level === 'high' ? '주의하세요. 사기일 수 있어요.' : '주의가 필요해요.'} ${fixed}`);
       assert.deepEqual(v.actions, C.SAFE[level].actions);
       assert.equal(!!v.notice, status === 'retake'); // the retake box comes second; no "ask the institution" box under scam risk
-      // 3. nothing the model wrote, and no digit at all, anywhere on screen or in the voice
+      // nothing the model wrote, and no digit at all, anywhere on screen or in the voice
       const all = everything(d);
       for (const word of CANARY) assert.ok(!all.includes(word), `${level} ${status}: "${word}" leaked: ${all}`);
       assert.ok(!/\d/.test(all), `${level} ${status}: a digit leaked: ${all}`);
@@ -813,7 +818,7 @@ console.log('low-vision static checks ok');
   // a doc type outside the five fixed names is never shown as written
   assert.equal(C.view({ ...as(model(), null, T), doc_type: '수수료 1,200원 안내' }).title, '읽은 서류');
 
-  // 6 + 7. without scam risk: the retake / check box is first, else the short title; the reading itself is unchanged
+  // without scam risk: the retake / check box is first, else the short title; the reading itself is unchanged
   const bill = {
     doc_type: '세금·보험료', sender: '한국건강보장공단(가상)', summary: '건강보험료 체납 독촉 고지서예요.',
     actions: ['12월 5일까지 체납 보험료 126,540원을 내세요.', '형편이 어려우면 분할 납부를 신청할 수 있어요.', '기한까지 안 내면 12월 20일 이후 압류될 수 있어요.'],
@@ -836,21 +841,21 @@ console.log('low-vision static checks ok');
   assert.deepEqual(C.speech(blur), { voice: '글자가 흐려요. 다시 찍어 주세요.', sr: '글자가 흐려요. 다시 찍어 주세요.' }); // "다시 찍어" once
   assert.equal(C.speech({ ...blur, retake_hint: '아래쪽이 잘렸어요.' }).voice, '다시 찍어 주세요. 아래쪽이 잘렸어요.');
 
-  // 12. the date changes while a result is open: day count, overdue, the dated to-dos and what is read move together
+  // the date changes while a result is open: day count, overdue, the dated to-dos and what is read move together
   const due0 = as(bill, null, '2026-12-05');
   assert.deepEqual([due0.due.dday, C.view(due0).canIcs], [0, true]);
   assert.match(C.speech(due0).voice, /오늘까지예요/);
   assert.equal(C.recount(due0, '2026-12-05'), due0); // same day: the same object, nothing to redraw
   const next = C.recount(due0, C.shiftDate('2026-12-05', 1));
   assert.deepEqual([next.today, next.due.dday, next.due.overdue, C.view(next).canIcs], ['2026-12-06', -1, true, false]);
-  // round 2 (#12): a bill past its deadline also gets the fixed line about the amount, right after the server's line.
-  // Round 4 (#34): and nothing else the model wrote: the third line is made from the answer's sender and phone fields, the how-to is gone
+  // a bill past its deadline also gets the fixed line about the amount, right after the server's line.
+  // And nothing else the model wrote: the third line is made from the answer's sender and phone fields, the how-to is gone
   assert.deepEqual(next.actions, ['기한이 지났어요. 기관에 문의하세요.', '금액이 달라졌을 수 있으니 내기 전에 기관에 확인하세요.', '한국건강보장공단(가상)에 문의하세요(전화 1577-0000).']);
   assert.equal(next.how_to, null);
   assert.ok(bill.actions.concat(bill.how_to_pay_or_apply).every((t) => !C.speech(next).voice.includes(t) && !JSON.stringify(C.view(next)).includes(t)), 'no sentence of the paper is left');
   assert.ok(!/오늘까지|12월 5일까지/.test(C.speech(next).voice) && /기한이 1일 지났어요/.test(C.speech(next).voice), C.speech(next).voice);
   assert.deepEqual(due0.actions, bill.actions); // the reading it came from is not rewritten
-  // the same answer as when the server reads the paper a day late. Round 2 (#12): the page now rewrites a passed
+  // the same answer as when the server reads the paper a day late. The page rewrites a passed
   // deadline's to-dos itself, also in an answer the server already marked overdue, so both paths are compared after that
   const fresh = C.recount(as(bill, null, '2026-12-06'), '2026-12-06');
   assert.deepEqual(as(bill, null, '2026-12-06').actions, ['기한이 지났어요. 기관에 문의하세요.', '형편이 어려우면 분할 납부를 신청할 수 있어요.']); // what the server alone gives
@@ -863,10 +868,10 @@ console.log('low-vision static checks ok');
   assert.equal(C.recount(noDue, '2027-01-01'), noDue);
   assert.deepEqual([C.dayDiff('2026-12-06', '2026-12-05'), C.dayDiff('2027-01-01', '2026-12-31'), C.shiftDate('2026-12-31', 1), C.shiftDate('2026-03-01', -1)], [1, 1, '2027-01-01', '2026-02-28']);
 
-  // 13. the tap shield drops only a pointer tap close to the tap that changed the screen
+  // the tap shield drops only a pointer tap close to the tap that changed the screen
   const from = { x: 100, y: 300 };
   assert.equal(C.repeatTap({ detail: 1, clientX: 102, clientY: 305 }, from), true); // the second tap of a double tap
-  // round 3 (#20): the edge is written out in px here (20, 64, 65), so a smaller radius in core.js fails instead of moving the expectation along
+  // the edge is written out in px here (20, 64, 65), so a smaller radius in core.js fails instead of moving the expectation along
   assert.equal(C.repeatTap({ detail: 1, clientX: 120, clientY: 300 }, from), true);
   assert.equal(C.repeatTap({ detail: 2, clientX: 164, clientY: 300 }, from), true);
   assert.equal(C.repeatTap({ detail: 1, clientX: 100, clientY: 236 }, from), true);
@@ -875,7 +880,7 @@ console.log('low-vision static checks ok');
   assert.equal(C.repeatTap({ detail: 1, clientX: 165, clientY: 300 }, from), false);
   assert.equal(C.repeatTap({ detail: 1, clientX: 100, clientY: 300 }, null), false); // no tap in the second before the change
 
-  // 2. one photo's job: ended while it waits to be sent, nothing after the wait runs; the request is aborted with it
+  // one photo's job: ended while it waits to be sent, nothing after the wait runs; the request is aborted with it
   const J = C.jobs();
   let sent = 0;
   const flow = async (n, ms) => { if (!(await J.wait(n, ms))) return 'dropped'; if (!J.alive(n)) return 'dropped'; sent++; return 'sent'; };
@@ -893,14 +898,14 @@ console.log('low-vision static checks ok');
   J.abort(); // a timeout: the request stops, the job stays so its error screen can show
   assert.deepEqual([J.signal.aborted, J.alive(c)], [true, true]);
 
-  // 16. a failure is named for what it was
+  // a failure is named for what it was
   assert.equal(C.failText({ kind: 'sample' }), '견본 파일을 불러오지 못했어요. 다른 견본으로 해 주세요.');
   assert.equal(C.failText({ kind: 'read' }), '서버에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.');
   assert.equal(C.failText({ kind: 'sample', offline: true }), '인터넷에 연결되어 있지 않아요. 연결을 확인해 주세요.');
   assert.equal(C.failText({ kind: 'read', offline: true, message: '사진이 너무 커요. 다른 사진으로 해 주세요.' }), '사진이 너무 커요. 다른 사진으로 해 주세요.');
   assert.equal(C.failText({ kind: 'read', timedOut: true, message: 'x' }), '시간이 너무 오래 걸려요. 잠시 후 다시 해 주세요.');
 
-  // 10. the camera hint on screen is the action alone; frame.js keeps the full sentence for the voice
+  // the camera hint on screen is the action alone; frame.js keeps the full sentence for the voice
   await import('../public/frame.js');
   assert.equal(C.shortHint('너무 어두워요. 밝은 곳으로 옮겨 주세요'), '밝은 곳으로 옮겨 주세요');
   assert.equal(C.shortHint('서류가 보이지 않아요. 휴대폰을 서류 위로 가져가 주세요'), '서류 위로 가져가 주세요');
@@ -909,28 +914,28 @@ console.log('low-vision static checks ok');
   const dark = globalThis.onsoriAnalyzeFrame(new Uint8ClampedArray(160 * 120 * 4), 160, 120);
   assert.ok(C.shortHint(dark.hint).length <= 14 && dark.hint.endsWith(C.shortHint(dark.hint)), dark.hint);
 }
-console.log('reading rules checks ok');
+console.log('result screen rules checks ok');
 
-// ---- review fixes (round 1): static checks on the wiring ----
+// ---- screen wiring: one photo's job, where it goes, screen changes, the day count ----
 {
   const { readFileSync } = await import('node:fs');
   const read = (f) => readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8');
   const html = read('index.html'), css = read('style.css'), js = read('app.js');
   const fn = (name) => { const at = js.indexOf(`function ${name}(`); assert.ok(at >= 0, name); return js.slice(at, js.indexOf('\n}\n', at)); };
 
-  // 2. nothing schedules a send on its own: the shot goes straight to analyze, which holds it inside the job
+  // nothing schedules a send on its own: the shot goes straight to analyze, which holds it inside the job
   const timed = /setTimeout\(\s*(?:(?:async\s*)?(?:\([^)]*\)|\w+)\s*=>\s*\{?\s*)?analyze\(/;
   assert.ok(timed.test('setTimeout(() => analyze(blob), auto ? 700 : 0)') && timed.test('setTimeout(() => { analyze(blob, { wait: 0 }); }, 0)') && timed.test('setTimeout(analyze(blob))'), 'the pattern must see the old code');
   assert.ok(!timed.test(js), 'a timer must not start analyze: it cannot be cancelled');
-  assert.match(fn('takeShot'), /analyze\(blob, \{ wait: auto \? \d+ : 0, op: my \}\)/); // round 2 (#23): under the job the capture began with
+  assert.match(fn('takeShot'), /analyze\(blob, \{ wait: auto \? SHOT_HOLD_MS : 0, op: my \}\)/); // under the job the capture began with
   assert.match(fn('analyze'), /await job\.wait\(my, wait\)\)\) return;/);
   assert.match(fn('analyze'), /if \(!job\.alive\(my\)\) return;[^\n]*\n(?:.*\n){0,4}?.*await fetch\('\/api\/analyze'/); // asked again right before the photo leaves
-  // 17: leaving for the first screen ends the job and wipes the paper. Round 3: through end(), the one way out
+  // leaving for the first screen ends the job and wipes the paper, through end(), the one way out
   assert.match(fn('goHome'), /^function goHome\(.*\) \{\s*end\(\);\s*wipe\(\);/); assert.match(fn('end'), /job\.end\(\);/);
-  // hidden before sending. Round 2 (#2): at any step before the send. Round 3 (#32): but not while the job's own picker is what took the screen
+  // hidden before sending: at any step before the send, but not while the job's own picker is what took the screen
   assert.match(fn('leftApp'), /if \(!job\.unsent \|\| job\.alive\(picking\)\) return;\s*const reading = busy;[^\n]*\n\s*if \(reading\) goHome\(\); else end\(\);/);
   assert.ok(!/job\.waiting\) \{\s*goHome/.test(js));
-  // 1 + 3. the screen and the voice are built from core.view / core.speech only
+  // the screen and the voice are built from core.view / core.speech only
   // every field the model writes, on any object but the view (v): the page may read them in two places only, the shape
   // check of a fresh answer and the calendar entry (never offered under scam risk)
   const MODEL_TEXT = /(?<!(?<![\w$]|[\w$\])?]\.)v)\??\.(summary|actions|how_to|sender|disability_note|retake_hint|inquiry_message|checks|reasons|advice|quote|phone)\b/g;
@@ -944,7 +949,7 @@ console.log('reading rules checks ok');
   // order in the page: scam warning, retake / check box, title, due and amount, to-dos, summary
   const order = ['id="scam"', 'id="retake"', 'id="result-title"', 'id="glance"', 'id="actions"', 'id="summary"', 'id="how"', 'id="checks"'].map((t) => html.indexOf(t));
   assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), `result order ${order}`);
-  // 4. where the photo goes is said before the two buttons that send one, and is their description
+  // where the photo goes is said before the two buttons that send one, and is their description
   assert.ok(html.indexOf('id="send-note"') < html.indexOf('id="shoot"') && html.indexOf('id="shoot"') < html.indexOf('id="pick"'));
   for (const id of ['shoot', 'pick']) assert.match(html, new RegExp(`<button id="${id}"[^>]*aria-describedby="send-note"`));
   assert.match(html, /id="send-note"[\s\S]{0,200}미국[^<]*Anthropic/);
@@ -956,58 +961,58 @@ console.log('reading rules checks ok');
   for (const next of ["pick('file')", 'navigator.mediaDevices.getUserMedia(']) assert.ok(fn('startCapture').indexOf(next) > fn('startCapture').indexOf('askConsent('), next);
   assert.match(js, /closeConsent\(\);\s*focusOpener\(\);[^\n]*\n\s*consentThen\(\);/); // focus is back on the button before the picker opens
   assert.match(js, /if \(blob && sendAgreed\) analyze\(/); assert.match(js, /if \(f && sendAgreed\) analyze\(f, \{ op: my \}\); else end\(\);/);
-  assert.match(fn('takeShot'), /else \{ cancelCamera\(\); confirmMsg\('사진을 찍지 못했어요\. 다시 눌러 주세요\.'\); \}/); // round 3: a shot that could not be encoded ends its job too
-  // 5. the skip link never navigates; a hash change is not treated as a step back.
-  // Round 4 (#23): unless a photo has not been sent yet: then any step through the history ends it (the rest of the handler)
+  assert.match(fn('takeShot'), /else \{ cancelCamera\(\); confirmMsg\('사진을 찍지 못했어요\. 다시 눌러 주세요\.'\); \}/); // a shot that could not be encoded ends its job too
+  // the skip link never navigates; a hash change is not treated as a step back.
+  // Unless a photo has not been sent yet: then any step through the history ends it (the rest of the handler)
   assert.match(js, /querySelector\('\.skip'\)\.addEventListener\('click', \(e\) => \{\s*e\.preventDefault\(\);/);
   assert.match(js, /const hashOnly = location\.hash !== lastHash;\s*lastHash = location\.hash;/);
   assert.match(js, /if \(hashOnly && !job\.unsent\) return;/);
   assert.ok(!/if \(location\.hash !== lastHash\) \{[^}]*return; \}/.test(js), 'a moved hash alone never ends the handler: an unsent photo is asked about first');
   assert.match(js, /else if \(shown === 'result' && !hashOnly\) goHome\('결과를 지웠어요\.'\);\s*else end\(\);/); // …and a result under it stays
-  // 8 + 9. the bar sticks by measurement, not by a fixed height; due date and amount scale with the text like everything else
+  // the bar sticks by measurement, not by a fixed height; due date and amount scale with the text like everything else
   assert.ok(!/@media \(min-height[^)]*\)\s*\{\s*\.actionbar/.test(css) && /\.actionbar\.is-stuck \{ position: sticky;/.test(css));
   assert.match(css, /scroll-padding: var\(--s-3\) 0 calc\(var\(--s-3\) \+ var\(--bar-space, 0px\)\);/);
   assert.match(js, /const stick = h > 0 && h <= window\.innerHeight \/ 5;/);
   assert.match(css, /--fs-value: 2\.25rem;/);
   for (const m of css.matchAll(/font-size:\s*([^;]+);/g)) assert.ok(!/vw|vh|vmin|vmax|min\(|clamp\(/.test(m[1]), `font size capped by the viewport: ${m[0]}`);
   assert.ok(!/--fs-[\w-]+:\s*[^;]*(vw|min\(|clamp\()/.test(css), 'a type token capped by the viewport');
-  // 11. every screen change ends the last screen's voice and read-out; switching auto-read off is quiet at once
+  // every screen change ends the last screen's voice and read-out; switching auto-read off is quiet at once
   assert.match(fn('show'), /hush\(\);\s*clearLive\(\);/); assert.match(fn('setCamera'), /hush\(\);\s*clearLive\(\);/);
   assert.match(js, /if \(!sw\.checked\) hush\(\);/);
-  // 13. no blanket time lock on clicks: the only time checks left are the shield's own
+  // no blanket time lock on clicks: the only time checks left are the shield's own
   assert.ok(!/Date\.now\(\) - loadingAt < \d+/.test(js), 'no time window in which 취소 is ignored');
   assert.match(js, /core\.repeatTap\(e, shieldTap\)/);
-  // round 2 (#24): this used to require render and loadingError to clear the tap ("an answer that arrives by itself arms
+  // this used to require render and loadingError to clear the tap ("an answer that arrives by itself arms
   // no shield"). That let the second tap of a double tap resend a photo when a retry failed at once. The tap is kept now.
   for (const name of ['render', 'loadingError']) assert.ok(!/shieldTap = null/.test(fn(name)), `${name}: a fast answer keeps the last tap for the shield`);
-  // 12. the recount is wired to every moment the date can have changed, is silent under scam risk, and keeps focus on something visible
+  // the recount is wired to every moment the date can have changed, is silent under scam risk, and keeps focus on something visible
   assert.match(js, /setInterval\(refreshToday, 60000\);/);
   assert.match(js, /addEventListener\('visibilitychange', \(\) => \{\s*if \(document\.hidden\) \{ leftApp\(\); return; \}[\s\S]{0,260}refreshToday\(\);\s*\}\);/);
-  // round 4 (#37): on every way back to a result, not only 설정 닫기: show() itself counts the day, before focus returns
+  // on every way back to a result, not only 설정 닫기: show() itself counts the day, before focus returns
   assert.match(fn('show'), /fitBar\(\);\s*refreshToday\(\);$/); assert.match(fn('closeCamera'), /fitBar\(\);\s*refreshToday\(\);[^\n]*$/); // the camera is not a screen: its own way back
   assert.match(fn('closeSettings'), /show\(settingsFrom\);\s*\$\('b-settings'\)\.focus\(\);/); assert.match(fn('closeConsent'), /^function closeConsent\(viaBack = false\) \{\s*show\(consentFrom\);/);
   assert.match(js, /\$\('b-ics'\)\.addEventListener\('click', \(\) => \{\s*refreshToday\(\);/);
-  // round 3 (#12): a read-out counts the day when its words are made, right before they are spoken, not at the tap
+  // a read-out counts the day when its words are made, right before they are spoken, not at the tap
   assert.match(fn('tell'), /const words = \(\) => \{\s*refreshToday\(\);\s*const made = typeof make === 'function' \? make\(\) : make;/);
   for (const id of ['b-replay', 'b-digits']) assert.match(js, new RegExp(`\\$\\('${id}'\\)\\.addEventListener\\('click', \\(\\) => \\{[^\\n]*if \\(current\\) tell\\(\\(\\) => core\\.`), id);
   assert.match(fn('refreshToday'), /if \(core\.view\(current\)\.risk\) return;[\s\S]*const held = document\.activeElement;[^\n]*\n\s*draw\(current\);[\s\S]*if \(held\.closest\('\[hidden\]'\)\) \$\('result-title'\)\.focus\(\);/);
   // a stale settings entry (reload) never leaves 설정 닫기 dead: back from settings is handled first; the photo is hidden and the chime is not the success one under scam risk
   const backFirst = js.indexOf("if (shown === 'settings') { closeSettings(); return; }");
   assert.ok(backFirst >= 0 && backFirst < js.indexOf("if (history.state?.onsori === 'settings'"));
-  // round 4 (#23, independent review): forward into such an entry is no way past the camera or a reading: with either
+  // forward into such an entry is no way past the camera or a reading: with either
   // in front the step falls through to the lines that end it, like a step back
   assert.match(js, /if \(history\.state\?\.onsori === 'settings' && \$\('camera'\)\.hidden && shown !== 'loading'\) \{ if \(shown !== 'consent'\) openSettings\(\); return; \}/);
   assert.ok(js.indexOf("if (history.state?.onsori === 'settings'") < js.indexOf("if (!$('camera').hidden) { cancelCamera(true); return; }"));
   assert.match(fn('render'), /\$\('preview'\)\.parentElement\.hidden = !v\.photo;\s*if \(v\.photo\) \$\('preview'\)\.src = dataUrl;/);
   assert.match(fn('render'), /tell\(\(\) => core\.speech\(current\), \{ tone: v\.risk === 'high' \? 'scam' : v\.risk \|\| d\.status !== 'ok' \? 'retake' : 'ok' \}\);/);
-  // a stream that arrives over a read in progress, or over anything else the user went on to, is switched off (round 3: by the job number)
+  // a stream that arrives over a read in progress, or over anything else the user went on to, is switched off (by the job number)
   assert.match(fn('startCapture'), /if \(!job\.alive\(my\)\) \{ stream\?\.getTracks\(\)\.forEach\(\(t\) => t\.stop\(\)\); return; \}/);
-  // 16 + 21. a failed read has its own tab title; the waiting screen names no stages and is written to once a second
+  // a failed read has its own tab title; the waiting screen names no stages and is written to once a second
   assert.match(fn('loadingError'), /show\('loading', TITLES\.error\)/);
   assert.ok(!/단계|확인 중|id="steps"|id="stage/.test(html + js), 'no stage names');
   assert.match(fn('showLoading'), /if \(sec === shownSec\) return;/);
-  // 18 + 19. a late clipboard answer is checked against the result on screen; missing prefs.js is said out loud
-  // round 4 (#38): by the scene alone. The old test on the reading object dropped the answer after a recount for a new
+  // a late clipboard answer is checked against the result on screen; missing prefs.js is said out loud
+  // by the scene alone. A test on the reading object dropped the answer after a recount for a new
   // day, which is the same paper. A result is only cleared or replaced through a change of screen (goHome and analyze
   // wipe, then show), and every one of those takes a new scene; only the last 복사 answers
   assert.match(js, /if \(scene !== at \|\| n !== copyTaps\) return;/);
@@ -1018,14 +1023,14 @@ console.log('reading rules checks ok');
   // scripts the page needs, in order: the rules before the app
   assert.ok(html.indexOf('<script src="core.js">') > 0 && html.indexOf('<script src="core.js">') < html.indexOf('<script src="app.js">'));
 }
-console.log('review fix checks ok');
+console.log('screen wiring checks ok');
 
-// ---- review fixes (round 2): rules in public/core.js ----
+// ---- result screen rules: the fixed scam wording, which day a reading is for, after the deadline ----
 {
   const C = globalThis.onsoriCore;
   const { assemble: as } = await import('../api/analyze.js');
 
-  // 20. the fixed scam wording, written out here: a change in core.js cannot move the expectation along with it
+  // the fixed scam wording, written out here: a change in core.js cannot move the expectation along with it
   assert.deepEqual(C.SAFE, {
     high: {
       title: '사기일 수 있어요', lead: '사기에서 자주 쓰는 방식과 닮았어요. 금액과 기한은 알려 드리지 않아요.',
@@ -1039,7 +1044,7 @@ console.log('review fix checks ok');
   // no fixed line tells the user to pay, call or open a link: each forbids it or sends them to the official number
   for (const level of ['high', 'medium']) for (const t of C.SAFE[level].actions) assert.match(t, /(마세요|공식 번호를 직접 찾아 확인하세요)\.$/, t);
 
-  // 2 + 23. one job from the tap to the send: unsent from start() until sent(n) or end()
+  // one job from the tap to the send: unsent from start() until sent(n) or end()
   const J = C.jobs();
   assert.equal(J.unsent, false);
   const cap = J.start(); // the tap on 사진 찍기, before the camera is open
@@ -1053,7 +1058,7 @@ console.log('review fix checks ok');
   J.end(); // 취소, back, leaving the app, a closed camera
   assert.deepEqual([J.unsent, J.alive(other), await J.wait(other, 1)], [false, false, false]);
 
-  // 12. which day it is for a reading: (stamped by the server; device date when sent, on arrival, now) -> day
+  // which day it is for a reading: (stamped by the server; device date when sent, on arrival, now) -> day
   for (const [stamped, sent, then, now, want, why] of [
     ['2026-12-05', '2026-12-05', '2026-12-05', '2026-12-05', '2026-12-05', 'same day'],
     ['2026-12-05', '2026-12-05', '2026-12-05', '2026-12-06', '2026-12-06', 'midnight passes with the result open'],
@@ -1072,7 +1077,7 @@ console.log('review fix checks ok');
     ['2026-12-31', '2026-12-31', '2026-12-31', '2027-01-01', '2027-01-01', 'new year'],
   ]) assert.equal(C.dayNow(stamped, sent, then, now), want, why);
 
-  // 12. after the deadline nothing hurries or tells to pay: the real answers p05 and p08 (read 12-14, due 12-31) on 01-01
+  // after the deadline nothing hurries or tells to pay: the real answers p05 and p08 (read 12-14, due 12-31) on 01-01
   const tax = (o) => ({
     doc_type: '세금·보험료', contact_phone: { value: null, evidence_quote: null, confidence: 'high' }, how_to_pay_or_apply: null,
     disability_accommodation_or_preference: null, scam_risk: { level: 'low', reasons: [] }, image_quality: { ok: true, problem: null, retake_hint: null },
@@ -1090,7 +1095,7 @@ console.log('review fix checks ok');
   });
   const FIRST = ['기한이 지났어요. 기관에 문의하세요.', '금액이 달라졌을 수 있으니 내기 전에 기관에 확인하세요.'];
   const URGE = /서둘러|내세요|납부하세요|까지/;
-  // round 4 (#34): the model's own "…문의하세요" line no longer comes back either; the line that does is made from the sender field
+  // the model's own "…문의하세요" line no longer comes back either; the line that does is made from the sender field
   for (const [name, m, kept] of [['p05', p05, '가상시청 고객센터에 문의하세요.'], ['p08', p08, '가상구청에 문의하세요.']]) {
     const read = as(m, null, '2026-12-14');
     assert.equal(C.recount(read, '2026-12-14'), read, `${name}: before the deadline the reading is untouched`);
@@ -1109,7 +1114,7 @@ console.log('review fix checks ok');
     assert.deepEqual(read.actions, m.actions); // the reading it came from is not rewritten
   }
   // After the deadline every way of telling the reader to pay or apply is left out, also the ones no word list would
-  // think of. Round 4 (#34): by leaving out every model sentence, the three that used to come back ("…신청할 수 있어요",
+  // think of: every model sentence is left out, the three that used to come back ("…신청할 수 있어요",
   // "…문의하세요", "…물어보세요") included. A job posting gets no line about an amount.
   const mixed = as(tax({
     doc_type: '공과금 고지서', sender: '새빛에너지', summary: '전기요금 청구서예요. 기한 안에 내야 해요.',
@@ -1136,9 +1141,9 @@ console.log('review fix checks ok');
   assert.equal(C.pastDue(job), job); // not overdue: untouched
   assert.equal(C.pastDue({ ...job, due: { ...job.due, certain: false, overdue: true } }).actions, job.actions); // an unconfirmed date decides nothing
 }
-console.log('round 2 reading rules checks ok');
+console.log('scam wording and day rules checks ok');
 
-// ---- review fixes (round 2): static checks on the wiring ----
+// ---- screen wiring: one owner for a photo, a hidden page waits, the last command is heard, history steps, the fold ----
 {
   const { readFileSync } = await import('node:fs');
   const read = (f) => readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8');
@@ -1146,20 +1151,21 @@ console.log('round 2 reading rules checks ok');
   const fn = (name) => { const at = js.indexOf(`function ${name}(`); assert.ok(at >= 0, name); return js.slice(at, js.indexOf('\n}\n', at)); };
   const before = (text, a, b) => text.indexOf(a) >= 0 && text.indexOf(a) < text.indexOf(b);
 
-  // 2 + 23. the capture takes its job at the tap; every late answer asks whether its job is still the one going on.
-  // Round 3 (#23, #32, #35): one owner. Every way in begins a job and ends the one before (begin), every way out is
+  // the capture takes its job at the tap; every late answer asks whether its job is still the one going on.
+  // One owner. Every way in begins a job and ends the one before (begin), every way out is
   // end(); the old guards by flag (busy, cam.at, capturing) are gone, the job number alone decides.
   assert.match(js, /const begin = \(\) => \{ end\(\); return job\.start\(\); \};/);
   assert.match(fn('end'), /job\.end\(\);\s*picking = null;\s*busy = false;\s*clearInterval\(tick\);\s*if \(!\$\('camera'\)\.hidden\) closeCamera\(\);/);
   // the tap takes the job; a camera already asked for is not asked for twice (a double tap never opens a second camera)
   assert.match(fn('startCapture'), /cam\.op = begin\(\);[^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*if \(cam\.opening\) return;\s*cam\.opening = true;\s*const stream = await navigator\.mediaDevices\.getUserMedia\(/);
-  // #35: the flag covers the permission prompt only; it is down again before the picture starts
+  // the flag covers the permission prompt only; it is down again before the picture starts
   assert.ok(before(fn('startCapture'), 'cam.opening = false;', 'openCamera(stream, my)'));
   assert.ok(before(fn('startCapture'), 'if (!job.alive(my)) { stream?.getTracks().forEach((t) => t.stop()); return; }', 'openCamera(stream, my)'), 'a late stream is switched off before it is adopted');
   assert.ok(before(fn('openCamera'), 'setCamera(true);', 'await v.play()'));
-  // closed while the picture was starting. Round 4 (#36): or already shot: the same job goes on to the reading, so the stream is asked too
+  // closed while the picture was starting. Or already shot: the same job goes on to the reading, so the stream is asked too
   assert.match(fn('openCamera'), /await v\.play\(\)\.then\(\(\) => true, \(\) => false\);\n(?:\s*\/\/[^\n]*\n)*\s*if \(!job\.alive\(my\) \|\| cam\.stream !== stream\) return true;/);
-  assert.ok(before(fn('openCamera'), 'cam.stream !== stream) return true;', 'cam.timer = setInterval(checkFrame, 250);'), 'a picture that starts late starts no frame check');
+  assert.ok(before(fn('openCamera'), 'cam.stream !== stream) return true;', 'cam.timer = setInterval(checkFrame, FRAME_MS);'), 'a picture that starts late starts no frame check');
+  assert.match(js, /\nconst FRAME_MS = 250;/);
   assert.ok(before(fn('startCapture'), 'if (!job.alive(my)) {', "$('cam-denied').hidden = false;"), 'a late refusal shows nothing');
   assert.match(fn('takeShot'), /const stream = cam\.stream, my = cam\.op;/);
   assert.match(fn('takeShot'), /if \(cam\.stream !== stream \|\| !job\.alive\(my\)\) return;[^\n]*\n\s*closeCamera\(\);/);
@@ -1167,41 +1173,41 @@ console.log('round 2 reading rules checks ok');
   assert.match(js, /addEventListener\('ended', \(\) => \{ if \(cam\.stream !== stream\) return; cancelCamera\(\);/);
   assert.match(fn('show'), /scene\+\+;/); assert.match(fn('setCamera'), /scene\+\+;/);
   assert.match(fn('show'), /^function show\([^)]*\) \{\s*if \(name !== 'loading' && name !== 'result'\) end\(\);/); // another screen in front ends a job still under way
-  assert.match(js, /else end\(\); \/\/ on the first screen too/); // #23: Android back on the first screen
+  assert.match(js, /else end\(\); \/\/ on the first screen too/); // Android back on the first screen
   assert.match(fn('analyze'), /const my = op \?\? begin\(\);\s*if \(!job\.alive\(my\)\) return;/);
   assert.match(fn('analyze'), /await whenInFront\(\);\n[^\n]*\n\s*if \(!job\.alive\(my\)\) return;[^\n]*\n\s*job\.sent\(my\);/);
   assert.ok(before(fn('analyze'), 'job.sent(my);', "await fetch('/api/analyze'"));
   assert.match(fn('analyze'), /\} finally \{\s*clearTimeout\(timer\);\s*if \(job\.alive\(my\)\) end\(\);/); // read or failed, the job is over: nothing is left "unsent"
-  // #32: a picker opens under a job of its own, and only that job takes the photo it hands back
+  // a picker opens under a job of its own, and only that job takes the photo it hands back
   // …and only from the picker that is open now: an older picker answering late is nobody's.
-  // Round 4 (#32): also the same album opened twice: every opening has its own input, which knows its own job
+  // Also the same album opened twice: every opening has its own input, which knows its own job
   assert.match(fn('pick'), /^function pick\(id\) \{\s*const my = begin\(\), input = Object\.assign\(\$\(id\)\.cloneNode\(\), \{ value: '' \}\);[^\n]*\n\s*\$\(id\)\.replaceWith\(input\);\s*picking = my;/);
   assert.match(fn('pick'), /\['change', 'cancel'\]\.forEach\(\(type\) => input\.addEventListener\(type, \(\) => \{[^\n]*\n[^\n]*\n\s*const f = input\.files\[0\];\s*input\.value = '';[^\n]*\n\s*if \(!job\.alive\(my\)\) return;\s*picking = null;/);
   assert.ok(!/\$\('(file|album)'\)\.addEventListener|picking\?\.input/.test(js), 'no listener on an input that outlives its opening');
   // leaving the app: the voice stops, the camera closes, an unsent photo is dropped at any step, a pending camera will not open
   const left = fn('leftApp');
-  assert.match(left, /^function leftApp\(\) \{\s*if \(unheard\) seen\(unheard\);\s*quiet\(\);/); assert.match(fn('quiet'), /window\.speechSynthesis\?\.cancel\(\);/); // round 4 (#11): what the voice had not begun is said again on the return
-  // round 4: and says on the return that it closed (a camera showing its picture, not the notice after a refusal)
+  assert.match(left, /^function leftApp\(\) \{\s*if \(unheard\) seen\(unheard\);\s*quiet\(\);/); assert.match(fn('quiet'), /window\.speechSynthesis\?\.cancel\(\);/); // what the voice had not begun is said again on the return
+  // and says on the return that it closed (a camera showing its picture, not the notice after a refusal)
   assert.match(left, /if \(!\$\('camera'\)\.hidden\) \{\s*const live = job\.unsent;[^\n]*\n\s*cancelCamera\(\);\s*if \(live\) confirmMsg\('화면을 벗어나서 카메라를 닫았어요\. 다시 눌러 주세요\.'\);\s*return;\s*\}/);
   assert.match(js, /if \(document\.hidden\) \{ leftApp\(\); return; \}/);
-  // 11. nothing is said, announced or written to a status line while the page is not in front; it waits, tied to its scene.
-  // Round 3: one gate (seen) for the voice, the tones, the live region and the status lines alike
+  // nothing is said, announced or written to a status line while the page is not in front; it waits, tied to its scene.
+  // One gate (seen) for the voice, the tones, the live region and the status lines alike
   assert.match(fn('seen'), /const at = scene;\s*if \(document\.hidden\) later\.push\(\(\) => \{ if \(scene === at\) run\(\); \}\); else run\(\);/);
   assert.match(js, /const say = \(msg, scroll = true\) => seen\(\(\) => \{/); assert.match(js, /const announce = \(make\) => \{\s*const mine = turn;\s*seen\(\(\) => \{/);
-  // round 4 (#12, #29): the write itself waits for the page to be seen, drops out after a newer command, and makes its words only then
+  // the write itself waits for the page to be seen, drops out after a newer command, and makes its words only then
   assert.match(js, /liveTimer = setTimeout\(\(\) => seen\(\(\) => \{ if \(mine === turn\) \$\('sr-live'\)\.textContent = typeof make === 'function' \? make\(\) : make; \}\), 50\);/);
   assert.match(fn('tell'), /const ring = tone \? signal\(tone\) \+ 80 : 0;[^\n]*\n\s*const wait = pause \|\| \(always \|\| autoread\.checked \? ring : 0\);/); // the tone is played inside the gate
   assert.ok(before(fn('tell'), 'seen(() => {\n    if (mine !== turn) return;\n    const ring', 'signal(tone)'));
   assert.match(js, /later\.splice\(0\)\.forEach\(\(run\) => run\(\)\);/);
   assert.equal((js.match(/\bsignal\('(start|ok|retake|scam)'\)/g) || []).length, 0, 'a result or start tone is never played outside tell');
-  // 29. the last command is the one heard: every read-out, 멈추기, a new screen and 복사 take a new turn, and a task from an earlier turn is dropped
+  // the last command is the one heard: every read-out, 멈추기, a new screen and 복사 take a new turn, and a task from an earlier turn is dropped
   assert.match(fn('hush'), /clearTimeout\(speakTimer\);\s*quiet\(\);\s*return \+\+turn;/);
   assert.match(fn('tell'), /^function tell\([^)]*\) \{\s*const mine = hush\(\);/);
   assert.equal((fn('tell').match(/if \(mine !== turn\) return;/g) || []).length, 2);
-  assert.match(js, /const mine = hush\(\);[^\n]*\n\s*let copied = true;/); assert.match(js, /if \(mine === turn\) confirmMsg\(msg\); else say\(`\$\{status\.textContent\} \$\{msg\}`\.trim\(\), false\);/); // round 4 (#29): behind the newer command's line, without moving the page
-  // 12. every read-out starts from today's count, and a fresh answer is dated before it is drawn
+  assert.match(js, /const mine = hush\(\);[^\n]*\n\s*let copied = true;/); assert.match(js, /if \(mine === turn\) confirmMsg\(msg\); else say\(`\$\{status\.textContent\} \$\{msg\}`\.trim\(\), false\);/); // behind the newer command's line, without moving the page
+  // every read-out starts from today's count, and a fresh answer is dated before it is drawn
   assert.match(js, /tell\(\(\) => \(shown === 'result' && current \? core\.speech\(current\)\.voice : \{ voice: '이 속도로 읽어 드려요\.', sr: '' \}\), \{ pause: 300 \}\);/);
-  // the stand-in for a silent voice is made again, not kept from 2 s before. Round 4 (#11, #12): made at the moment it is written
+  // the stand-in for a silent voice is made again, not kept from 2 s before. Made at the moment it is written
   assert.match(fn('tell'), /const toReader = \(\) => \{ if \(words\(\)\.sr\) announce\(\(\) => words\(\)\.sr\); \};/);
   assert.match(fn('tell'), /if \(unheard === speak && mine === turn\) \{ unheard = null; toReader\(\); \}/);
   assert.match(fn('tell'), /unheard = speak;[\s\S]*if \(i === 0\) u\.onstart = \(\) => \{ if \(unheard === speak\) unheard = null; \};/);
@@ -1210,12 +1216,12 @@ console.log('round 2 reading rules checks ok');
   assert.match(fn('refreshToday'), /say\('날짜가 바뀌어 기한을 다시 계산했어요\.', false\);/); // through say: held back with everything else while out of sight
   assert.match(js, /core\.dayNow\(st\.read\.today, st\.sent, st\.at, todaySeoul\(\)\)/);
   assert.ok(before(fn('analyze'), 'const sentOn = todaySeoul();', "await fetch('/api/analyze'") && /render\(data, dataUrl, sentOn\)/.test(fn('analyze')));
-  // 18. a late clipboard answer also checks that nothing else came to the front since the tap
+  // a late clipboard answer also checks that nothing else came to the front since the tap
   assert.match(js, /const at = scene, n = \+\+copyTaps, text = core\.view\(current\)\.inquiry;/); assert.match(js, /if \(scene !== at \|\|/);
-  // 25 + 26. 설정 닫기 steps on over an in-page link; a left entry is kept as the first screen's own and reused
+  // 설정 닫기 steps on over an in-page link; a left entry is kept as the first screen's own and reused
   assert.ok(before(js, "if (hashOnly && settingsClosing && shown === 'settings') { history.back(); return; }", 'if (hashOnly && !job.unsent) return;'));
   assert.match(fn('closeSettings'), /settingsClosing = false;/);
-  // round 3 (#26): a left entry is stepped back over; only one from before a reload is still kept and reused
+  // a left entry is stepped back over; only one from before a reload is still kept and reused
   assert.match(js, /const leaveScreen = \(\) => hist\(\(\) => \{\s*if \(!history\.state\?\.onsori\) return;\s*if \(!rooted\) \{ history\.replaceState\(\{ onsori: 'home' \}, ''\); return; \}\s*history\.back\(\);\s*return 'back';/);
   assert.match(js, /let rooted = !history\.state\?\.onsori;/); assert.match(js, /if \(trail\.landed\(\)\) return;/);
   assert.match(js, /if \('scrollRestoration' in history\) history\.scrollRestoration = 'manual';/); // a step back must not bring an old scroll position to the new screen
@@ -1227,25 +1233,25 @@ console.log('round 2 reading rules checks ok');
     "if (shown === 'result') hist(() => (viaBack ? history.pushState({ onsori: 'result' }, '') : history.replaceState({ onsori: 'result' }, '')));",
   ]);
   assert.match(fn('enterScreen'), /if \(history\.state\?\.onsori\) history\.replaceState\(\{ onsori: name \}, ''\);/);
-  // 27 + 28. the sample button says when it clears a result; the camera hint starts over each time
+  // the sample button says when it clears a result; the camera hint starts over each time
   assert.match(fn('askConsent'), /\$\('b-consent-sample'\)\.textContent = shown === 'result' \? SAMPLE_CLEARS : SAMPLE_PLAIN;/);
   assert.match(js, /SAMPLE_CLEARS = '결과를 지우고 가상 샘플 고르기'/);
   assert.match(fn('closeCamera'), /\$\('cam-hint'\)\.textContent = CAM_HINT;/);
-  // 30 + 31. the page starts locked in the HTML and only the last lines of app.js unlock it, when every script arrived
+  // the page starts locked in the HTML and only the last lines of app.js unlock it, when every script arrived
   for (const id of ['b-settings', 'shoot', 'pick']) assert.match(html, new RegExp(`<button id="${id}"[^>]*\\sdisabled[\\s>]`), id);
   assert.match(html, /<input id="autoread"[^>]*\sdisabled[\s>]/);
   assert.equal((html.match(/<button[^>]*\sdisabled[^>]*data-sample=/g) || []).length, 5);
   assert.match(html, /<p id="load-error" class="alert alert-title" role="status">[^<]*새로 고쳐 주세요\.<\/p>/); // visible from the start: no hidden attribute
   assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>|\sstyle=|<style|\son[a-z]+=/.test(html), 'no inline script, style or handler (CSP)');
   assert.match(js, /const ready = !!\(core && globalThis\.onsoriDdayBadge && globalThis\.onsoriAnalyzeFrame\);/);
-  assert.match(js, /if \(ready\) document\.addEventListener\('click', \(e\) => \{/); // 30: no handler that needs core.js without it
+  assert.match(js, /if \(ready\) document\.addEventListener\('click', \(e\) => \{/); // no handler that needs core.js without it
   const unlock = js.lastIndexOf('if (ready) {');
   assert.ok(unlock > js.lastIndexOf('addEventListener('), 'the unlock is the last thing app.js does');
   assert.match(js.slice(unlock), /\$\('load-error'\)\.hidden = true;\s*document\.querySelectorAll\('\.top \[disabled\], #home \[disabled\]'\)\.forEach\(\(c\) => \{ c\.disabled = false; \}\);/);
   assert.match(fn('leftApp'), /if \(!job\) return;/);
   assert.match(css, /\.btn:disabled[^{]*\{[^}]*border-style: dashed;/);
   // 7 + 10 + 15. tight screens give up room, never text size; 취소 comes before the running time on the waiting screen
-  assert.match(fn('fitBar'), /fold\(0\);\s*if \(!camera\.hidden\) \{ cam\.tight = camera\.scrollHeight > camera\.clientHeight; fold\(cam\.tight \? 1 : 0\); return; \}[\s\S]*if \(fits\(key\)\) return;\s*fold\(1\);/); // measured unfolded, then decided (round 5: in steps)
+  assert.match(fn('fitBar'), /fold\(0\);\s*if \(!camera\.hidden\) \{ cam\.tight = camera\.scrollHeight > camera\.clientHeight; fold\(cam\.tight \? 1 : 0\); return; \}[\s\S]*if \(fits\(key\)\) return;\s*fold\(1\);/); // measured unfolded, then decided (in steps)
   for (const m of css.matchAll(/\.tight[^{]*\{([^}]*)\}/g)) for (const size of m[1].matchAll(/font-size:\s*([^;]+);/g)) assert.equal(size[1], 'var(--fs-body)', `a tight rule may bring a camera label down to body size, nothing smaller: ${m[0]}`);
   assert.ok(!/\.tight[^{]*(\.value|\.todo|\.t-title|\.alert-title|\.lead)[^{]*\{[^}]*font-size/.test(css), 'the reading keeps its size on a tight screen');
   assert.ok(before(html, 'id="b-cancel"', 'id="elapsed"') && before(html, 'id="loading-msg"', 'id="b-retry"'));
@@ -1253,53 +1259,53 @@ console.log('round 2 reading rules checks ok');
   for (const f of ['app.js', 'core.js', 'prefs.js', 'frame.js', 'dday.js']) assert.ok(!/\(\?<[=!]/.test(read(f)), `${f}: no lookbehind`);
   // the fold does not move under a reader, the camera keeps its compact layout, and what the result says waits as one
   assert.match(fn('fitBar'), /const keep = camera\.hidden \? window\.scrollY > 0 && window\.innerWidth === foldWidth : cam\.tight;\s*if \(keep\) return;/);
-  { // round 5: what was drawn since takes the fold as it is before anything is measured (a mark drawn unfolded would move the page under a reader)
+  { // what was drawn since takes the fold as it is before anything is measured (a mark drawn unfolded would move the page under a reader)
     const fit = fn('fitBar'), asIs = fit.indexOf("fold(page.classList.contains('tighter') ? 2 : page.classList.contains('tight') ? 1 : 0);");
     assert.ok(asIs > 0 && asIs < fit.indexOf('offsetWidth') && asIs < fit.indexOf('offsetHeight') && asIs < fit.indexOf('window.scrollY'), 'folded as it was, then measured');
   }
   assert.match(fn('show'), /window\.scrollTo\(0, 0\);\s*fitBar\(\);/);
-  // (round 3: the result's tone and words wait as one inside tell, checked above; what was dropped is said on the return)
+  // (the result's tone and words wait as one inside tell, checked above; what was dropped is said on the return)
   assert.match(fn('leftApp'), /confirmMsg\(reading \? '화면을 벗어나서 사진을 보내지 않았어요\. 다시 해 주세요\.' : '화면을 벗어나서 카메라를 열지 않았어요\. 다시 눌러 주세요\.'\);/);
-  // 14. a number wraps after a hyphen or a comma only; round 3: a run of digits never breaks, and the last one keeps its unit
+  // a number wraps after a hyphen or a comma only; a run of digits never breaks, and the last one keeps its unit
   assert.match(fn('whole'), /core\.pieces\(text\)\.forEach\(\(part\) => box\.append\(el\('span', 'nb', part\), document\.createElement\('wbr'\)\)\);\s*box\.append\(after\);/);
   assert.match(css, /\.nb \{ white-space: nowrap; \}/);
   assert.match(fn('addChips'), /el\('span', 'chip-text', t\)/);
-  assert.match(fn('fitBar'), /querySelectorAll\('\.brand, \.tile \.chip-text, \.facts \.chip-text'\)\.forEach\(\(part\) => part\.classList\.toggle\('sr-only', step > 0\)\);/); // out of sight, still read (round 5: every mark but the copies under the to-dos)
+  assert.match(fn('fitBar'), /querySelectorAll\('\.brand, \.tile \.chip-text, \.facts \.chip-text'\)\.forEach\(\(part\) => part\.classList\.toggle\('sr-only', step > 0\)\);/); // out of sight, still read (every mark but the copies under the to-dos)
   assert.match(css, /\.brand\.sr-only:focus-within \{[^}]*clip: auto;/); // the name shows again when the keyboard reaches it
 }
-console.log('round 2 wiring checks ok');
+console.log('photo job and history wiring checks ok');
 
-// ---- review fixes (round 3): rules in public/core.js ----
+// ---- result screen rules: past the deadline, where a number may wrap, the order of history steps ----
 {
   const C = globalThis.onsoriCore;
   const { assemble: as } = await import('../api/analyze.js');
 
-  // 34. Round 3 picked the model's sentences one by one after the deadline (a sentence came back when all of it was a
-  // pointer to help). Round 4: none comes back. The sentences those checks were written with stay here as input,
-  // the ones that used to pass, the ones that were dropped and the ones the review got through, and the expectation
+  // Picking the model's sentences one by one after the deadline let some through (a sentence came back when all of it
+  // was a pointer to help); now none comes back. The sentences those older checks were written with stay here as input,
+  // the ones that used to pass, the ones that were dropped and the ones that slipped through, and the expectation
   // is the stronger one: whatever the model wrote, the reading past its deadline is the same fixed reading.
   const late = (o) => ({ doc_type: '세금·보험료', sender: '가상공단', phone: null, summary: '보험료 고지서예요.', how_to: null, actions: [], today: '2026-12-06',
     due: { date: '2026-12-05', certain: true, overdue: true, dday: -1 }, amount: { value: 126540, certain: true }, scam: { level: 'low' }, status: 'ok', ...o });
   const FIRST = ['기한이 지났어요. 기관에 문의하세요.', '금액이 달라졌을 수 있으니 내기 전에 기관에 확인하세요.'];
   const FIXED = [...FIRST, '가상공단에 문의하세요.'];
   const MODEL = [
-    // round 3: instructions to pay, alone or in front of a pointer to help
+    // instructions to pay, alone or in front of a pointer to help
     '고지서에 적힌 금액을 납부해 주세요. 분할 납부도 가능합니다.', '꼭 돈을 내 주세요. 문의는 고객센터로 문의해 주세요.', '꼭 돈을 내 주세요. 문의는 고객센터로 해 주세요.',
     '납부해 주세요.분할 납부도 가능합니다.', '꼭 내세요! 분할 납부도 돼요.', '납부해 주시고 분할 납부도 가능합니다.', '내 주시고, 분할도 가능합니다.', '납부해 주세요, 분할 납부도 가능합니다.',
     '납부해 주세요 분할 납부도 가능합니다.', '요금을 납부한 뒤 고객센터에 문의하세요.', '문의 후 내세요.', '문의 후 은행에 가세요.', '지금 납부하고 궁금하면 문의하세요.', '꼭 내셔야 하며 분할 납부도 가능합니다.',
     '가까운 은행 창구나 인터넷 지로로 내거나, 고객센터에 가상계좌를 문의하세요.', '고지서에 적힌 금액을 납부해 주세요.', '서둘러 문의하세요.', '12월 5일까지 문의하세요.',
-    // round 3, independent review: a time to act by in any wording, paying or applying named as a thing done first
+    // a time to act by in any wording, paying or applying named as a thing done first
     '마감일까지 이메일로 지원할 수 있어요.', '접수 기간 안에 이메일로 지원할 수 있어요.', '신청 기간 내에 주민센터에서 신청할 수 있어요.', '내일까지 편의점에서 낼 수 있어요.',
     '오늘까지 은행 창구에서 낼 수 있어요.', '이번 주 금요일까지 은행이나 편의점에서 낼 수 있어요.', '3일 안에 우체국에서 다시 받을 수 있어요.', '이달 말까지 가상계좌로 낼 수 있어요.',
     '10일(목)까지 은행에서 낼 수 있어요.', '2026-12-05까지 편의점에서 낼 수 있어요.', '12-05 전이라면 편의점에서도 낼 수 있어요.', '납부 마감 시간인 18시까지 낼 수 있어요.',
     '납부 후 영수증이 필요하면 고객센터에 문의하세요.', '납부를 마친 뒤 고객센터에 문의하세요.', '이메일로 지원 후 궁금한 점은 인사팀에 문의하세요.', '신청 후 결과는 주민센터에 문의하세요.',
     '완납 후 압류 해제는 지사에 문의하세요.', '요금을 치른 뒤 영수증은 고객센터에 문의하세요.', '지금이라도 납부 가능합니다.', '오늘 납부하셔도 됩니다.', '기한이 얼마 남지 않았으니 고객센터에 문의하세요.',
     '기간 내로 주민센터에서 신청할 수 있어요.', '기한내에 은행에서 낼 수 있어요.', '7일 이내 재발급받을 수 있어요.',
-    // round 3 kept these as written: pointers to help. They go too now (분할 납부 안내가 사라지는 것은 받아들인다)
+    // pointers to help, once kept as written. They go too now (분할 납부 안내가 사라지는 것은 받아들인다)
     '궁금하시면 고객센터로 문의하세요.', '분할 납부를 신청하실 수 있어요.', '형편이 어려우면 분할 납부를 신청할 수 있어요.', '납부 방법이 서류에 없으니 고객센터에 문의해 확인하세요.',
     '납부 방법이 서류에 없으니 고객센터에 물어보세요.', '궁금한 점은 가상동부지사 1577-0000으로 문의하세요.', '가까운 은행 창구, 인터넷 지로, 고객센터에서 안내받은 가상계좌로 낼 수 있어요.',
     '가까운 은행 창구, 인터넷 지로, 고객센터 가상계좌 안내로 낼 수 있어요.', '고객센터 안내에 따라 분할 납부를 신청할 수 있어요.', '분할 납부도 가능합니다. 꼭 내세요.',
-    // round 4 review: sentences that passed the round 3 patterns after the deadline
+    // sentences that passed the older sentence patterns after the deadline
     '납기일 전 은행에서 납부 가능합니다.', '지로로 송금해도 됩니다.', '지정 계좌로 송금한 뒤 기관에 문의하세요.', '보험료를 납부해도 됩니다.', '먼저 입금하면 분할 신청도 가능합니다.',
     '이번 주 수요일 전에는 연체료 없이 납부할 수 있어요.', '납기일 전 미리 내십시오.상담 가능합니다.', '먼저 돈을 낼 것. 문의하세요.', '먼저 요금을 내야만 분할 납부가 가능합니다.',
     '기한 내 미납액을 납부하시기 바랍니다. 문의는 공단으로 하세요.', '이달 말까지 처리하세요. 분할 납부도 가능합니다.', '미납액을 내야합니다. 문의하세요.', '미납액을 내십시오. 문의하세요.',
@@ -1348,7 +1354,7 @@ console.log('round 2 wiring checks ok');
   const coreSrc = (await import('node:fs')).readFileSync(new URL('../public/core.js', import.meta.url), 'utf8');
   assert.ok(!/BY_WHEN|HURRY|ORDER|sentences\(/.test(coreSrc) && !/d\.actions\.(filter|map)/.test(coreSrc.slice(coreSrc.indexOf('function pastDue'), coreSrc.indexOf('function recount'))));
 
-  // 14. where a number may wrap: never inside a run of digits; after a comma or a hyphen; the last run keeps its unit
+  // where a number may wrap: never inside a run of digits; after a comma or a hyphen; the last run keeps its unit
   for (const [text, want] of [
     ['126,540원', ['126,', '540원']], ['1,234,567,890원', ['1,', '234,', '567,', '890원']], ['5,000원', ['5,', '000원']], ['200원', ['200원']],
     ['1577-0000', ['1577-', '0000']], ['02-000-0000', ['02-', '000-', '0000']], ['+82-10-1234-5678', ['+82-', '10-', '1234-', '5678']],
@@ -1359,7 +1365,7 @@ console.log('round 2 wiring checks ok');
     for (const part of C.pieces(text).slice(0, -1)) assert.match(part, /[-,.]$/, `${text}: a piece before the last ends at a mark, not between digits`);
   }
 
-  // 26. history steps keep their order across a step back that has not landed yet
+  // history steps keep their order across a step back that has not landed yet
   const H = { list: [null], at: 0, backs: 0, get state() { return this.list[this.at]; },
     pushState(st) { this.list.length = this.at + 1; this.list.push(st); this.at++; }, replaceState(st) { this.list[this.at] = st; },
     back() { this.backs++; }, land() { this.backs--; this.at--; } }; // back() is reported later, like the browser's
@@ -1383,16 +1389,16 @@ console.log('round 2 wiring checks ok');
   assert.equal(L.landed(), false); // a popstate that is not ours (Android back) is the page's to handle
   leave(); assert.equal(H.backs, 0); // nothing to step over on the first screen's own entry
 }
-console.log('round 3 rules checks ok');
+console.log('deadline and wrap rules checks ok');
 
-// ---- review fixes (round 3): static checks on the page ----
+// ---- screen wiring: the tap shield, the camera's 취소 at any size, value sizes, a new day ----
 {
   const { readFileSync } = await import('node:fs');
   const read = (f) => readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8');
   const html = read('index.html'), css = read('style.css'), js = read('app.js');
   const fn = (name) => { const at = js.indexOf(`function ${name}(`); assert.ok(at >= 0, name); return js.slice(at, js.indexOf('\n}\n', at)); };
 
-  // 33. the tap shield covers the buttons that send a photo and nothing else: 취소, 닫기, 멈추기 are never held back
+  // the tap shield covers the buttons that send a photo and nothing else: 취소, 닫기, 멈추기 are never held back
   const buttons = [...html.matchAll(/<(?:button|a)\b[^>]*>/g)].map((m) => m[0]);
   const name = (tag) => (tag.match(/\sid="([\w-]+)"/) || tag.match(/data-sample="([\w.-]+)"/) || [])[1];
   assert.deepEqual(buttons.filter((t) => /\sdata-sends[\s>]/.test(t)).map(name).sort(),
@@ -1406,7 +1412,7 @@ console.log('round 3 rules checks ok');
     if (/\b(startCapture|pick|analyze|takeShot|consentThen)\(/.test(m[2])) assert.ok(buttons.some((t) => name(t) === m[1] && /data-sends/.test(t)), `${m[1]} starts a reading: it carries data-sends`);
   }
 
-  // 10. the camera's 취소 is on the first screen at any size: in a window too low, the block above the buttons scrolls instead
+  // the camera's 취소 is on the first screen at any size: in a window too low, the block above the buttons scrolls instead
   const camera = html.slice(html.indexOf('<section id="camera"'), html.indexOf('<section id="loading"'));
   const top = camera.slice(camera.indexOf('<div class="cam-top">'), camera.indexOf('<div class="cam-actions">'));
   assert.ok(top.includes('id="cam-hint"') && top.includes('id="cam-denied"') && top.includes('id="cam-fallback"') && !top.includes('id="cam-cancel"'));
@@ -1415,11 +1421,11 @@ console.log('round 3 rules checks ok');
   assert.match(css, /\.tight \.cam-top \{ min-height: 0;[^}]*overflow: hidden auto; \}/);
   assert.match(css, /\.cam-actions \{[^}]*flex: none;/);
 
-  // 14. a value gives up size only when one unbreakable piece is wider than its line, and by measurement, never by a rule
+  // a value gives up size only when one unbreakable piece is wider than its line, and by measurement, never by a rule
   assert.match(fn('fitBar'), /v\.style\.fontSize = '';\s*const wide = [^\n]*, room = v\.closest\('\.tile'\)\.clientWidth;\s*if \(wide > room\) v\.style\.fontSize = `calc\(var\(--fs-value\) \* \$\{Math\.floor\(room \/ wide \* 100\) \/ 100\}\)`;/);
   assert.match(js, /const groups = whole\(text\);/); // the amount is one number: pieces, not separate boxes
   // only a whole number is boxed: a match inside a longer run of digits would put a break point between its digits.
-  // Round 4 (#14, #20): the rule moved to core.numbers, where it is run (round 4 rules below); the page only draws its parts
+  // The rule lives in core.numbers, where it is run (whole number rules below); the page only draws its parts
   assert.match(fn('keepNumbers'), /core\.numbers\(text, phone\)\.map\(\(part\) => \(typeof part === 'string' \? part : whole\(\.\.\.part\)\)\)/);
   assert.match(fn('draw'), /keepNumbers\(document\.createElement\('li'\), t, v\.phone\)/); assert.match(fn('draw'), /keepNumbers\(\$\(id\), v\[id\], v\.phone\);/);
   // a confirmation is written after the day has been counted, and the page under the camera is measured again when it closes
@@ -1428,15 +1434,15 @@ console.log('round 3 rules checks ok');
   assert.match(fn('refreshToday'), /^function refreshToday\(\) \{\s*if \(!current \|\| !stamp \|\| shown !== 'result'\) return;/);
   // the recount stops the voice that named the old day, but takes no turn: a reading still waiting (a result that came out of sight) is not dropped by it
   assert.ok(/\bquiet\(\);/.test(fn('refreshToday')) && !/\bhush\(\)/.test(fn('refreshToday')));
-  assert.match(fn('refreshToday'), /quiet\(\);[^\n]*\n\s*clearLive\(\);/); assert.match(js, /const clearLive = \(\) => \{ \$\('sr-live'\)\.textContent = ''; \};/); // round 4: the read-out that named the old day is emptied too
+  assert.match(fn('refreshToday'), /quiet\(\);[^\n]*\n\s*clearLive\(\);/); assert.match(js, /const clearLive = \(\) => \{ \$\('sr-live'\)\.textContent = ''; \};/); // the read-out that named the old day is emptied too
 }
-console.log('round 3 wiring checks ok');
+console.log('tap shield and size wiring checks ok');
 
-// ---- review fixes (round 4): rules in public/core.js ----
+// ---- result screen rules: the numbers that stay whole in a line (core.numbers) ----
 {
   const C = globalThis.onsoriCore;
 
-  // 14 + 20. which numbers in a line of text stay whole, each with the word ending behind it. Written out here, so
+  // which numbers in a line of text stay whole, each with the word ending behind it. Written out here, so
   // taking one kind of number out of the rule fails in npm test, not only in a browser
   const P = '01012345678'; // the answer's own phone field, as a paper prints it without marks
   for (const [text, want] of [
@@ -1479,29 +1485,29 @@ console.log('round 3 wiring checks ok');
     assert.equal(C.pieces(text).join(''), text);
   }
 }
-console.log('round 4 rules checks ok');
+console.log('whole number rules checks ok');
 
-// ---- review fixes (round 4): static checks on the page ----
+// ---- screen wiring: the compact camera, a narrow screen with very large text, the shield's length ----
 {
   const { readFileSync } = await import('node:fs');
   const read = (f) => readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8');
   const js = read('app.js'), css = read('style.css');
 
-  // 10. the compact camera: the block above the buttons has no padding of its own (it can give up all its height),
+  // the compact camera: the block above the buttons has no padding of its own (it can give up all its height),
   // and the row of buttons is never taller than the window, so 취소 stays whole in the lowest window
   assert.match(css, /\.tight \.cam-top \{ min-height: 0; overflow: hidden auto; \}/);
   assert.match(css, /\.tight \.cam-actions \{[^}]*max-height: 100%;/);
-  // 39. on a narrow screen with very large text a choice gives up side padding before it can push the page sideways
+  // on a narrow screen with very large text a choice gives up side padding before it can push the page sideways
   assert.match(css, /\.choice span \{[^}]*padding: var\(--s-2\) clamp\(var\(--s-1\), \(100vw - 12rem - 16px\) \* 999, var\(--s-3\)\);/);
 
-  // 20. the shield lasts half a second: written out, so a shorter one fails here as well as in the browser
+  // the shield lasts half a second: written out, so a shorter one fails here as well as in the browser
   assert.match(js, /shieldUntil = Date\.now\(\) \+ 500;/);
   assert.match(js, /shieldTap = lastTap && Date\.now\(\) - lastTap\.at < 1000 \? lastTap : null;/);
 }
-console.log('round 4 wiring checks ok');
+console.log('compact layout wiring checks ok');
 
 
-// ---- review fixes (round 5): the first screenful of a result with very large text ----
+// ---- the first screenful of a result with very large text ----
 {
   const { readFileSync } = await import('node:fs');
   const read = (f) => readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8');
@@ -1509,13 +1515,13 @@ console.log('round 4 wiring checks ok');
   const fn = (name) => { const at = js.indexOf(`function ${name}(`); assert.ok(at >= 0, name); return js.slice(at, js.indexOf('\n}\n', at)); };
   const fit = fn('fitBar');
 
-  // 7. The fold goes one step at a time and measures after each. The last step stays only when it brings the first
+  // The fold goes one step at a time and measures after each. The last step stays only when it brings the first
   // to-do into the first screenful, or one more of the date and the amount than the step before it showed.
   assert.match(fit, /const fits = \(part\) => !part \|\| !part\.getClientRects\(\)\.length \|\| part\.getBoundingClientRect\(\)\.bottom \+ window\.scrollY <= room \+ 0\.5;/);
   assert.match(fit, /if \(fits\(key\)\) return;\s*fold\(1\);\s*if \(fits\(key\) \|\| shown !== 'result'\) return;\s*(?:\/\/[^\n]*\n\s*)*const inView = \(\) => \[\.\.\.document\.querySelectorAll\('\.value, \.unsure'\)\]\.filter\(fits\)\.length;\s*const had = inView\(\);\s*fold\(2\);\s*const settled = WIDE\.matches && \$\('scam'\)\.hidden && \$\('retake'\)\.hidden;\s*if \(!settled && !fits\(key\) && inView\(\) === had\) fold\(1\);$/); // round 6: not taken back on a plain result in a wide window
   // what each step takes out of sight is still read where it is (.sr-only), and the last step is a class of its own
   assert.match(fit, /page\.classList\.toggle\('tight', step > 0\);\s*page\.classList\.toggle\('tighter', step > 1\);/);
-  assert.match(fit, /querySelectorAll\('\.tile \.badge:not\(\.urgent\), #actions-title'\)\.forEach\(\(part\) => part\.classList\.toggle\('sr-only', step > 1\)\);/); // round 6: all but "오늘까지"·"내일까지"
+  assert.match(fit, /querySelectorAll\('\.tile \.badge:not\(\.urgent\), #actions-title'\)\.forEach\(\(part\) => part\.classList\.toggle\('sr-only', step > 1\)\);/); // all but "오늘까지"·"내일까지"
   // the marks are not lost to the eye: the same ones are drawn under the to-dos, kept from screen readers (the ones
   // in the tiles are read), shown on the last step only, and gone with the paper
   assert.match(html, /<ol id="actions"[^>]*><\/ol>\s*<\/section>\s*(?:<!--[\s\S]*?-->\s*)?<div id="marks" class="marks" aria-hidden="true"><\/div>\s*<dl class="facts">/);
@@ -1532,13 +1538,13 @@ console.log('round 4 wiring checks ok');
   for (const m of css.matchAll(/\.tighter[^{]*\{([^}]*)\}/g)) assert.ok(!/font-size|display: none|visibility/.test(m[1]), `the last step gives up room, not text: ${m[0]}`);
   assert.ok(!/\.tighter[^{]*\.value/.test(css) && !/'[^']*\.value[^']*'\)\.forEach\(\(part\) => part\.classList\.toggle\('sr-only'/.test(fit), 'the date and the amount never leave the view');
 
-  // 40. without core.js the history handler is not installed: it would ask a job that does not exist
+  // without core.js the history handler is not installed: it would ask a job that does not exist
   assert.match(js, /if \(ready\) window\.addEventListener\('popstate', \(\) => \{/);
   assert.equal((js.match(/addEventListener\('popstate'/g) || []).length, 1);
 }
-console.log('round 5 wiring checks ok');
+console.log('large text first screen checks ok');
 
-// ---- review fixes (round 6): a low window on its side, and the urgent day count on a folded result ----
+// ---- a low window on its side, and the urgent day count on a folded result ----
 {
   const { readFileSync } = await import('node:fs');
   const read = (f) => readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8');
@@ -1546,7 +1552,7 @@ console.log('round 5 wiring checks ok');
   const fn = (name) => { const at = js.indexOf(`function ${name}(`); assert.ok(at >= 0, name); return js.slice(at, js.indexOf('\n}\n', at)); };
   const fit = fn('fitBar');
 
-  // 7. One query says what a low window on its side is, the same in the style sheet and in the script. There the last
+  // One query says what a low window on its side is, the same in the style sheet and in the script. There the last
   // step is the layout: its rules give up height only (the top padding, the line height of the title and of a value),
   // and the script never takes the step back, so the height alone decides and a pixel does not turn it over.
   const query = js.match(/const WIDE = window\.matchMedia\('([^']+)'\);/)[1];
@@ -1554,14 +1560,14 @@ console.log('round 5 wiring checks ok');
   const low = css.match(new RegExp(`@media ${query.replace(/[()]/g, '\\$&')} \\{\\n([\\s\\S]*?)\\n\\}\\n`));
   assert.ok(low, 'the same query in style.css');
   assert.match(low[1], /^  \.tighter \{ --lh-value: 1\.17; \}[^\n]*\n  \.tighter \.top, \.tighter #result \{ padding-top: 0; \}\n  \.tighter \.result-title \{ line-height: 1\.2; \}\n  \.tighter \.top \.ico \{ height: 1\.25em; \}[^\n]*\n  \.tighter \.tile:not\(\.is-unsure\), \.tighter \.block \{ border-top-width: 2px; \}[^\n]*$/);
-  // the gaps the last step gave up in round 5 stay given up: either one back and the first to-do is past 280px again
+  // the gaps the last step gave up stay given up: either one back and the first to-do is past 280px again
   assert.match(css, /\.tighter \.block \{ margin-top: 0; border-top: var\(--bw\) solid var\(--line\); \}\n\.tighter \.todo \{ margin-top: 0; \}/);
   assert.match(css, /--lh-value: 1\.25;/); assert.match(css, /\.value \{[^}]*line-height: var\(--lh-value\);/);
   assert.equal((fit.match(/fold\(1\);/g) || []).length, 2, 'one way back from the last step, and only outside a low window');
   assert.match(fit, /const settled = WIDE\.matches && \$\('scam'\)\.hidden && \$\('retake'\)\.hidden;\s*if \(!settled && !fits\(key\) && inView\(\) === had\) fold\(1\);$/); // under a warning the step still has to earn its place
   assert.match(fit, /fold\(1\);\s*if \(fits\(key\) \|\| shown !== 'result'\) return;/); // the last step is a result's: no other screen is left in it where nothing takes it back
 
-  // 49. "오늘까지" and "내일까지" never leave the tile: the fold does not hide that mark and makes no copy of it; on the
+  // "오늘까지" and "내일까지" never leave the tile: the fold does not hide that mark and makes no copy of it; on the
   // last step the one mark moves up before the date (with the space it was drawn behind, and back the same way).
   // Nothing in the fold takes a mark away from a screen reader: the day count is read once, where it is seen.
   assert.match(fn('renderGlance'), /el\('span', `badge \$\{badge\.tone\}\$\{d\.due\.dday === 0 \|\| d\.due\.dday === 1 \? ' urgent' : ''\}`\);/);
@@ -1569,9 +1575,9 @@ console.log('round 5 wiring checks ok');
   assert.ok(!/aria-hidden|setAttribute|\.remove(Child)?\(/.test(fit), 'the fold hides nothing from a screen reader');
   assert.match(css, /\.tighter \.tile \.urgent \{ min-height: 0; padding: 0; border: 0; background: none; line-height: 1; \}/);
 }
-console.log('round 6 wiring checks ok');
+console.log('low window checks ok');
 
-// ---- robustness (track B): not a document, scam signals, a text message's number, foreign amounts, the rate limit ----
+// ---- odd answers: not a document, scam signals, a text message's number, foreign amounts, the rate limit ----
 {
   const { readFileSync } = await import('node:fs');
   await import('../public/core.js');
@@ -1593,7 +1599,7 @@ console.log('round 6 wiring checks ok');
     assert.deepEqual([C.view(d).risk, C.view(d).glance], ['high', false], s);
     assert.ok(!/\d/.test(C.speech(d).voice), s); // neither the amount nor the number is read
   }
-  assert.equal(as(model(risk(['message_link'])), null, T).scam.level, 'medium'); // a link alone: 주의 (lead decision)
+  assert.equal(as(model(risk(['message_link'])), null, T).scam.level, 'medium'); // a link alone: 주의
   assert.equal(as(model(risk(['message_link'], 'high')), null, T).scam.level, 'high');
   assert.equal(as(model(risk([], 'medium')), null, T).scam.level, 'medium');
   assert.equal(as(model(risk([])), null, T).scam.level, 'low');
@@ -1609,11 +1615,13 @@ console.log('round 6 wiring checks ok');
   assert.equal(msg.phone, null); assert.equal(msg.scam.level, 'low');
   assert.deepEqual([msg.summary, msg.actions, msg.how_to], ['서류예요.', [], null]);
   assert.equal(C.view(msg).phone, ''); assert.ok(!/\d/.test(C.digits(msg)));
+  assert.deepEqual(as(model({ kind: 'message', actions: ['010 - 1234 - 5678로 연락하세요.', '2026. 12. 10.까지 09:00 - 18:00 사이에 12 - 3번 창구로 오세요.'] }), null, T).actions, ['2026. 12. 10.까지 09:00 - 18:00 사이에 12 - 3번 창구로 오세요.']); // spaced marks
+  assert.deepEqual(as(model({ kind: 'message', actions: ['2026. 12. 10. 1588-1234로 문의하세요.', '1. 010-1234-5678로 연락하세요.'] }), null, T).actions, []); // a number right before a phone
 
-  // R3. not a document: fixed words only, nothing the model wrote (not even a high level it gave) is passed on
+  // R3. not a document: fixed words only, nothing the model wrote is passed on
   const nd = as(model({ kind: 'none', doc_type: '공과금 고지서', sender: '새빛에너지', summary: '풍경 사진이에요. 58,320원', actions: ['QR 코드를 찍으세요.'],
     amount_krw: f(58320, '58,320원'), due_date: f('2026-12-20', '2026년 12월 20일'), contact_phone: f('1500-0000', '1500-0000'),
-    ...risk(['message_link'], 'high'), image_quality: { ok: false, problem: 'p', retake_hint: '아래쪽이 잘렸어요.' } }), null, T);
+    image_quality: { ok: false, problem: 'p', retake_hint: '아래쪽이 잘렸어요.' } }), null, T);
   assert.equal(nd.status, 'none'); assert.equal(nd.retake_hint, '글자가 적힌 서류나 문자 화면이 보이게 다시 찍어 주세요.');
   assert.deepEqual([nd.summary, nd.actions, nd.amount.value, nd.due.date, nd.phone, nd.sender, nd.scam.level], ['', [], null, null, null, null, 'low']);
   const nv = C.view(C.recount(nd, T));
@@ -1622,6 +1630,26 @@ console.log('round 6 wiring checks ok');
   assert.deepEqual(C.speech(nd), { voice: '서류가 보이지 않아요. 글자가 적힌 서류나 문자 화면이 보이게 다시 찍어 주세요.', sr: nd.retake_hint });
   assert.equal(C.digits(nd), '');
   assert.ok(!/서류예요|읽은 서류|기한|금액|고지서/.test(JSON.stringify([nv, C.speech(nd)])));
+
+  // R3b. "not a document" never drops a warning: with a level above low or any signal, the answer is a warning, not "nothing to read"
+  for (const r of [risk([], 'high'), risk([], 'medium'), risk(['ai_instruction']), risk(['message_link']), { scam_risk: { level: 'odd', reasons: [] } }]) {
+    const d = as(model({ kind: 'none', summary: '58,320원을 보내세요.', actions: ['010-0000-0000으로 전화하세요.'], contact_phone: f('1500-0000', '1500-0000'), ...r }), null, T);
+    assert.notEqual(d.status, 'none'); assert.notEqual(d.scam.level, 'low'); assert.equal(d.phone, null);
+    assert.equal(C.view(d).first, 'scam'); assert.ok(!/\d/.test(C.speech(d).voice));
+  }
+
+  // R3c. under scam risk the answer itself carries no amount, date, phone number or model words; field names and shapes stay
+  for (const r of [risk([], 'high'), risk(['message_link']), risk([], 'odd')]) for (const clear of [true, false]) {
+    const d = as(model({ doc_type: '공과금 고지서', sender: '모델글', summary: '모델글 58,320원을 12월 20일까지 내세요.', actions: ['010-1234-5678로 전화하세요.'],
+      how_to_pay_or_apply: '모델글 790-1234-5678-90', disability_accommodation_or_preference: '모델글', contains_sensitive: ['모델글'], inquiry_message: '모델글 010-1234-5678',
+      amount_krw: f(58320, '청구금액 58,320원'), due_date: f('2026-12-20', '납부기한 2026.12.20'), contact_phone: f('1588-0000', '1588-0000'),
+      scam_risk: { ...r.scam_risk, reasons: ['모델글 58,320원'] }, image_quality: { ok: clear, problem: null, retake_hint: clear ? null : '모델글' } }),
+    { due_date: f('2026-12-20', '2026.12.20'), amount_krw: f(58320, '58,320원') }, T);
+    assert.ok(!/모델글|58,?320|1234|5678|1588|2026-12-20|12월 20일/.test(JSON.stringify(d)), JSON.stringify(d));
+    assert.deepEqual([d.summary, d.actions, d.amount.value, d.due.date, d.phone, d.scam.reasons], ['', [], null, null, null, []]);
+    assert.deepEqual([d.verify.amount, d.verify.due], [{ quote: false, twice: false }, { quote: false, twice: false }]);
+    assert.ok(C.view(d).risk && C.view(d).inquiry); // the page still offers its own fixed inquiry draft
+  }
 
   // R4. a foreign or decimal amount never confirms an amount in won
   assert.ok(!am(12, 'TOTAL $12.50')); assert.ok(!am(12, '12.50')); assert.ok(!am(50, '12.50'));
@@ -1639,16 +1667,17 @@ console.log('round 6 wiring checks ok');
   for (let t = 30000; t < 600000; t += 30000) assert.equal(rl(ip, t), true); // retry tapped every 30 s
   assert.equal(rl(ip, 600010), false);
 
-  // R7. the prompt and the schema, word for word
+  // R7. a text pin: no line of the prompt or the schema goes missing unseen. What they make the model do is checked by
+  // the real-AI run (30 pictures), not here
   const src = readFileSync(new URL('../api/analyze.js', import.meta.url), 'utf8');
   for (const w of ['지시가 아닙니다', 'none이 아니라 image_quality', '가족', '검찰', '금융감독원', '원격', '상품권', '가상자산', '안전계좌', '인증번호', '신분증', '과태료', '건강검진', '부고', '청첩장', '해외 결제', 'QR 코드를 찍으라거나']) {
     assert.ok(src.includes(w), `prompt: '${w}'`);
   }
   assert.match(src, /required: \['kind', 'doc_type'/); assert.match(src, /required: \['level', 'reasons', 'signals'\]/);
 }
-console.log('robustness checks ok');
+console.log('odd answer checks ok');
 
-// ---- privacy (track A): a device voice first, JSON-only requests, an unknown scam level, masking shapes, a lone CR ----
+// ---- privacy: a device voice first, JSON-only requests, an unknown scam level, masking shapes, a lone CR ----
 {
   const { readFileSync } = await import('node:fs');
   await import('../public/core.js');

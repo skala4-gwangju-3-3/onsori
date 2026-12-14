@@ -8,7 +8,8 @@
 
   // Scam risk (high or medium): every word on the screen and in the voice comes from this table. Nothing the model
   // wrote (summary, to-dos, reasons, quotes, sender, the inquiry draft) is shown or spoken, so an amount or a rushed
-  // deadline from the paper cannot come back through free text.
+  // deadline from the paper cannot come back through free text. The server leaves them out of its answer too
+  // (withhold in api/analyze.js): only whether there was an inquiry draft is kept.
   const SAFE = {
     high: {
       title: '사기일 수 있어요',

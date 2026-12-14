@@ -256,7 +256,7 @@ export function maskDeep(v, keepPhone = null, strictLinks = false) {
   return v;
 }
 
-// ponytail: per-instance in-memory limit; each Vercel instance counts on its own and resets on cold start.
+// Known limit: per-instance, in memory; each Vercel instance counts on its own and resets on cold start.
 // Move to a shared store (e.g. Upstash/KV) if abuse becomes real.
 const hits = new Map();
 const LIMIT = Number(process.env.RATE_LIMIT_MAX || 10);
@@ -303,7 +303,9 @@ const BILLS = ['공과금 고지서', '세금·보험료'];
 // a sentence ends with a Hangul syllable and . ! ?, so "2026. 12. 5." stays in one piece
 const sentences = (s) => s.split(/(?<=[가-힣][.!?])\s+/);
 const noDigit = (s) => !/\d/.test(half(s));
-const noPhone = (s) => !phoneRe().test(half(s));
+// also read closed up, for a number spaced around its marks ("010 - 1234 - 5678"); as written too, since closing up
+// can join a phone to a number before it ("2026. 12. 10. 1588-1234")
+const noPhone = (s) => { const h = half(s); return !phoneRe().test(h) && !phoneRe().test(h.replace(/(?<=\d)\s*([-.])\s*(?=\d)/g, '$1')); };
 
 // not a document at all: a fixed answer, and nothing the model wrote about the picture is passed on
 const NONE_HINT = '글자가 적힌 서류나 문자 화면이 보이게 다시 찍어 주세요.';
@@ -314,8 +316,16 @@ const none = (today) => ({
   checks: [], verify: { amount: { quote: false, twice: false }, due: { quote: false, twice: false }, phone: { quote: false } },
 });
 
-export function assemble(x, second, today) {
-  if (x.kind === 'none') return none(today);
+// Scam level: the higher of the model's level and the floor of each signal it reported (an older answer has no
+// signals). A level outside the three counts as medium: an unknown answer is never read as safe.
+function riskLevel(x) {
+  const modelLevel = LEVELS.includes(x.scam_risk.level) ? x.scam_risk.level : 'medium';
+  return LEVELS[Math.max(LEVELS.indexOf(modelLevel), ...(x.scam_risk.signals || []).map((s) => LEVELS.indexOf(SIGNAL_FLOOR[s])))];
+}
+
+// Amount and due date: a value stays only when its printed quote vouches for it, a second reading (if any) agrees
+// and the photo is clear; an unconfirmed one is dropped with its quote. retake: a new photo would help.
+function checkNumbers(x, second, today) {
   const checks = [];
   // per-field verification for the UI, built from the same checks (the checks strings stay as they are)
   const verify = { amount: { quote: false, twice: false }, due: { quote: false, twice: false }, phone: { quote: false } };
@@ -371,20 +381,12 @@ export function assemble(x, second, today) {
   if (!due.certain) { due.date = null; due.quote = null; }
   if (amount.value == null) verify.amount = { quote: false, twice: false };
   if (!due.date) verify.due = { quote: false, twice: false };
+  return { amount, due, verify, checks, retake };
+}
 
-  // the higher of the model's level and the floor of each signal it reported (an older answer has no signals)
-  // a model level outside the three counts as medium: an unknown answer is never read as safe
-  const modelLevel = LEVELS.includes(x.scam_risk.level) ? x.scam_risk.level : 'medium';
-  const level = LEVELS[Math.max(LEVELS.indexOf(modelLevel), ...(x.scam_risk.signals || []).map((s) => LEVELS.indexOf(SIGNAL_FLOOR[s])))];
-  const scamHigh = level === 'high';
-  const scamRisk = scamHigh || level === 'medium';
-  // a number printed in a text message is never offered for calling: who sent a message cannot be checked
-  const noCall = scamRisk || x.kind === 'message';
-  const phone = x.contact_phone.confidence !== 'low' && !noCall
-    ? verifiedPhone(x.contact_phone.value, x.contact_phone.evidence_quote) : null;
-  const uncertain = !amount.certain || !due.certain;
-  const status = retake ? 'retake' : uncertain ? 'check' : 'ok';
-
+// The model's sentences, cut to what may be passed on: after the deadline nothing about that date, for a text
+// message or scam risk no sentence that names a phone number, and with an unconfirmed number no digit at all.
+function scrubText(x, { due, noCall, uncertain, retake, what }) {
   let { actions, summary, how_to_pay_or_apply: howTo } = x;
   const plainSummary = `${x.sender ? `${x.sender}에서 보낸 ` : ''}${x.doc_type === '기타' ? '서류' : x.doc_type}예요.`;
   if (!summary.trim()) summary = plainSummary; // never a silent result
@@ -397,7 +399,7 @@ export function assemble(x, second, today) {
     if (howTo) howTo = sentences(howTo).filter((t) => !stale(t)).join(' ') || null;
     summary = sentences(summary).filter((t) => !stale(t)).join(' ') || plainSummary;
   }
-  // scam medium/high or a text message: a sentence that names a phone number is not passed on (links are masked below)
+  // scam medium/high or a text message: a sentence that names a phone number is not passed on (links are masked later)
   if (noCall) {
     actions = actions.filter(noPhone);
     summary = sentences(summary).filter(noPhone).join(' ') || plainSummary;
@@ -406,15 +408,47 @@ export function assemble(x, second, today) {
   // unverified numbers must not come back through free text
   if (uncertain) {
     actions = actions.filter(noDigit);
-    const what = checkWhat(amount.certain, due.certain);
-    if (!actions.length) actions = [status === 'retake' ? `다시 찍은 뒤 ${what}을 확인하세요.` : `기관에 ${what}을 확인하세요.`];
+    if (!actions.length) actions = [retake ? `다시 찍은 뒤 ${what}을 확인하세요.` : `기관에 ${what}을 확인하세요.`];
     summary = sentences(summary).filter(noDigit).join(' ') || plainSummary;
     if (howTo) howTo = sentences(howTo).filter(noDigit).join(' ') || null;
   }
+  return { actions, summary, howTo };
+}
+
+// Under scam risk the page shows and says fixed words only (public/core.js), so the answer carries none of the
+// paper's or the model's words either: no amount, no date, no free text. Field names and shapes stay the same.
+const WITHHELD = '사기 위험이 있어 보내지 않아요.'; // only that there was a draft: the page shows its own fixed one
+function withhold(out) {
+  Object.assign(out, {
+    retake_hint: out.status === 'retake' ? RETAKE_DEFAULT : out.retake_hint, sender: null, summary: '', actions: [],
+    how_to: null, disability_note: null, sensitive: [], inquiry_message: out.inquiry_message ? WITHHELD : '',
+    amount: { ...out.amount, value: null, quote: null }, due: { ...out.due, date: null, quote: null, dday: null, overdue: false },
+    scam: { ...out.scam, reasons: [] },
+    verify: { ...out.verify, amount: { quote: false, twice: false }, due: { quote: false, twice: false } }, // no value, no badge
+  });
+}
+
+// One model answer (and the optional second reading) -> the reply the page gets: scam level, checked numbers,
+// a callable phone only when verified, scrubbed text, everything masked but the verified contact.
+export function assemble(x, second, today) {
+  const level = riskLevel(x);
+  // not a document, unless the answer itself carries a warning: a warning is never dropped for "nothing to read"
+  if (x.kind === 'none' && level === 'low') return none(today);
+  const { amount, due, verify, checks, retake } = checkNumbers(x, second, today);
+  const scamHigh = level === 'high';
+  const scamRisk = scamHigh || level === 'medium';
+  // a number printed in a text message is never offered for calling: who sent a message cannot be checked
+  const noCall = scamRisk || x.kind === 'message';
+  const phone = x.contact_phone.confidence !== 'low' && !noCall
+    ? verifiedPhone(x.contact_phone.value, x.contact_phone.evidence_quote) : null;
+  const uncertain = !amount.certain || !due.certain;
+  const status = retake ? 'retake' : uncertain ? 'check' : 'ok';
+  const what = checkWhat(amount.certain, due.certain);
+  const { actions, summary, howTo } = scrubText(x, { due, noCall, uncertain, retake, what });
 
   const out = {
     status,
-    retake_hint: status === 'retake' ? (x.image_quality.retake_hint || RETAKE_DEFAULT) : status === 'check' ? CHECK_HINT(checkWhat(amount.certain, due.certain)) : null,
+    retake_hint: status === 'retake' ? (x.image_quality.retake_hint || RETAKE_DEFAULT) : status === 'check' ? CHECK_HINT(what) : null,
     today,
     doc_type: x.doc_type,
     sender: x.sender,
@@ -436,6 +470,7 @@ export function assemble(x, second, today) {
     checks,
     verify: { ...verify, phone: { quote: !!phone && x.image_quality.ok } },
   };
+  if (scamRisk) withhold(out);
   // the verified contact is returned as printed; every other field is masked
   return { ...maskDeep({ ...out, phone: null }, out.phone, scamRisk), phone: out.phone };
 }

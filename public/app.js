@@ -76,7 +76,7 @@ function onChoice(name, fn) {
 }
 
 // auto-read on/off: off for screen reader users so speech and live-region announcements don't overlap.
-// The home and settings switches show the same value.
+// The switches on the first screen, in settings and on the consent screen show the same value.
 const autoread = { checked: stored('onsori.autoread') !== 'off' };
 const autoreadSwitches = [...document.querySelectorAll('[data-pref="autoread"]')];
 function setAutoread(on) { autoread.checked = on; autoreadSwitches.forEach((sw) => { sw.checked = on; }); }
@@ -810,9 +810,14 @@ function fold(line) {
 // Without getUserMedia the plain file input (capture) opens inside the tap; after a refusal, a separate button does.
 // op: the job the capture runs under (startCapture); opening: the system has been asked for the camera and has not
 // answered; tight: compact layout, kept until it closes (fitBar)
+const FRAME_MS = 250; // one small frame checked every quarter second
+const REPEAT_MS = 2500; // the same guidance line is said again after this long
+const NUDGE_AFTER_MS = 8000; // the same guidance this long: the way out (지금 찍기) is said once
+const SHOT_HOLD_MS = 1000; // an automatic shot waits this long before it is sent: "찍었어요." takes about 0.85 s, 0.7 cut it off
+const HISTORY = globalThis.onsoriHistory; // frames kept: as many as readyToShoot looks at (frame.js)
 const cam = { stream: null, timer: null, opening: false, opener: null, op: null, tight: false, history: [], runState: '', run: 0, said: '', saidAt: 0, toneState: '', front: false, openedAt: 0, nudged: false, tip: false };
 const CAM_HINT = $('cam-hint').textContent; // what the camera says before it has seen anything
-const CAM_NUDGE = '자동으로 찍히지 않으면 화면 아래 지금 찍기 버튼을 눌러 주세요'; // said once, eight seconds in: the way out when the guidance cannot be met
+const CAM_NUDGE = '자동으로 찍히지 않으면 화면 아래 지금 찍기 버튼을 눌러 주세요'; // said once, NUDGE_AFTER_MS in: the way out when the guidance cannot be met
 const CAM_TIP = '서류 가운데에 휴대폰을 댔다가 천천히 들어 올리세요. 잘 맞으면 자동으로 찍어요.'; // the first opening only: before it, nothing said how to hold the phone
 let camTipHeard = stored('onsori.camtip') === 'said'; // kept in memory too, for a browser that keeps no storage
 const small = document.createElement('canvas'), cropCanvas = document.createElement('canvas');
@@ -847,7 +852,7 @@ async function openCamera(stream, my) {
   Object.assign(cam, { history: [], runState: '', run: 0, said: '', saidAt: 0, toneState: '', openedAt: Date.now(), nudged: false });
   fitBar();
   $('cam-hint').focus();
-  cam.timer = setInterval(checkFrame, 250);
+  cam.timer = setInterval(checkFrame, FRAME_MS);
   // the guidance waits for it to end (speakOnce); remembered only once heard to the end (guide), not cut off by a shot
   cam.tip = !camTipHeard && camSay(CAM_TIP);
   return true;
@@ -889,7 +894,7 @@ function speakOnce(text) {
 }
 // the camera's voice, or its words for a screen reader; false while another line is still being spoken
 const camSay = (line) => (autoread.checked ? speakOnce(line) : (announce(line), true));
-// guidance after a state holds for two frames; a tone only when the state changes; the same line again after 2.5 s
+// guidance after a state holds for two frames; a tone only when the state changes; the same line again after REPEAT_MS
 function guide(r) {
   cam.run = r.state === cam.runState ? cam.run + 1 : 1;
   cam.runState = r.state;
@@ -903,14 +908,14 @@ function guide(r) {
     signal(r.state === 'ok' ? 'cam_ok' : ['dark', 'blur', 'none'].includes(r.state) ? 'cam_issue' : 'cam_move');
   }
   const now = Date.now(), again = r.hint === cam.said;
-  if (again && now - cam.saidAt < 2500) return;
+  if (again && now - cam.saidAt < REPEAT_MS) return;
   // the whole sentence the first time and the short one when it repeats, so a hand that moved hears the news sooner
-  const nudge = again && !cam.nudged && now - cam.openedAt > 8000;
+  const nudge = again && !cam.nudged && now - cam.openedAt > NUDGE_AFTER_MS;
   if (!camSay(nudge ? CAM_NUDGE : again ? short : r.hint)) return;
   cam.said = r.hint;
   cam.saidAt = now;
   if (nudge) cam.nudged = true;
-  // a line got through after the tip, so the tip was heard: remembered, and the eight seconds count from here
+  // a line got through after the tip, so the tip was heard: remembered, and NUDGE_AFTER_MS counts from here
   if (cam.tip) { cam.tip = false; camTipHeard = true; cam.openedAt = now; remember('onsori.camtip', 'said'); }
 }
 function drawBox(r) {
@@ -958,8 +963,8 @@ function checkFrame() {
   }
   drawBox(r);
   cam.history.push(r);
-  if (cam.history.length > 8) cam.history.shift();
-  if (onsoriReadyToShoot(cam.history)) { takeShot(true); return; } // four steady good frames, about one second
+  if (cam.history.length > HISTORY) cam.history.shift();
+  if (onsoriReadyToShoot(cam.history)) { takeShot(true); return; } // steady good frames, or two seconds good or still (frame.js)
   guide(r);
 }
 // full-resolution frame from the live video, then the usual resize and /api/analyze
@@ -978,7 +983,7 @@ async function takeShot(auto) {
   // Straight to the waiting screen, under the job this capture began with. An automatic shot is held there for a
   // moment before it is sent: "찍었어요" is heard, and 취소, Android back or leaving the app before the photo is sent
   // mean it never leaves the phone.
-  if (blob && sendAgreed) analyze(blob, { wait: auto ? 1000 : 0, op: my }); // 1 s: "찍었어요." takes about 0.85 s, 0.7 cut it off
+  if (blob && sendAgreed) analyze(blob, { wait: auto ? SHOT_HOLD_MS : 0, op: my });
   else { cancelCamera(); confirmMsg('사진을 찍지 못했어요. 다시 눌러 주세요.'); }
 }
 

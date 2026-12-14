@@ -6,11 +6,12 @@
   const STRIP_SHARE = 0.12; // share of paper-like pixels in a band that means the sheet runs off that side
   const NEAR_SIDE = 0.7; // the sheet's longer side below this share of the frame: move closer
   // full-resolution center crop: min(horizontal, vertical) gradient variance, scaled to paper at PAPER_REF, below this
-  // is blurred or shaken. Synthetic frames (audit, fake camera): sharp A4 64, small print 37; defocus sigma 2.2 -> 20, a
+  // is blurred or shaken. Synthetic frames (fake camera): sharp A4 64, small print 37; defocus sigma 2.2 -> 20, a
   // blank middle 18; test/checks.mjs blur 4 + noise 15 -> 28. The old 60, unscaled, held back sharp A4 (54) and small
   // print (31). Real-camera values are unknown, so a phone held still is shot after two seconds anyway (readyToShoot).
   const SHARP_MIN = 30;
   const PAPER_REF = 230; // paper brightness of the frames those numbers come from
+  const HISTORY = 8; // frames the page keeps for readyToShoot, its longest look: two seconds at one frame per 250 ms
 
   const HINTS = {
     dark: '너무 어두워요. 밝은 곳으로 옮겨 주세요',
@@ -170,9 +171,9 @@
   function readyToShoot(history) {
     const moved = (rs) => Math.max(...['x0', 'x1', 'y0', 'y1'].map((k) => { const v = rs.map((r) => r.boxPx[k]); return Math.max(...v) - Math.min(...v); }));
     const all = (rs, n, states) => rs.length === n && rs.every((r) => states.includes(r.state) && r.boxPx);
-    const last = history.slice(-4), long = history.slice(-8);
+    const last = history.slice(-4), long = history.slice(-HISTORY);
     if (all(last, 4, ['ok']) && moved(last) <= 2) return true;
-    return all(long, 8, ['ok']) || (all(long, 8, ['ok', 'blur']) && moved(long) <= 4);
+    return all(long, HISTORY, ['ok']) || (all(long, HISTORY, ['ok', 'blur']) && moved(long) <= 4);
   }
 
   // What "사진 찍기" does: the in-app camera; with no getUserMedia, the file input right away (still inside the tap);
@@ -184,6 +185,6 @@
 
   Object.assign(globalThis, {
     onsoriAnalyzeFrame: analyzeFrame, onsoriSharpness: sharpness, onsoriReadyToShoot: readyToShoot,
-    onsoriCameraPlan: cameraPlan, onsoriSharpMin: SHARP_MIN,
+    onsoriCameraPlan: cameraPlan, onsoriSharpMin: SHARP_MIN, onsoriHistory: HISTORY,
   });
 })();
