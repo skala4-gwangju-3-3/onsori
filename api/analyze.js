@@ -154,8 +154,12 @@ function fullDates(q) {
 }
 // "20270115", "2027 01 20": only when the quote has no other date, since beside a real date a run like this is more
 // often a bill or customer number; and only right after a due label, so "고객번호 20270115" or "20270115원" is no date
-const DUE_LABEL = /(?:기한|납기일?|마감일?|기일)\s*:?\s*$/;
+// Why: "등기일" (the registration date) ends in 기일 but is no due label; 결제기일, 만기일 and the like still are
+const DUE_LABEL = /(?:기한|납기일?|마감일?|(?<!등)기일)\s*:?\s*$/;
 const BARE_DATE = /(?<!\d)20(\d{2})( ?)(0[1-9]|1[0-2])\2(0[1-9]|[12]\d|3[01])(?!\d)/g;
+// Why: a run that goes on as a longer number or an amount is no date even after a due label ("20270115-1234",
+// "20270115원"); 원 only closed up, since after a space it may start a word ("20270115 원주시청")
+const NUMBER_TAIL = /^(?:[-.]\d|원(?![본하래천금서리장]))/;
 export function quoteDates(quote) {
   if (!quote) return [];
   const q = half(quote);
@@ -170,7 +174,8 @@ export function quoteDates(quote) {
   const runs = [...q.matchAll(BARE_DATE)];
   const bare = runs.map((m) => ({ y: 2000 + +m[1], mo: +m[3], d: +m[4] }));
   if (new Set(bare.map((x) => `${x.y}-${x.mo}-${x.d}`)).size !== 1) return [];
-  return bare.filter((_, i) => DUE_LABEL.test(q.slice(0, runs[i].index)));
+  const dated = (m) => DUE_LABEL.test(q.slice(0, m.index)) && !NUMBER_TAIL.test(q.slice(m.index + m[0].length));
+  return bare.filter((_, i) => dated(runs[i]));
 }
 
 const validDay = (y, mo, d) => {
@@ -307,14 +312,16 @@ const RECIPIENT = /받\s*(?:으\s*시\s*)?는\s*(?:분|사람|이(?![가-힣]))|
 // a mobile number also when printed with the country code ("+82 10 1234 5678" -> 821012345678); by its length, so
 // a 15xx-18xx line written with +82 (8218001234) is not taken for one
 const MOBILE = /^(?:0|82)1[016-9]\d{7,8}$/;
-// The label nearest the number decides: a staff word after the recipient label means the institution's own person
-// ("가입자 지원 담당자 010-…", "환자 상담 010-…"), whose line stays. Only these two words, written closed up and not
-// the tail of 부담 ("본인부담 당월"): a recipient's phone offered for calling is the worse mistake, so everything else
-// after such a label is still taken as the recipient's.
-const STAFF = /(?<!부)담당|상담/;
+// The label nearest the number decides: after the recipient label, a whole staff word (not the tail of 부담) labelling
+// the number itself, with at most a name and a contact word between ("가입자 지원 담당자 010-…", "환자 상담 010-…",
+// "집배원 김철수 010-…", "택배기사 연락처 010-…"), is the institution's own person and keeps the line. A recipient's
+// phone offered for calling is the worse mistake, so everything else after such a label is still the recipient's.
+// Why: a staff word anywhere after the label let "담당의", "배상담보", "상담일" or an earlier field pass as staff
+// (each \s* follows a required mark, so a long run of spaces has one way to split: linear time)
+const STAFF_LABEL = /(?:(?<!부)담당(?:자|관)?|상담(?:원|실|센터)?|집배원|배송기사|택배기사)(?![가-힣])\s*(?::\s*)?(?:[가-힣*]{2,4}\s*)?(?:(?:연락처|휴대폰|휴대전화|전화)\s*)?(?:[:(]\s*)?$/;
 function recipientsPhone(before) {
   const label = [...before.matchAll(new RegExp(RECIPIENT, 'g'))].pop();
-  return !!label && !STAFF.test(before.slice(label.index + label[0].length));
+  return !!label && !STAFF_LABEL.test(before.slice(label.index + label[0].length));
 }
 
 // first printed number only ("02-123-4567(내선 2)" -> "02-123-4567"), and only if the quote prints that same number

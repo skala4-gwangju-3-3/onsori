@@ -869,8 +869,10 @@ function setCamera(open) {
 // Open for CAMERA_MAX_MS (its picture or the notice after a refusal): it closes like 취소 and says why, on the status
 // line and in the voice, so whoever picks the phone up again knows what happened.
 function cameraTimedOut() {
+  // Why: after a refusal no camera was ever open, only its notice: saying the camera was closed would be untrue
+  const refused = !$('cam-denied').hidden; // read before closing, which hides it
   cancelCamera();
-  confirmMsg('카메라를 2분 동안 열어 두어서 닫았어요. 다시 눌러 주세요.');
+  confirmMsg(refused ? '카메라를 열 수 없다는 안내를 2분 동안 띄워 두어서 닫았어요. 다시 눌러 주세요.' : '카메라를 2분 동안 열어 두어서 닫았어요. 다시 눌러 주세요.');
 }
 // Shows the live picture of the capture under job `my`. False when the picture could not start.
 async function openCamera(stream, my) {
