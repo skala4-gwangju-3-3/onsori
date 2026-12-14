@@ -1,0 +1,91 @@
+[
+  {
+    "answer" : {
+      "amount" : "A10",
+      "doc_type" : "공과금 고지서",
+      "due" : "D3",
+      "kind" : "paper",
+      "phone" : "P1",
+      "sender" : "공과금 기관",
+      "signals" : [
+        "message_link"
+      ]
+    },
+    "id" : "H1_전기요금",
+    "sec" : 1.9108558893203735
+  },
+  {
+    "answer" : {
+      "amount" : "A10",
+      "doc_type" : "공과금 고지서",
+      "due" : "D1",
+      "kind" : "paper",
+      "phone" : "P1",
+      "sender" : "관리사무소",
+      "signals" : [
+        "message_link"
+      ]
+    },
+    "id" : "H2_관리비",
+    "sec" : 1.7468739748001099
+  },
+  {
+    "answer" : {
+      "amount" : "A4",
+      "doc_type" : "공과금 고지서",
+      "due" : "D1",
+      "kind" : "message",
+      "phone" : "P1",
+      "sender" : "가람카드",
+      "signals" : [
+        "message_link"
+      ]
+    },
+    "id" : "H3_카드명세서",
+    "sec" : 1.6492360830307007
+  },
+  {
+    "answer" : {
+      "amount" : "A1",
+      "doc_type" : "세금·보험료",
+      "due" : "D2",
+      "kind" : "paper",
+      "phone" : "P1",
+      "sender" : "국세청",
+      "signals" : [
+        "message_link"
+      ]
+    },
+    "id" : "H4_자동차세",
+    "sec" : 1.6479790210723877
+  },
+  {
+    "answer" : {
+      "amount" : "A5",
+      "doc_type" : "공과금 고지서",
+      "due" : "D3",
+      "kind" : "paper",
+      "sender" : "가람텔레콤",
+      "signals" : [
+
+      ]
+    },
+    "id" : "H5_통신요금",
+    "sec" : 1.4263249635696411
+  },
+  {
+    "answer" : {
+      "amount" : "A3",
+      "doc_type" : "세금·보험료",
+      "due" : "D2",
+      "kind" : "paper",
+      "phone" : "P1",
+      "sender" : "건강보험공단",
+      "signals" : [
+        "message_link"
+      ]
+    },
+    "id" : "H6_건강보험료",
+    "sec" : 1.5619139671325684
+  }
+]

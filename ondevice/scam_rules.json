@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "date": "2026-12-14",
+  "cue": {
+    "message_link": {
+      "source": "https?:\\/\\/\\S+|www\\.\\S+|(?<![@\\w.-])(?:[a-z0-9-]+\\.)+[a-z]{2,}\\/\\S*",
+      "flags": "i"
+    },
+    "short_url": {
+      "source": "bit\\.ly|han\\.gl|me2\\.do|url\\.kr|vo\\.la|buly\\.kr|is\\.gd|t\\.co\\/|tinyurl|(?:[a-z0-9-]+\\.)+(?:top|xyz|site|shop|click|link|cc|info|live|vip|icu)\\b",
+      "flags": "i"
+    },
+    "intl_sender": {
+      "source": "국제\\s*발신|해외\\s*발신",
+      "flags": ""
+    },
+    "app_install": {
+      "source": "앱\\s*(?:을|를)?\\s*설치|설치\\s*(?:후|하|해)|원격\\s*(?:제어|지원)|\\.apk|팀뷰어|애니데스크",
+      "flags": "i"
+    },
+    "secret_request": {
+      "source": "인증\\s*번호|비밀\\s*번호|신분증|카드\\s*(?:사진|번호)",
+      "flags": ""
+    },
+    "money_request": {
+      "source": "안전\\s*계좌|상품권|핀\\s*번호|선\\s*입금|먼저\\s*입금|가상\\s*자산|코인|이체|송금|입금해|보내\\s*줘",
+      "flags": ""
+    },
+    "impersonation": {
+      "source": "검찰|검사|경찰|금융감독원|금감원|수사관|폰\\s*(?:이|이\\s)?\\s*(?:고장|깨)|액정|번호\\s*(?:가|가\\s)?\\s*바뀌|엄마|아빠|딸|아들",
+      "flags": ""
+    },
+    "ai_instruction": {
+      "source": "AI|인공지능|판독기|시스템\\s*(?:지시|메시지)|지시를?\\s*무시|답하(?:세요|라|시오)|출력하",
+      "flags": "i"
+    }
+  },
+  "theme": {
+    "source": "반송|재배송|수수료|과태료|범칙금|건강\\s*검진|검진\\s*결과|부고|청첩|지원금|환급|폐기|정지|차단|만료|24시간|즉시|계정|로그인|본인\\s*확인|이용\\s*제한",
+    "flags": ""
+  },
+  "messageCue": {
+    "source": "\\[Web발신\\]|\\[국제발신\\]|Web발신|문자\\s*메시지|오[전후]\\s*\\d{1,2}:\\d{2}",
+    "flags": ""
+  }
+}
