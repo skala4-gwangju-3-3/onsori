@@ -2,7 +2,8 @@
 <!-- Single page: home, settings, the question before the first photo is sent, camera, loading and result screens;
      behavior in app.js (rules in core.js), styles in style.css. The page starts locked: the buttons marked disabled
      here are switched on by the last lines of app.js, so nothing looks ready when a script did not arrive.
-     data-sends marks the buttons that send a photo to be read: the only ones a stray second tap is kept off (app.js). -->
+     data-sends marks the buttons that send a photo to be read: with the switches and choices, the ones a stray second
+     tap is kept off (app.js). -->
 <html lang="ko">
 <head>
 <meta charset="utf-8">
@@ -69,7 +70,7 @@
     <p class="note">글자 크기와 화면 색은 맨 위 설정 버튼에서 바꿀 수 있어요.</p>
 
     <h2 id="samples-title" class="t-title section-title">가상 샘플로 해 보기</h2>
-    <p class="note">심사와 시연을 위해 만든 가상 서류예요. 시연판이라 실제 서류 대신 가상 샘플로 해 보세요.</p>
+    <p class="note">만들어 낸 가상 서류예요. 실제 서류를 보내기 전에 먼저 해 볼 수 있어요.</p>
     <ul class="samples" role="list">
       <li><button class="btn btn-secondary" type="button" disabled data-sends data-sample="1-electric.png">전기요금</button></li>
       <li><button class="btn btn-secondary" type="button" disabled data-sends data-sample="2-health.png">건강보험</button></li>
@@ -77,7 +78,8 @@
       <li><button class="btn btn-secondary" type="button" disabled data-sends data-sample="4-job.png">채용공고</button></li>
       <li><button class="btn btn-secondary" type="button" disabled data-sends data-sample="5-blurry.png">흐린 사진</button></li>
     </ul>
-    <p class="note">사진은 온소리 서버(Vercel)를 거쳐 미국에 있는 AI 회사 Anthropic으로 보내 읽어요. 온소리는 사진을 저장하지 않아요. Anthropic이 사진을 보관하는 기간은 그 회사 정책을 따라요.</p>
+    <p class="note">사진은 온소리 서버(Vercel)를 거쳐 미국에 있는 AI 회사 Anthropic으로 보내 읽어요. 온소리는 사진을 저장하지 않고, Anthropic은 받은 사진을 보통 30일 안에 지워요.</p>
+    <p class="note link-row"><a href="/privacy.html">개인정보 처리 안내</a></p>
   </section>
 
   <!-- one place for every setting; opened from the header button on the home and result screens -->
@@ -122,6 +124,12 @@
         <label class="choice"><input type="radio" name="rate-settings" value="1.25" data-choice="rate"><span>빠르게</span></label>
       </div>
     </fieldset>
+    <fieldset class="group">
+      <legend>사진 보내기 동의</legend>
+      <button id="b-consent-reset" class="btn btn-secondary" type="button">동의 취소</button>
+      <p id="consent-state" class="note" role="status">취소하면 다음에 사진을 보낼 때 다시 물어요.</p>
+      <p class="note link-row"><a href="/privacy.html">개인정보 처리 안내</a></p>
+    </fieldset>
     <div class="stack">
       <button id="b-settings-close" class="btn btn-primary btn-lg" type="button"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-back"/></svg>설정 닫기</button>
     </div>
@@ -130,13 +138,14 @@
   <!-- asked once, before the first real photo is sent; the samples are made-up papers and skip it -->
   <section id="consent" aria-labelledby="consent-title" hidden>
     <h2 id="consent-title" class="t-display" tabindex="-1">사진을 보내도 될까요?</h2>
-    <p class="lead">찍은 사진은 온소리 서버(Vercel)를 거쳐 미국에 있는 AI 회사 Anthropic으로 보내 읽어요.</p>
+    <p class="lead">찍은 사진은 보낼 때마다 암호화된 연결로 온소리 서버(Vercel)를 거쳐 미국에 있는 AI 회사 Anthropic으로 보내 읽어요.</p>
     <ul class="points" role="list">
       <li>온소리는 사진을 저장하지 않아요.</li>
-      <li>Anthropic이 사진을 보관하는 기간은 그 회사 정책을 따라요.</li>
+      <li>Anthropic은 받은 사진을 보통 30일 안에 지워요.</li>
       <li>사진은 찍기 전까지 휴대폰 안에서만 확인해요.</li>
     </ul>
-    <p class="note">한 번 동의하면 다시 묻지 않아요.</p>
+    <p class="note">동의하지 않으면 가상 샘플만 쓸 수 있어요. 설정에서 언제든 취소할 수 있어요. 받는 곳 연락처는 개인정보 처리 안내에 있어요.</p>
+    <p class="note link-row"><a href="/privacy.html">개인정보 처리 안내</a></p>
     <!-- before the first photo, so a screen reader user can silence the app voice before it starts talking -->
     <label class="switch">
       <input id="autoread-c" type="checkbox" role="switch" data-pref="autoread" checked aria-describedby="autoread-c-note">
@@ -213,6 +222,16 @@
       <h3 id="actions-title" class="t-label">해야 할 일</h3>
       <ol id="actions" class="todo" role="list"></ol>
     </section>
+    <!-- under scam risk only (app.js): where to turn. Fixed official numbers written here, never taken from an answer -->
+    <section id="scam-help" class="block" aria-labelledby="scam-help-title" hidden>
+      <h3 id="scam-help-title" class="t-label">신고·상담 전화</h3>
+      <p class="lead">이미 링크를 눌렀거나 돈을 보냈다면 바로 112에 전화해 지급정지를 요청하세요.</p>
+      <div class="stack">
+        <a class="btn btn-secondary" href="tel:112"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-phone"/></svg>112 경찰 신고·지급정지</a>
+        <a class="btn btn-secondary" href="tel:1394"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-phone"/></svg>1394 피싱 신고·상담</a>
+        <a class="btn btn-secondary" href="tel:118"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-phone"/></svg>118 스미싱 상담</a>
+      </div>
+    </section>
     <!-- shown only on a screen folded to its last step (app.js, fitBar): the marks beside the date and the amount, drawn
          once more for the eye. The ones in the tiles are still read in place, so this copy is kept from screen readers. -->
     <div id="marks" class="marks" aria-hidden="true"></div>
@@ -267,7 +286,7 @@
   </section>
 </main>
 
-<footer class="foot"><span data-service-name>온소리</span> | 문의: <a href="https://github.com/kimddong23">github.com/kimddong23</a></footer>
+<footer class="foot"><span data-service-name>온소리</span> | 운영: SKALA 4기 광주 3반 3팀(비영리) | 문의: <a href="https://github.com/skala4-gwangju-3-3/onsori/issues">GitHub 이슈</a></footer>
 <script src="dday.js"></script>
 <script src="core.js"></script>
 <script src="frame.js"></script>

@@ -44,6 +44,10 @@
   }
   const DIGIT = ['공', '일', '이', '삼', '사', '오', '육', '칠', '팔', '구'];
   const spell = (s) => [...String(s)].map((c) => (/\d/.test(c) ? DIGIT[c] : c === '-' ? ', ' : c)).join(' ');
+  // A warning alone left nowhere to turn, and "find the official number yourself" is the hardest step without sight:
+  // fixed report lines, never taken from an answer. The screen has the same three as static tel: links (#scam-help).
+  const HELP = ['112', '1394', '118'];
+  const HELP_VOICE = `이미 링크를 눌렀거나 돈을 보냈다면 바로 ${spell('112')}에 전화해 지급정지를 요청하세요. 피싱 신고와 상담은 ${spell('1394')}, 스미싱 상담은 ${spell('118')}이에요.`;
 
   // What the result screen shows, top to bottom. first: where focus lands, which is also the first thing to act on:
   // the scam warning, else the retake / ask-the-institution box, else the title.
@@ -78,7 +82,7 @@
   function speech(d) {
     const v = view(d);
     if (v.risk) {
-      const rest = [...v.actions, v.notice ? `${v.notice.title}. ${v.notice.hint}` : '', RISK_CLOSING].filter(Boolean).join(' ');
+      const rest = [...v.actions, v.notice ? `${v.notice.title}. ${v.notice.hint}` : '', HELP_VOICE, RISK_CLOSING].filter(Boolean).join(' ');
       return { voice: `${v.risk === 'high' ? '주의하세요. ' : ''}${v.scam.title}. ${rest}`, sr: rest };
     }
     if (d.status === 'none') return { voice: `${v.notice.title}. ${v.notice.hint}`, sr: v.notice.hint }; // why, then what to do
@@ -253,6 +257,29 @@
     };
   }
 
+  // The screen kept on while the app works for a user who is not touching it (app.js, wake). request: asks for a
+  // screen wake lock and gives its sentinel, or null where the browser has none. The system takes the lock back
+  // whenever the page is hidden; back() asks again on the return if still wanted. One request at a time, and a lock
+  // that arrives after drop() is given straight back. A refusal (battery saver) leaves the app as it was.
+  function awake(request) {
+    let wanted = false, held = null, asking = false;
+    const ask = () => {
+      if (!request || !wanted || held || asking) return;
+      asking = true;
+      Promise.resolve().then(request).then((lock) => {
+        asking = false;
+        if (!wanted) { lock.release().catch(() => {}); return; }
+        held = lock;
+        lock.addEventListener?.('release', () => { if (held === lock) held = null; });
+      }, () => { asking = false; });
+    };
+    return {
+      hold() { wanted = true; ask(); },
+      drop() { wanted = false; if (held) { held.release().catch(() => {}); held = null; } },
+      back: ask,
+    };
+  }
+
   // Camera guidance on screen: the one thing to do, without its reason or the leading "휴대폰을"
   // ("너무 어두워요. 밝은 곳으로 옮겨 주세요" -> "밝은 곳으로 옮겨 주세요"). The whole sentence is still spoken.
   const shortHint = (hint) => hint.split('. ').pop().replace(/^휴대폰을 /, '');
@@ -266,5 +293,5 @@
     return kind === 'sample' ? '견본 파일을 불러오지 못했어요. 다른 견본으로 해 주세요.' : '서버에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.';
   }
 
-  globalThis.onsoriCore = { DOC_TYPES, SAFE, OVERDUE, OVERDUE_BILL, won, dateKo, ddayKo, spell, view, speech, digits, dayDiff, shiftDate, dayNow, pastDue, recount, pieces, numbers, repeatTap, TAP_RADIUS, jobs, line, shortHint, failText, pickVoice };
+  globalThis.onsoriCore = { DOC_TYPES, SAFE, OVERDUE, OVERDUE_BILL, won, dateKo, ddayKo, spell, view, speech, digits, dayDiff, shiftDate, dayNow, pastDue, recount, pieces, numbers, repeatTap, TAP_RADIUS, jobs, line, shortHint, failText, pickVoice, awake, HELP, HELP_VOICE };
 })();

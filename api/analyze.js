@@ -277,6 +277,9 @@ const PHONE_LONG = String.raw`\+82[-.\s]?\d{1,2}[-.\s]?\d{3,4}[-.\s]?\d{4}|050[2
 // never the tail or head of a longer digit run ("0303 1588 1234", "1588-1234-5678", "15428326.1266")
 const phoneRe = () => new RegExp(String.raw`(?<![\d+,]|\d[.\s-])(?:${PHONE_LONG})(?!\d|[,.-]\d|\s*원(?![본하래천금서리장]))`, 'g');
 const digitsOf = (s) => s.replace(/\D/g, '');
+// never offered for calling however clearly printed: 060 pay-per-call lines and 00x international access codes cost
+// the caller money (also written as +82-60)
+const PAID_LINE = /^(?:0(?:60|0)|8260)/;
 
 // first printed number only ("02-123-4567(내선 2)" -> "02-123-4567"), and only if the quote prints that same number
 export function verifiedPhone(value, quote) {
@@ -284,6 +287,7 @@ export function verifiedPhone(value, quote) {
   const v = half(value).match(phoneRe()) || half(value).match(/^\D*(1\d{2,3})\D*$/)?.slice(1);
   if (!v) return null;
   const want = digitsOf(v[0]);
+  if (PAID_LINE.test(want)) return null;
   // a short number must stand alone in the quote, never as a piece of a longer one ("0505-123-4567")
   const printed = want.length <= 4
     ? [...half(quote).matchAll(/(?<![\d+,.-])1\d{2,3}(?!\s*[\d-]|,\d|\s*원(?![본하래천금서리장]))/g)].map((m) => m[0])

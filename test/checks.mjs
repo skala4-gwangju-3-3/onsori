@@ -802,7 +802,7 @@ console.log('page static checks ok');
       assert.equal(v.scam.title, level === 'high' ? '사기일 수 있어요' : '주의가 필요해요');
       assert.ok(s.voice.startsWith(level === 'high' ? '주의하세요. 사기일 수 있어요. ' : '주의가 필요해요. '), `${level} ${status}: ${s.voice}`);
       // whole sentences, not fragments: the voice is the title, the fixed to-dos, the retake line if any, and the closing line
-      const fixed = [...C.SAFE[level].actions, ...(status === 'retake' ? ['사진이 또렷하지 않아요. 다시 찍으면 더 정확하게 살펴볼 수 있어요.'] : []), '금액과 기한은 읽어 드리지 않아요.'].join(' ');
+      const fixed = [...C.SAFE[level].actions, ...(status === 'retake' ? ['사진이 또렷하지 않아요. 다시 찍으면 더 정확하게 살펴볼 수 있어요.'] : []), C.HELP_VOICE, '금액과 기한은 읽어 드리지 않아요.'].join(' ');
       assert.equal(s.sr, fixed);
       assert.equal(s.voice, `${level === 'high' ? '주의하세요. 사기일 수 있어요.' : '주의가 필요해요.'} ${fixed}`);
       assert.deepEqual(v.actions, C.SAFE[level].actions);
@@ -954,7 +954,7 @@ console.log('result screen rules checks ok');
   for (const id of ['shoot', 'pick']) assert.match(html, new RegExp(`<button id="${id}"[^>]*aria-describedby="send-note"`));
   assert.match(html, /id="send-note"[\s\S]{0,200}미국[^<]*Anthropic/);
   const consent = html.slice(html.indexOf('<section id="consent"'), html.indexOf('<section id="camera"'));
-  for (const word of ['온소리 서버(Vercel)', '미국', 'Anthropic', '온소리는 사진을 저장하지 않아요', '그 회사 정책', '가상 샘플로 해 보기', '취소']) assert.ok(consent.includes(word), `consent: ${word}`);
+  for (const word of ['온소리 서버(Vercel)', '미국', 'Anthropic', '온소리는 사진을 저장하지 않아요', '보통 30일 안에 지워요', '암호화된 연결', '동의하지 않으면 가상 샘플만', '설정에서 언제든 취소', 'href="/privacy.html"', '가상 샘플로 해 보기', '취소']) assert.ok(consent.includes(word), `consent: ${word}`);
   assert.ok(consent.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').length < 330, 'the question stays short');
   assert.match(fn('startCapture'), /if \(askConsent\(/); assert.match(js, /if \(!askConsent\(\(\) => pick\('album'\)\)\) pick\('album'\);/);
   // the question comes before anything that can produce a photo: the system camera input and the in-app camera alike
@@ -1186,7 +1186,7 @@ console.log('scam wording and day rules checks ok');
   assert.ok(!/\$\('(file|album)'\)\.addEventListener|picking\?\.input/.test(js), 'no listener on an input that outlives its opening');
   // leaving the app: the voice stops, the camera closes, an unsent photo is dropped at any step, a pending camera will not open
   const left = fn('leftApp');
-  assert.match(left, /^function leftApp\(\) \{\s*if \(unheard\) seen\(unheard\);\s*quiet\(\);/); assert.match(fn('quiet'), /window\.speechSynthesis\?\.cancel\(\);/); // what the voice had not begun is said again on the return
+  assert.match(left, /^function leftApp\(\) \{\s*\/\/[^\n]*\n\s*if \(saying\) \{ const \{ speak, at \} = saying; seen\(\(\) => speak\(at\)\); \} else if \(unheard\) seen\(unheard\);\s*quiet\(\);/); assert.match(fn('quiet'), /window\.speechSynthesis\?\.cancel\(\);/); // what the voice had not begun is said again on the return
   // and says on the return that it closed (a camera showing its picture, not the notice after a refusal)
   assert.match(left, /if \(!\$\('camera'\)\.hidden\) \{\s*const live = job\.unsent;[^\n]*\n\s*cancelCamera\(\);\s*if \(live\) confirmMsg\('화면을 벗어나서 카메라를 닫았어요\. 다시 눌러 주세요\.'\);\s*return;\s*\}/);
   assert.match(js, /if \(document\.hidden\) \{ leftApp\(\); return; \}/);
@@ -1210,7 +1210,7 @@ console.log('scam wording and day rules checks ok');
   // the stand-in for a silent voice is made again, not kept from 2 s before. Made at the moment it is written
   assert.match(fn('tell'), /const toReader = \(\) => \{ if \(words\(\)\.sr\) announce\(\(\) => words\(\)\.sr\); \};/);
   assert.match(fn('tell'), /if \(unheard === speak && mine === turn\) \{ unheard = null; toReader\(\); \}/);
-  assert.match(fn('tell'), /unheard = speak;[\s\S]*if \(i === 0\) u\.onstart = \(\) => \{ if \(unheard === speak\) unheard = null; \};/);
+  assert.match(fn('tell'), /unheard = speak;[\s\S]*if \(i === 0\) u\.onstart = \(\) => \{ if \(unheard === speak\) unheard = null; if \(!saying && mine === turn\) \{ saying = me; wake\(\); \} \};/);
   assert.ok(before(fn('render'), 'd = core.recount(d, stamp.day);', 'draw(d);') && before(fn('render'), 'd = core.recount(d, stamp.day);', "show('result');"));
   assert.match(fn('refreshToday'), /const next = core\.recount\(stamp\.read, day\);/); // always from the reading as it arrived
   assert.match(fn('refreshToday'), /say\('날짜가 바뀌어 기한을 다시 계산했어요\.', false\);/); // through say: held back with everything else while out of sight
@@ -1406,7 +1406,7 @@ console.log('deadline and wrap rules checks ok');
   for (const id of ['b-cancel', 'cam-cancel', 'b-stop', 'b-settings', 'b-settings-close', 'b-consent-no', 'b-consent-sample', 'b-clear', 'b-replay', 'b-digits', 'b-copy', 'b-ics', 'b-call']) {
     assert.ok(buttons.some((t) => name(t) === id && !/data-sends/.test(t)), `${id} is never shielded`);
   }
-  assert.match(js, /if \(e\.isTrusted && Date\.now\(\) < shieldUntil && e\.target\.closest\?\.\('\[data-sends\]'\) && core\.repeatTap\(e, shieldTap\)\) \{ e\.preventDefault\(\); e\.stopPropagation\(\); return; \}/);
+  assert.match(js, /if \(e\.isTrusted && Date\.now\(\) < shieldUntil && e\.target\.closest\?\.\('\[data-sends\], \.switch, \.choice'\) && core\.repeatTap\(e, shieldTap\)\) \{ e\.preventDefault\(\); e\.stopPropagation\(\); return; \}/);
   // every click handler that starts a reading belongs to a shielded button
   for (const m of js.matchAll(/\$\('([\w-]+)'\)\.addEventListener\('click', (?:async )?\(\) => (\{[\s\S]*?\n\}\);|[^\n]*)/g)) {
     if (/\b(startCapture|pick|analyze|takeShot|consentThen)\(/.test(m[2])) assert.ok(buttons.some((t) => name(t) === m[1] && /data-sends/.test(t)), `${m[1]} starts a reading: it carries data-sends`);
@@ -1798,3 +1798,92 @@ console.log('privacy checks ok');
   assert.match(css, /\.answerbar \{[^}]*padding-block: var\(--s-2\) max\(var\(--s-2\), env\(safe-area-inset-bottom\)\); \}/);
 }
 console.log('clipping checks ok');
+
+// ---- after the v2 review: screen kept on and resumed reading, shield on switches, scam help, paid numbers, privacy ----
+{
+  const { readFileSync, existsSync } = await import('node:fs');
+  const read = (f) => readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8');
+  const html = read('index.html'), js = read('app.js');
+  const fn = (name) => { const at = js.indexOf(`function ${name}(`); assert.ok(at >= 0, name); return js.slice(at, js.indexOf('\n}\n', at)); };
+  const C = globalThis.onsoriCore;
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+
+  // core.awake: asked once however often wanted, given back when not, asked again after the system took it back
+  const log = [];
+  const lock = () => ({ released: false, on: {}, addEventListener(t, f) { this.on[t] = f; }, release() { this.released = true; log.push('release'); return Promise.resolve(); } });
+  let last = null;
+  const k = C.awake(() => { log.push('request'); last = lock(); return Promise.resolve(last); });
+  k.hold(); k.hold(); await tick(); await tick();
+  assert.deepEqual(log, ['request']);
+  k.drop(); k.drop(); assert.deepEqual(log, ['request', 'release']);
+  k.hold(); await tick(); await tick(); last.on.release(); k.back(); await tick(); await tick();
+  assert.deepEqual(log.slice(2), ['request', 'request']);
+  k.drop(); k.back(); await tick(); await tick();
+  assert.equal(log.filter((x) => x === 'request').length, 3, 'not asked for once dropped');
+  let give; const slow = C.awake(() => new Promise((r) => { give = r; }));
+  slow.hold(); await tick(); slow.drop(); const late = lock(); give(late); await tick(); await tick();
+  assert.equal(late.released, true, 'a lock that arrives after drop() is given back');
+  const none = C.awake(null); none.hold(); none.back(); none.drop();
+  const refused = C.awake(() => Promise.reject(new Error('NotAllowedError'))); refused.hold(); await tick(); await tick(); refused.drop();
+  // wiring: wanted while the camera is open, a photo is read or the voice reads; let go at the end; asked again on the return
+  assert.match(js, /const wake = \(\) => \{ if \(!\$\('camera'\)\.hidden \|\| busy \|\| saying\) keep\.hold\(\); else keep\.drop\(\); \};/);
+  for (const name of ['setCamera', 'end', 'quiet']) assert.match(fn(name), /wake\(\);/, name);
+  assert.match(fn('analyze'), /busy = true;\s*wake\(\);/);
+  assert.match(fn('tell'), /saying = me;\s*wake\(\);/);
+  assert.match(fn('tell'), /u\.onend = u\.onerror = \(\) => \{ if \(saying === me\) \{ saying = null; wake\(\); \} \};/);
+  assert.match(fn('tell'), /sayingTimer = setTimeout\(\(\) => \{ if \(saying === me\) \{ saying = null; wake\(\); \} \}, parts\.slice\(first\)\.join\(''\)\.length \* 400 \+ 10000\);/);
+  assert.match(fn('tell'), /if \(unheard === speak && saying === me\) \{ saying = null; wake\(\); \} if \(unheard === speak && mine === turn\)/);
+  assert.match(fn('quiet'), /clearTimeout\(sayingTimer\);/);
+  assert.match(js, /resumeAudio\(\);[^\n]*\n\s*keep\.back\(\);/);
+  // a read-out cut off by the lock screen goes on from the sentence it was in
+  assert.match(fn('leftApp'), /if \(saying\) \{ const \{ speak, at \} = saying; seen\(\(\) => speak\(at\)\); \} else if \(unheard\) seen\(unheard\);/);
+  assert.match(fn('tell'), /const speak = \(from = 0\) => seen\(/);
+  assert.match(fn('tell'), /else u\.onstart = \(\) => \{ if \(saying === me\) me\.at = first \+ i; \};/);
+
+  // the double-tap shield also covers every switch and choice
+  assert.match(js, /e\.target\.closest\?\.\('\[data-sends\], \.switch, \.choice'\) && core\.repeatTap\(e, shieldTap\)/);
+  for (const id of ['autoread', 'autoread-s', 'autoread-c', 'contrast']) assert.match(html, new RegExp(`<label class="switch">\\s*<input id="${id}"`), id);
+  assert.equal((html.match(/<label class="choice">/g) || []).length, (html.match(/type="radio"/g) || []).length, 'every radio sits in a .choice label');
+
+  // scam risk: the three report numbers and the stop-payment line, on screen (static) and in the voice (digit by digit)
+  assert.deepEqual(C.HELP, ['112', '1394', '118']);
+  const help = html.slice(html.indexOf('<section id="scam-help"'), html.indexOf('</section>', html.indexOf('<section id="scam-help"')));
+  assert.ok(help.includes(' hidden>'), 'hidden until a risk answer');
+  assert.deepEqual([...help.matchAll(/href="tel:(\d+)"/g)].map((m) => m[1]), C.HELP);
+  assert.match(help, /이미 링크를 눌렀거나 돈을 보냈다면 바로 112에 전화해 지급정지를 요청하세요\./);
+  assert.match(fn('draw'), /\$\('scam-help'\)\.hidden = !v\.risk;/);
+  assert.ok(!/scam-help'\)\.(href|innerHTML|textContent)|querySelectorAll\('#scam-help/.test(js), 'the numbers are never written by script');
+  const riskAnswer = (level, extra = {}) => ({ status: 'ok', today: '2026-12-14', doc_type: '기타', summary: '', actions: [], phone: null, due: { date: null, certain: false }, amount: { value: null, certain: false }, scam: { level, reasons: [], advice: null }, checks: [], ...extra });
+  for (const level of ['high', 'medium']) {
+    const voice = C.speech(riskAnswer(level)).voice;
+    assert.ok(voice.includes('지급정지') && voice.includes('일 일 이') && voice.includes('일 삼 구 사') && voice.includes('일 일 팔'), voice);
+    assert.ok(!/\d/.test(voice), 'spelled, never "백십이"');
+    // the same help whatever numbers the model wrote
+    assert.equal(C.speech(riskAnswer(level, { summary: '1394 02-000-0000', actions: ['112로 전화'] })).voice, voice);
+  }
+  assert.ok(!C.speech(riskAnswer('low', { status: 'ok', summary: '요약', due: { date: null, certain: true }, amount: { value: null, certain: true } })).voice.includes('지급정지'));
+
+  // 060 pay-per-call and 00x international numbers never get a call button; the numbers institutions print still do
+  for (const p of ['060-700-1234', '060 700 1234', '0607001234', '+82-60-700-1234', '001-234-5678', '002-123-4567']) assert.equal(verifiedPhone(p, `문의 전화 ${p}`), null, p);
+  for (const p of ['1600-0000', '02-123-4567', '061-123-4567', '080-123-4567', '0505-123-4567', '070-1234-5678', '010-1234-5678', '+82-2-123-4567', '+82-02-123-4567', '114']) assert.ok(verifiedPhone(p, `문의 ${p}`), p);
+
+  // privacy page: exists, says what the code does, runs under the CSP (no inline script, style or handler)
+  assert.ok(existsSync(new URL('../public/privacy.html', import.meta.url)));
+  const privacy = read('privacy.html');
+  for (const word of ['SKALA 4기 광주 3반 3팀', 'Vercel', 'Anthropic PBC', 'privacy@vercel.com', 'privacy@anthropic.com', '30일', 'HTTPS', '동의 취소', '가상 샘플만', '일곱 가지', '만 14세', 'github.com/skala4-gwangju-3-3/onsori/issues']) assert.ok(privacy.includes(word), `privacy: ${word}`);
+  assert.equal([...new Set(read('app.js').concat(read('prefs.js')).match(/'onsori\.(?!big')[a-z]+'/g))].length, 7, 'seven saved settings, as the page says');
+  assert.ok(!/<script(?![^>]*\ssrc=)|<style|\sstyle=|\son[a-z]+=/i.test(privacy), 'nothing inline for the CSP to block');
+  // linked from the first screen, the question before the first photo and settings
+  for (const id of ['home', 'consent', 'settings']) {
+    const s = html.slice(html.indexOf(`<section id="${id}"`), html.indexOf('</section>', html.indexOf(`<section id="${id}"`)));
+    assert.ok(s.includes('<p class="note link-row"><a href="/privacy.html">'), `${id} links the privacy page on a line of its own`);
+  }
+  assert.match(read('style.css'), /\.foot a, \.link-row a \{ display: inline-block; padding: var\(--s-3\) 0; \}/); // a 24 px target at any text size
+  assert.ok(!/시연판/.test(html), 'a live service does not call itself a demo');
+  assert.match(html, /<footer[^>]*>[^\n]*운영: SKALA 4기 광주 3반 3팀[^\n]*github\.com\/skala4-gwangju-3-3\/onsori\/issues/);
+  // the agreement can be taken back in settings
+  assert.match(html, /<button id="b-consent-reset"[^>]*>동의 취소<\/button>/);
+  assert.match(fn('openSettings'), /\$\('consent-state'\)\.textContent = sendAgreed \?/); // never a stale line after agreeing again
+  assert.match(js, /\$\('b-consent-reset'\)\.addEventListener\('click', \(\) => \{\s*sendAgreed = false;\s*try \{ store\.removeItem\('onsori\.send'\); \}/);
+}
+console.log('v2 review checks ok');
