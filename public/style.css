@@ -4,7 +4,8 @@
    the camera screen, which is always dark and keeps its own values together in .camera, and the one fixed height
    (44px) of the settings button while the header is folded on a tight screen (.tight).
    Type sizes are in rem only, so every text, the due date and the amount included, follows the browser's font
-   size and the in-app text size steps at the same rate. */
+   size and the in-app text size steps at the same rate. One case is measured instead (app.js, fitBar): a due date
+   or an amount whose unbreakable run of digits is wider than its line comes down just enough for that run to fit. */
 
 /* ---- Tokens ---- */
 :root {
@@ -33,7 +34,7 @@
   --fs-lead: 1.375rem;
   --fs-title: 1.5rem;
   --fs-display: 1.75rem;
-  --fs-value: 2.25rem; /* due date and amount: the largest text on the result screen at every text size (no width cap; a long amount wraps between its thousands groups instead) */
+  --fs-value: 2.25rem; /* due date and amount: the largest text on the result screen at every text size (no width cap; a long amount wraps between its thousands groups instead, and a group that still does not fit is scaled to its line by app.js) */
   --lh-body: 1.6;
   --lh-tight: 1.35;
   --fw-body: 500;
@@ -221,8 +222,9 @@ main > section { padding-block: var(--s-3) var(--s-6); }
 .points li { position: relative; padding-left: 1.25em; }
 .points li::before { content: ""; position: absolute; left: 0; top: 0.75em; width: 0.6em; border-top: var(--bw-strong) solid currentColor; }
 .points li + li { margin-top: var(--s-3); }
-/* a number, date or phone number moves to the next line whole; it only breaks inside when wider than the line, and
-   then after a hyphen or a comma first (app.js puts the break points there), never between a digit and its unit */
+/* a number, date or phone number moves to the next line whole; wider than the line itself, it wraps only between
+   its runs of digits, after a comma or a hyphen (app.js puts the break points there). A run never breaks, and the
+   last one keeps its unit. */
 .keep { display: inline-block; max-width: 100%; }
 .nb { white-space: nowrap; }
 
@@ -392,9 +394,10 @@ main > section { padding-block: var(--s-3) var(--s-6); }
 .camera video, .camera canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .camera video.mirror { transform: scaleX(-1); }
 .camera canvas { pointer-events: none; }
+.cam-top { position: relative; z-index: 1; }
 .cam-hint { position: relative; z-index: 1; margin: var(--cam-pad) var(--cam-pad) 0; padding: var(--s-2) var(--cam-pad); border: var(--bw) solid var(--line); border-radius: var(--r-md); background: var(--cam-plate); font-size: var(--fs-title); line-height: var(--lh-tight); font-weight: var(--fw-heavy); text-align: center; }
 .cam-denied { position: relative; z-index: 1; padding: var(--s-5) var(--cam-pad) 0; }
-.cam-actions { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: var(--s-3); margin-top: auto; padding: var(--cam-pad) var(--cam-pad) max(var(--cam-pad), env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--cam-plate) 35%); }
+.cam-actions { position: relative; z-index: 1; flex: none; display: flex; flex-wrap: wrap; gap: var(--s-3); margin-top: auto; padding: var(--cam-pad) var(--cam-pad) max(var(--cam-pad), env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--cam-plate) 35%); }
 .cam-actions .btn { flex: 1 1 100%; width: auto; padding-inline: var(--cam-pad); overflow-wrap: break-word; }
 #cam-shot { min-height: 4.75rem; font-size: var(--fs-title); }
 .camera .btn-secondary { background: rgba(0, 0, 0, 0.6); }
@@ -405,8 +408,12 @@ main > section { padding-block: var(--s-3) var(--s-6); }
   .cam-actions .btn { flex: 1 1 7rem; }
   #cam-shot, .cam-actions .btn { min-height: var(--tap-bar); font-size: var(--fs-body); }
 }
-/* the camera does not fit the window (app.js, .tight): 취소 gets its place before the picture does. One compact line of
-   guidance, and the two buttons always on one row, half the width each, at the smallest button height. */
+/* the camera does not fit the window (app.js, .tight): 취소 gets its place before anything else does. The two buttons
+   share one row, half the width each, at the smallest button height, and never leave the bottom edge; the guidance
+   above them (with the button shown after a refusal) is one compact block that scrolls by itself if it is still too
+   tall for what is left. */
+.tight .camera { padding-block: 0; overflow: hidden; } /* no room to give away: the section padding goes, the buttons keep their own */
+.tight .cam-top { min-height: 0; padding-bottom: var(--s-2); overflow: hidden auto; }
 .tight .cam-hint { margin-top: var(--s-1); padding-block: var(--s-1); font-size: var(--fs-body); }
 .tight .cam-denied { padding-top: var(--s-2); }
 .tight .cam-actions { flex-wrap: nowrap; gap: var(--s-2); padding-block: var(--s-1); }

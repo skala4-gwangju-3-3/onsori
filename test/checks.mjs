@@ -812,9 +812,13 @@ console.log('low-vision static checks ok');
   // 13. the tap shield drops only a pointer tap close to the tap that changed the screen
   const from = { x: 100, y: 300 };
   assert.equal(C.repeatTap({ detail: 1, clientX: 102, clientY: 305 }, from), true); // the second tap of a double tap
-  assert.equal(C.repeatTap({ detail: 2, clientX: 100 + C.TAP_RADIUS, clientY: 300 }, from), true);
+  // round 3 (#20): the edge is written out in px here (20, 64, 65), so a smaller radius in core.js fails instead of moving the expectation along
+  assert.equal(C.repeatTap({ detail: 1, clientX: 120, clientY: 300 }, from), true);
+  assert.equal(C.repeatTap({ detail: 2, clientX: 164, clientY: 300 }, from), true);
+  assert.equal(C.repeatTap({ detail: 1, clientX: 100, clientY: 236 }, from), true);
   assert.equal(C.repeatTap({ detail: 0, clientX: 100, clientY: 300 }, from), false); // Enter, Space, arrow keys, assistive technology
-  assert.equal(C.repeatTap({ detail: 1, clientX: 100, clientY: 300 + C.TAP_RADIUS + 1 }, from), false); // a tap somewhere else
+  assert.equal(C.repeatTap({ detail: 1, clientX: 100, clientY: 365 }, from), false); // a tap somewhere else
+  assert.equal(C.repeatTap({ detail: 1, clientX: 165, clientY: 300 }, from), false);
   assert.equal(C.repeatTap({ detail: 1, clientX: 100, clientY: 300 }, null), false); // no tap in the second before the change
 
   // 2. one photo's job: ended while it waits to be sent, nothing after the wait runs; the request is aborted with it
@@ -867,9 +871,10 @@ console.log('reading rules checks ok');
   assert.match(fn('takeShot'), /analyze\(blob, \{ wait: auto \? \d+ : 0, op: my \}\)/); // round 2 (#23): under the job the capture began with
   assert.match(fn('analyze'), /await job\.wait\(my, wait\)\)\) return;/);
   assert.match(fn('analyze'), /if \(!job\.alive\(my\)\) return;[^\n]*\n(?:.*\n){0,4}?.*await fetch\('\/api\/analyze'/); // asked again right before the photo leaves
-  assert.match(fn('goHome'), /job\.end\(\);[\s\S]*wipe\(\);/); // 17: leaving for the first screen ends the job and wipes the paper
-  // hidden before sending. Round 2 (#2): no longer only during the pause (job.waiting) but at any step before the send
-  assert.match(fn('leftApp'), /if \(!job\.unsent\) return;[\s\S]{0,160}if \(busy\) \{[^}]*goHome\(why, true\);/);
+  // 17: leaving for the first screen ends the job and wipes the paper. Round 3: through end(), the one way out
+  assert.match(fn('goHome'), /^function goHome\(.*\) \{\s*end\(\);\s*wipe\(\);/); assert.match(fn('end'), /job\.end\(\);/);
+  // hidden before sending. Round 2 (#2): at any step before the send. Round 3 (#32): but not while the job's own picker is what took the screen
+  assert.match(fn('leftApp'), /if \(!job\.unsent \|\| job\.alive\(picking\?\.job\)\) return;\s*const reading = busy;[^\n]*\n\s*if \(reading\) goHome\(\); else end\(\);/);
   assert.ok(!/job\.waiting\) \{\s*goHome/.test(js));
   // 1 + 3. the screen and the voice are built from core.view / core.speech only
   // every field the model writes, on any object but the view (v): the page may read them in two places only, the shape
@@ -892,11 +897,12 @@ console.log('reading rules checks ok');
   const consent = html.slice(html.indexOf('<section id="consent"'), html.indexOf('<section id="camera"'));
   for (const word of ['온소리 서버(Vercel)', '미국', 'Anthropic', '온소리는 사진을 저장하지 않아요', '그 회사 정책', '가상 샘플로 해 보기', '취소']) assert.ok(consent.includes(word), `consent: ${word}`);
   assert.ok(consent.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').length < 330, 'the question stays short');
-  assert.match(fn('startCapture'), /if \(askConsent\(/); assert.match(js, /if \(!askConsent\(\(\) => \$\('album'\)\.click\(\)\)\)/);
+  assert.match(fn('startCapture'), /if \(askConsent\(/); assert.match(js, /if \(!askConsent\(\(\) => pick\(\$\('album'\)\)\)\) pick\(\$\('album'\)\);/);
   // the question comes before anything that can produce a photo: the system camera input and the in-app camera alike
-  for (const next of ["$('file').click()", 'await openCamera()']) assert.ok(fn('startCapture').indexOf('askConsent(') < fn('startCapture').indexOf(next), next);
+  for (const next of ["pick($('file'))", 'navigator.mediaDevices.getUserMedia(']) assert.ok(fn('startCapture').indexOf(next) > fn('startCapture').indexOf('askConsent('), next);
   assert.match(js, /closeConsent\(\);\s*focusOpener\(\);[^\n]*\n\s*consentThen\(\);/); // focus is back on the button before the picker opens
-  assert.match(js, /if \(blob && sendAgreed\) analyze\(/); assert.match(js, /if \(f && sendAgreed\) analyze\(f\)/);
+  assert.match(js, /if \(blob && sendAgreed\) analyze\(/); assert.match(js, /if \(f && sendAgreed\) analyze\(f, \{ op: my \}\); else end\(\);/);
+  assert.match(fn('takeShot'), /else \{ cancelCamera\(\); confirmMsg\('사진을 찍지 못했어요\. 다시 눌러 주세요\.'\); \}/); // round 3: a shot that could not be encoded ends its job too
   // 5. the skip link never navigates; a hash change is not treated as a step back
   assert.match(js, /querySelector\('\.skip'\)\.addEventListener\('click', \(e\) => \{\s*e\.preventDefault\(\);/);
   assert.match(js, /if \(location\.hash !== lastHash\) \{ lastHash = location\.hash; return; \}/);
@@ -918,16 +924,20 @@ console.log('reading rules checks ok');
   for (const name of ['render', 'loadingError']) assert.ok(!/shieldTap = null/.test(fn(name)), `${name}: a fast answer keeps the last tap for the shield`);
   // 12. the recount is wired to every moment the date can have changed, is silent under scam risk, and keeps focus on something visible
   assert.match(js, /setInterval\(refreshToday, 60000\);/);
-  assert.match(js, /addEventListener\('visibilitychange', \(\) => \{ if \(!document\.hidden\) refreshToday\(\); \}\);/);
+  assert.match(js, /addEventListener\('visibilitychange', \(\) => \{\s*if \(document\.hidden\) \{ leftApp\(\); return; \}[\s\S]{0,260}refreshToday\(\);\s*\}\);/);
   assert.match(fn('closeSettings'), /refreshToday\(\);/);
-  for (const id of ['b-replay', 'b-digits', 'b-ics']) assert.match(js, new RegExp(`\\$\\('${id}'\\)\\.addEventListener\\('click', \\(\\) => \\{[^\\n]*\\n?[^\\n]*refreshToday\\(\\);`), id);
+  assert.match(js, /\$\('b-ics'\)\.addEventListener\('click', \(\) => \{\s*refreshToday\(\);/);
+  // round 3 (#12): a read-out counts the day when its words are made, right before they are spoken, not at the tap
+  assert.match(fn('tell'), /const words = \(\) => \{\s*refreshToday\(\);\s*const made = typeof make === 'function' \? make\(\) : make;/);
+  for (const id of ['b-replay', 'b-digits']) assert.match(js, new RegExp(`\\$\\('${id}'\\)\\.addEventListener\\('click', \\(\\) => \\{[^\\n]*if \\(current\\) tell\\(\\(\\) => core\\.`), id);
   assert.match(fn('refreshToday'), /if \(core\.view\(current\)\.risk\) return;[\s\S]*const held = document\.activeElement;[^\n]*\n\s*draw\(current\);[\s\S]*if \(held\.closest\('\[hidden\]'\)\) \$\('result-title'\)\.focus\(\);/);
   // a stale settings entry (reload) never leaves 설정 닫기 dead: back from settings is handled first; the photo is hidden and the chime is not the success one under scam risk
   const backFirst = js.indexOf("if (shown === 'settings') { closeSettings(); return; }");
   assert.ok(backFirst >= 0 && backFirst < js.indexOf("if (history.state?.onsori === 'settings')"));
   assert.match(fn('render'), /\$\('preview'\)\.parentElement\.hidden = !v\.photo;\s*if \(v\.photo\) \$\('preview'\)\.src = dataUrl;/);
-  assert.match(fn('render'), /signal\(v\.risk === 'high' \? 'scam' : v\.risk \|\| d\.status !== 'ok' \? 'retake' : 'ok'\)/);
-  assert.match(fn('openCamera'), /if \(cam\.stream \|\| busy \|\| \(shown !== 'home' && shown !== 'result'\)\) \{ stream\.getTracks\(\)\.forEach\(\(t\) => t\.stop\(\)\); return; \}/);
+  assert.match(fn('render'), /tell\(\(\) => core\.speech\(current\), \{ tone: v\.risk === 'high' \? 'scam' : v\.risk \|\| d\.status !== 'ok' \? 'retake' : 'ok' \}\);/);
+  // a stream that arrives over a read in progress, or over anything else the user went on to, is switched off (round 3: by the job number)
+  assert.match(fn('startCapture'), /if \(!job\.alive\(my\)\) \{ stream\?\.getTracks\(\)\.forEach\(\(t\) => t\.stop\(\)\); return; \}/);
   // 16 + 21. a failed read has its own tab title; the waiting screen names no stages and is written to once a second
   assert.match(fn('loadingError'), /show\('loading', TITLES\.error\)/);
   assert.ok(!/단계|확인 중|id="steps"|id="stage/.test(html + js), 'no stage names');
@@ -1062,39 +1072,59 @@ console.log('round 2 reading rules checks ok');
   const fn = (name) => { const at = js.indexOf(`function ${name}(`); assert.ok(at >= 0, name); return js.slice(at, js.indexOf('\n}\n', at)); };
   const before = (text, a, b) => text.indexOf(a) >= 0 && text.indexOf(a) < text.indexOf(b);
 
-  // 2 + 23. the capture takes its job at the tap; every late answer asks whether it is still the capture going on
-  assert.match(fn('startCapture'), /if \(busy \|\| cam\.stream\) return;/);
+  // 2 + 23. the capture takes its job at the tap; every late answer asks whether its job is still the one going on.
+  // Round 3 (#23, #32, #35): one owner. Every way in begins a job and ends the one before (begin), every way out is
+  // end(); the old guards by flag (busy, cam.at, capturing) are gone, the job number alone decides.
+  assert.match(js, /const begin = \(\) => \{ end\(\); return job\.start\(\); \};/);
+  assert.match(fn('end'), /job\.end\(\);\s*picking = null;\s*busy = false;\s*clearInterval\(tick\);\s*if \(!\$\('camera'\)\.hidden\) closeCamera\(\);/);
   // the tap takes the job; a camera already asked for is not asked for twice (a double tap never opens a second camera)
-  assert.match(fn('startCapture'), /cam\.op = job\.start\(\);[^\n]*\n\s*cam\.at = scene;\n(?:\s*\/\/[^\n]*\n)*\s*if \(cam\.opening\) return;\s*cam\.opening = true;\s*try \{\s*await openCamera\(\);/);
-  assert.match(js, /const capturing = \(\) => job\.alive\(cam\.op\) && scene === cam\.at;/);
-  assert.ok(before(fn('openCamera'), 'if (!capturing()) { stream.getTracks().forEach((t) => t.stop()); return; }', 'cam.stream = stream;'), 'a late stream is switched off before it is adopted');
-  assert.ok(before(fn('openCamera'), 'setCamera(true);', 'cam.at = scene;') && before(fn('openCamera'), 'cam.at = scene;', 'await v.play()'));
-  assert.ok(before(fn('startCapture'), 'if (!capturing()) return;', "$('cam-denied').hidden = false;") && before(fn('startCapture'), 'if (!capturing()) return;', 'closeCamera();'), 'a late refusal shows nothing');
+  assert.match(fn('startCapture'), /cam\.op = begin\(\);[^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*if \(cam\.opening\) return;\s*cam\.opening = true;\s*const stream = await navigator\.mediaDevices\.getUserMedia\(/);
+  // #35: the flag covers the permission prompt only; it is down again before the picture starts
+  assert.ok(before(fn('startCapture'), 'cam.opening = false;', 'openCamera(stream, my)'));
+  assert.ok(before(fn('startCapture'), 'if (!job.alive(my)) { stream?.getTracks().forEach((t) => t.stop()); return; }', 'openCamera(stream, my)'), 'a late stream is switched off before it is adopted');
+  assert.ok(before(fn('openCamera'), 'setCamera(true);', 'await v.play()'));
+  assert.match(fn('openCamera'), /await v\.play\(\)\.then\(\(\) => true, \(\) => false\);\s*if \(!job\.alive\(my\)\) return true;/); // closed while the picture was starting
+  assert.ok(before(fn('startCapture'), 'if (!job.alive(my)) {', "$('cam-denied').hidden = false;"), 'a late refusal shows nothing');
   assert.match(fn('takeShot'), /const stream = cam\.stream, my = cam\.op;/);
   assert.match(fn('takeShot'), /if \(cam\.stream !== stream \|\| !job\.alive\(my\)\) return;[^\n]*\n\s*closeCamera\(\);/);
-  assert.match(fn('cancelCamera'), /^function cancelCamera\(viaBack = false\) \{\s*job\.end\(\);/);
+  assert.match(fn('cancelCamera'), /^function cancelCamera\(viaBack = false\) \{\s*end\(\);/);
   assert.match(js, /addEventListener\('ended', \(\) => \{ if \(cam\.stream !== stream\) return; cancelCamera\(\);/);
   assert.match(fn('show'), /scene\+\+;/); assert.match(fn('setCamera'), /scene\+\+;/);
-  assert.match(fn('analyze'), /const my = op \?\? job\.start\(\);/);
+  assert.match(fn('show'), /^function show\([^)]*\) \{\s*if \(name !== 'loading' && name !== 'result'\) end\(\);/); // another screen in front ends a job still under way
+  assert.match(js, /else end\(\); \/\/ on the first screen too/); // #23: Android back on the first screen
+  assert.match(fn('analyze'), /const my = op \?\? begin\(\);\s*if \(!job\.alive\(my\)\) return;/);
   assert.match(fn('analyze'), /await whenInFront\(\);\n[^\n]*\n\s*if \(!job\.alive\(my\)\) return;[^\n]*\n\s*job\.sent\(my\);/);
   assert.ok(before(fn('analyze'), 'job.sent(my);', "await fetch('/api/analyze'"));
+  assert.match(fn('analyze'), /\} finally \{\s*clearTimeout\(timer\);\s*if \(job\.alive\(my\)\) end\(\);/); // read or failed, the job is over: nothing is left "unsent"
+  // #32: a picker opens under a job of its own, and only that job takes the photo it hands back
+  assert.match(js, /const pick = \(input\) => \{ picking = \{ job: begin\(\), input \}; input\.click\(\); \};/);
+  // …and only from the picker that is open now: an older picker answering late is nobody's
+  assert.match(js, /const f = input\.files\[0\], my = picking\?\.input === input \? picking\.job : null;[^\n]*\n\s*input\.value = '';\s*if \(!job\.alive\(my\)\) return;\s*picking = null;/);
+  assert.match(js, /\['change', 'cancel'\]\.forEach\(\(type\) => input\.addEventListener\(type,/);
   // leaving the app: the voice stops, the camera closes, an unsent photo is dropped at any step, a pending camera will not open
   const left = fn('leftApp');
-  assert.match(left, /window\.speechSynthesis\?\.cancel\(\);/);
-  assert.match(left, /if \(!\$\('camera'\)\.hidden\) \{ hush\(\); cancelCamera\(\); return; \}/);
-  assert.match(left, /\} else if \(cam\.opening\) \{[^}]*job\.end\(\);/);
-  assert.match(js, /if \(document\.hidden\) \{ leftApp\(\); return; \}\s*if \(unsaid\) \{/);
-  // 11. nothing is said while the page is not in front; the line waits and a screen change drops it
-  assert.match(js, /const inFront = \(later\) => \{ if \(!document\.hidden\) return true; unsaid = later; return false; \};/);
-  assert.match(fn('speak'), /if \(!text \|\| !inFront\(\(\) => speak\(text, slower, srText\)\)\) return;/);
-  assert.match(js, /if \(inFront\(\(\) => announce\(msg\)\)\) \$\('sr-live'\)\.textContent = msg;/);
-  assert.match(fn('hush'), /unsaid = null;/);
-  // 29. the last read-out asked for is the one heard: speak drops a queued speed sample and a queued automatic reading
-  assert.match(fn('speak'), /clearTimeout\(rateTimer\);\s*clearTimeout\(speakTimer\);/);
+  assert.match(left, /^function leftApp\(\) \{\s*quiet\(\);/); assert.match(fn('quiet'), /window\.speechSynthesis\?\.cancel\(\);/);
+  assert.match(left, /if \(!\$\('camera'\)\.hidden\) \{ cancelCamera\(\); return; \}/);
+  assert.match(js, /if \(document\.hidden\) \{ leftApp\(\); return; \}/);
+  // 11. nothing is said, announced or written to a status line while the page is not in front; it waits, tied to its scene.
+  // Round 3: one gate (seen) for the voice, the tones, the live region and the status lines alike
+  assert.match(fn('seen'), /const at = scene;\s*if \(document\.hidden\) later\.push\(\(\) => \{ if \(scene === at\) run\(\); \}\); else run\(\);/);
+  assert.match(js, /const say = \(msg, scroll = true\) => seen\(\(\) => \{/); assert.match(js, /const announce = \(msg\) => seen\(\(\) => \{/);
+  assert.match(fn('tell'), /const ring = tone \? signal\(tone\) \+ 80 : 0;[^\n]*\n\s*const wait = pause \|\| \(always \|\| autoread\.checked \? ring : 0\);/); // the tone is played inside the gate
+  assert.ok(before(fn('tell'), 'seen(() => {\n    if (mine !== turn) return;\n    const ring', 'signal(tone)'));
+  assert.match(js, /later\.splice\(0\)\.forEach\(\(run\) => run\(\)\);/);
+  assert.equal((js.match(/\bsignal\('(start|ok|retake|scam)'\)/g) || []).length, 0, 'a result or start tone is never played outside tell');
+  // 29. the last command is the one heard: every read-out, 멈추기, a new screen and 복사 take a new turn, and a task from an earlier turn is dropped
+  assert.match(fn('hush'), /clearTimeout\(speakTimer\);\s*quiet\(\);\s*return \+\+turn;/);
+  assert.match(fn('tell'), /^function tell\([^)]*\) \{\s*const mine = hush\(\);/);
+  assert.equal((fn('tell').match(/if \(mine !== turn\) return;/g) || []).length, 2);
+  assert.match(js, /const mine = hush\(\);[^\n]*\n\s*let copied = true;/); assert.match(js, /if \(mine === turn\) confirmMsg\(msg\); else say\(msg\);/);
   // 12. every read-out starts from today's count, and a fresh answer is dated before it is drawn
-  assert.match(js, /rateTimer = setTimeout\(\(\) => \{[^}]*refreshToday\(\);[^}]*speak\(core\.speech\(current\)\.voice\);/);
+  assert.match(js, /tell\(\(\) => \(shown === 'result' && current \? core\.speech\(current\)\.voice : \{ voice: '이 속도로 읽어 드려요\.', sr: '' \}\), \{ pause: 300 \}\);/);
+  assert.match(fn('tell'), /if \(!started && mine === turn\) \{ const sr2 = words\(\)\.sr;/); // the stand-in for a silent voice is made again, not kept from 2 s before
   assert.ok(before(fn('render'), 'd = core.recount(d, stamp.day);', 'draw(d);') && before(fn('render'), 'd = core.recount(d, stamp.day);', "show('result');"));
   assert.match(fn('refreshToday'), /const next = core\.recount\(stamp\.read, day\);/); // always from the reading as it arrived
+  assert.match(fn('refreshToday'), /say\('날짜가 바뀌어 기한을 다시 계산했어요\.', false\);/); // through say: held back with everything else while out of sight
   assert.match(js, /core\.dayNow\(st\.read\.today, st\.sent, st\.at, todaySeoul\(\)\)/);
   assert.ok(before(fn('analyze'), 'const sentOn = todaySeoul();', "await fetch('/api/analyze'") && /render\(data, dataUrl, sentOn\)/.test(fn('analyze')));
   // 18. a late clipboard answer also checks that nothing else came to the front since the tap
@@ -1102,7 +1132,17 @@ console.log('round 2 reading rules checks ok');
   // 25 + 26. 설정 닫기 steps on over an in-page link; a left entry is kept as the first screen's own and reused
   assert.ok(before(js, "if (location.hash !== lastHash && settingsClosing && shown === 'settings') history.back();", 'if (location.hash !== lastHash) { lastHash = location.hash; return; }'));
   assert.match(fn('closeSettings'), /settingsClosing = false;/);
-  assert.match(js, /const leaveScreen = \(\) => \{ if \(history\.state\?\.onsori\) history\.replaceState\(\{ onsori: 'home' \}, ''\); \};/);
+  // round 3 (#26): a left entry is stepped back over; only one from before a reload is still kept and reused
+  assert.match(js, /const leaveScreen = \(\) => hist\(\(\) => \{\s*if \(!history\.state\?\.onsori\) return;\s*if \(!rooted\) \{ history\.replaceState\(\{ onsori: 'home' \}, ''\); return; \}\s*history\.back\(\);\s*return 'back';/);
+  assert.match(js, /let rooted = !history\.state\?\.onsori;/); assert.match(js, /if \(trail\.landed\(\)\) return;/);
+  assert.match(js, /if \('scrollRestoration' in history\) history\.scrollRestoration = 'manual';/); // a step back must not bring an old scroll position to the new screen
+  // every history write waits its turn in the line (hist): the only ones not written as hist(() => history.…) are the two steps themselves and the hash step
+  assert.deepEqual(js.split('\n').filter((l) => /history\.(pushState|replaceState|back)\(/.test(l) && !/hist\(\(\) => history\./.test(l)).map((l) => l.trim().replace(/ \/\/.*/, '')), [
+    "if (history.state?.onsori) history.replaceState({ onsori: name }, '');", "else history.pushState({ onsori: name }, '');",
+    "if (!rooted) { history.replaceState({ onsori: 'home' }, ''); return; }", 'history.back();',
+    "if (location.hash !== lastHash && settingsClosing && shown === 'settings') history.back();",
+    "if (shown === 'result') hist(() => (viaBack ? history.pushState({ onsori: 'result' }, '') : history.replaceState({ onsori: 'result' }, '')));",
+  ]);
   assert.match(fn('enterScreen'), /if \(history\.state\?\.onsori\) history\.replaceState\(\{ onsori: name \}, ''\);/);
   // 27 + 28. the sample button says when it clears a result; the camera hint starts over each time
   assert.match(fn('askConsent'), /\$\('b-consent-sample'\)\.textContent = shown === 'result' \? SAMPLE_CLEARS : SAMPLE_PLAIN;/);
@@ -1131,14 +1171,148 @@ console.log('round 2 reading rules checks ok');
   // the fold does not move under a reader, the camera keeps its compact layout, and what the result says waits as one
   assert.match(fn('fitBar'), /const keep = camera\.hidden \? window\.scrollY > 0 && window\.innerWidth === foldWidth : cam\.tight;\s*if \(keep\) \{ fold\(page\.classList\.contains\('tight'\)\); return; \}/);
   assert.match(fn('show'), /window\.scrollTo\(0, 0\);\s*fitBar\(\);/);
-  assert.match(fn('render'), /const tell = \(\) => \{\s*if \(!inFront\(tell\)\) return;\s*readOut\(signal\(/);
-  assert.match(fn('refreshToday'), /const waiting = !!unsaid;[\s\S]*if \(waiting\) readOut\(\);/);
-  assert.match(fn('leftApp'), /goHome\(why, true\);/); assert.match(fn('leftApp'), /notify\(why\);/);
-  // 14. a number wraps after a hyphen or a comma first, and the last digit stays with its unit
-  assert.match(fn('whole'), /const tail = full\.match\(\/\\d\[\^\\d\\s,\.-\]\+\$\/\);/);
+  // (round 3: the result's tone and words wait as one inside tell, checked above; what was dropped is said on the return)
+  assert.match(fn('leftApp'), /confirmMsg\(reading \? '화면을 벗어나서 사진을 보내지 않았어요\. 다시 해 주세요\.' : '화면을 벗어나서 카메라를 열지 않았어요\. 다시 눌러 주세요\.'\);/);
+  // 14. a number wraps after a hyphen or a comma only; round 3: a run of digits never breaks, and the last one keeps its unit
+  assert.match(fn('whole'), /core\.pieces\(text\)\.forEach\(\(part\) => box\.append\(el\('span', 'nb', part\), document\.createElement\('wbr'\)\)\);\s*box\.append\(after\);/);
   assert.match(css, /\.nb \{ white-space: nowrap; \}/);
   assert.match(fn('addChips'), /el\('span', 'chip-text', t\)/);
   assert.match(fn('fitBar'), /querySelectorAll\('\.brand, \.chip-text'\)\.forEach\(\(part\) => part\.classList\.toggle\('sr-only', on\)\);/); // out of sight, still read
   assert.match(css, /\.brand\.sr-only:focus-within \{[^}]*clip: auto;/); // the name shows again when the keyboard reaches it
 }
 console.log('round 2 wiring checks ok');
+
+// ---- review fixes (round 3): rules in public/core.js ----
+{
+  const C = globalThis.onsoriCore;
+  const { assemble: as } = await import('../api/analyze.js');
+
+  // 34. after the deadline a to-do comes back sentence by sentence, and only a sentence that is, as a whole, a pointer to help
+  const late = (o) => ({ doc_type: '세금·보험료', sender: '가상공단', summary: '보험료 고지서예요.', how_to: null, actions: [], today: '2026-12-06',
+    due: { date: '2026-12-05', certain: true, overdue: true, dday: -1 }, amount: { value: 126540, certain: true }, scam: { level: 'low' }, status: 'ok', ...o });
+  const FIRST = ['기한이 지났어요. 기관에 문의하세요.', '금액이 달라졌을 수 있으니 내기 전에 기관에 확인하세요.'];
+  const kept = (...actions) => { const out = C.pastDue(late({ actions })).actions; assert.deepEqual(out.slice(0, 2), FIRST); return out.slice(2); };
+  // the two items of the review: the instruction to pay goes, whatever follows it in the same item
+  assert.deepEqual(kept('고지서에 적힌 금액을 납부해 주세요. 분할 납부도 가능합니다.', '꼭 돈을 내 주세요. 문의는 고객센터로 문의해 주세요.'), ['분할 납부도 가능합니다.', '문의는 고객센터로 문의해 주세요.']);
+  assert.deepEqual(kept('꼭 돈을 내 주세요. 문의는 고객센터로 해 주세요.'), []); // the review's wording: its second sentence does not end in asking, so it is left out too
+  assert.deepEqual(kept('납부해 주세요.분할 납부도 가능합니다.'), ['분할 납부도 가능합니다.']); // no space after the full stop
+  assert.deepEqual(kept('꼭 내세요! 분할 납부도 돼요.'), ['분할 납부도 돼요.']);
+  // one sentence that pays first and helps second is not a pointer to help: its ending alone does not decide
+  for (const t of ['납부해 주시고 분할 납부도 가능합니다.', '내 주시고, 분할도 가능합니다.', '납부해 주세요, 분할 납부도 가능합니다.', '납부해 주세요 분할 납부도 가능합니다.',
+    '요금을 납부한 뒤 고객센터에 문의하세요.', '문의 후 내세요.', '문의 후 은행에 가세요.', '지금 납부하고 궁금하면 문의하세요.', '꼭 내셔야 하며 분할 납부도 가능합니다.',
+    '가까운 은행 창구나 인터넷 지로로 내거나, 고객센터에 가상계좌를 문의하세요.', '고지서에 적힌 금액을 납부해 주세요.', '서둘러 문의하세요.', '12월 5일까지 문의하세요.']) {
+    assert.deepEqual(kept(t), [], t);
+  }
+  // independent review: a time to act by in any wording, and paying or applying named as a thing done first
+  for (const t of ['마감일까지 이메일로 지원할 수 있어요.', '접수 기간 안에 이메일로 지원할 수 있어요.', '신청 기간 내에 주민센터에서 신청할 수 있어요.', '내일까지 편의점에서 낼 수 있어요.',
+    '오늘까지 은행 창구에서 낼 수 있어요.', '이번 주 금요일까지 은행이나 편의점에서 낼 수 있어요.', '3일 안에 우체국에서 다시 받을 수 있어요.', '이달 말까지 가상계좌로 낼 수 있어요.',
+    '10일(목)까지 은행에서 낼 수 있어요.', '2026-12-05까지 편의점에서 낼 수 있어요.', '12-05 전이라면 편의점에서도 낼 수 있어요.', '납부 마감 시간인 18시까지 낼 수 있어요.',
+    '납부 후 영수증이 필요하면 고객센터에 문의하세요.', '납부를 마친 뒤 고객센터에 문의하세요.', '이메일로 지원 후 궁금한 점은 인사팀에 문의하세요.', '신청 후 결과는 주민센터에 문의하세요.',
+    '완납 후 압류 해제는 지사에 문의하세요.', '요금을 치른 뒤 영수증은 고객센터에 문의하세요.', '지금이라도 납부 가능합니다.', '오늘 납부하셔도 됩니다.', '기한이 얼마 남지 않았으니 고객센터에 문의하세요.',
+    '기간 내로 주민센터에서 신청할 수 있어요.', '기한내에 은행에서 낼 수 있어요.', '7일 이내 재발급받을 수 있어요.']) {
+    assert.deepEqual(kept(t), [], t);
+  }
+  const named = C.pastDue(late({ summary: '납부 기한이 얼마 남지 않은 보험료 고지서예요. 마감일까지 꼭 내야 하는 요금이에요.' }));
+  assert.equal(named.summary, '가상공단에서 보낸 세금·보험료예요.'); // nothing of it was safe to keep: the plain line instead
+  // whole sentences that only point to help stay as written
+  for (const t of ['궁금하시면 고객센터로 문의하세요.', '분할 납부를 신청하실 수 있어요.', '형편이 어려우면 분할 납부를 신청할 수 있어요.', '납부 방법이 서류에 없으니 고객센터에 문의해 확인하세요.',
+    '납부 방법이 서류에 없으니 고객센터에 물어보세요.', '궁금한 점은 가상동부지사 1577-0000으로 문의하세요.', '가까운 은행 창구, 인터넷 지로, 고객센터에서 안내받은 가상계좌로 낼 수 있어요.',
+    '가까운 은행 창구, 인터넷 지로, 고객센터 가상계좌 안내로 낼 수 있어요.', '고객센터 안내에 따라 분할 납부를 신청할 수 있어요.']) { // "안내로", "안내에" are not "기한 내로", "기한 내에"
+    assert.deepEqual(kept(t), [t], t);
+  }
+  // the server's own line is not taken apart into a second "기관에 문의하세요.", and a second pass changes nothing
+  const twice = C.pastDue(late({ actions: [FIRST[0], '분할 납부도 가능합니다. 꼭 내세요.'] }));
+  assert.deepEqual(twice.actions, [...FIRST, '분할 납부도 가능합니다.']);
+  assert.equal(C.pastDue(twice), twice);
+  // the how-to and the summary are read the same way, and nothing of it reaches the voice
+  const mixed = C.pastDue(late({ actions: ['고지서에 적힌 금액을 납부해 주세요. 분할 납부도 가능합니다.'], how_to: '납부해 주세요. 분할 신청도 가능합니다.', summary: '보험료는 오늘까지 납부해야 합니다. 이번 달 고지서예요.' }));
+  assert.deepEqual([mixed.how_to, mixed.summary], ['분할 신청도 가능합니다.', '이번 달 고지서예요.']);
+  assert.ok(!/납부해 주세요|납부해야|오늘까지/.test(C.speech(mixed).voice + JSON.stringify(C.view(mixed))), C.speech(mixed).voice);
+  // the day passes with the result open (the path the review took): same answer through recount
+  const open = as({ doc_type: '세금·보험료', sender: 'S', summary: '보험료 고지서예요.', actions: ['고지서에 적힌 금액을 납부해 주세요. 분할 납부도 가능합니다.'],
+    due_date: { value: '2026-12-05', evidence_quote: '2026. 12. 05.', confidence: 'high' }, amount_krw: { value: 126540, evidence_quote: '126,540원', confidence: 'high' },
+    contact_phone: { value: null, evidence_quote: null, confidence: 'high' }, how_to_pay_or_apply: null, disability_accommodation_or_preference: null,
+    scam_risk: { level: 'low', reasons: [] }, image_quality: { ok: true, problem: null, retake_hint: null }, contains_sensitive: [], inquiry_message: 'm' }, null, '2026-12-05');
+  assert.match(C.speech(open).voice, /납부해 주세요/); // on the day itself the paper's own words stand
+  assert.deepEqual(C.recount(open, '2026-12-06').actions, [...FIRST, '분할 납부도 가능합니다.']);
+
+  // 14. where a number may wrap: never inside a run of digits; after a comma or a hyphen; the last run keeps its unit
+  for (const [text, want] of [
+    ['126,540원', ['126,', '540원']], ['1,234,567,890원', ['1,', '234,', '567,', '890원']], ['5,000원', ['5,', '000원']], ['200원', ['200원']],
+    ['1577-0000', ['1577-', '0000']], ['02-000-0000', ['02-', '000-', '0000']], ['+82-10-1234-5678', ['+82-', '10-', '1234-', '5678']],
+    ['2027년', ['2027년']], ['12월', ['12월']], ['5일', ['5일']],
+  ]) {
+    assert.deepEqual(C.pieces(text), want, text);
+    assert.equal(C.pieces(text).join(''), text);
+    for (const part of C.pieces(text).slice(0, -1)) assert.match(part, /[-,.]$/, `${text}: a piece before the last ends at a mark, not between digits`);
+  }
+
+  // 26. history steps keep their order across a step back that has not landed yet
+  const H = { list: [null], at: 0, backs: 0, get state() { return this.list[this.at]; },
+    pushState(st) { this.list.length = this.at + 1; this.list.push(st); this.at++; }, replaceState(st) { this.list[this.at] = st; },
+    back() { this.backs++; }, land() { this.backs--; this.at--; } }; // back() is reported later, like the browser's
+  const L = C.line();
+  const enter = (name) => L.add(() => { if (H.state?.onsori) H.replaceState({ onsori: name }); else H.pushState({ onsori: name }); });
+  const leave = () => L.add(() => { if (!H.state?.onsori) return undefined; H.back(); return 'back'; });
+  enter('loading');
+  assert.deepEqual([H.at, H.list], [1, [null, { onsori: 'loading' }]]);
+  leave(); // 취소: the step back is under way
+  enter('settings'); // a screen opened before it has landed must not write over the entry being left
+  assert.deepEqual([H.at, H.backs, H.list], [1, 1, [null, { onsori: 'loading' }]]);
+  H.land();
+  assert.equal(L.landed(), true); // our own step: the page does nothing else for this popstate
+  assert.deepEqual([H.at, H.list], [1, [null, { onsori: 'settings' }]]); // added above the first screen's entry, which is untouched
+  leave(); enter('result'); leave(); // three in a row: each waits for the one before it
+  assert.deepEqual([H.at, H.backs], [1, 1]);
+  H.land(); assert.equal(L.landed(), true);
+  assert.deepEqual([H.at, H.backs, H.list[1]], [1, 1, { onsori: 'result' }]); // entered, and already leaving again
+  H.land(); assert.equal(L.landed(), true);
+  assert.deepEqual([H.at, H.backs, H.state], [0, 0, null]);
+  assert.equal(L.landed(), false); // a popstate that is not ours (Android back) is the page's to handle
+  leave(); assert.equal(H.backs, 0); // nothing to step over on the first screen's own entry
+}
+console.log('round 3 rules checks ok');
+
+// ---- review fixes (round 3): static checks on the page ----
+{
+  const { readFileSync } = await import('node:fs');
+  const read = (f) => readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8');
+  const html = read('index.html'), css = read('style.css'), js = read('app.js');
+  const fn = (name) => { const at = js.indexOf(`function ${name}(`); assert.ok(at >= 0, name); return js.slice(at, js.indexOf('\n}\n', at)); };
+
+  // 33. the tap shield covers the buttons that send a photo and nothing else: 취소, 닫기, 멈추기 are never held back
+  const buttons = [...html.matchAll(/<(?:button|a)\b[^>]*>/g)].map((m) => m[0]);
+  const name = (tag) => (tag.match(/\sid="([\w-]+)"/) || tag.match(/data-sample="([\w.-]+)"/) || [])[1];
+  assert.deepEqual(buttons.filter((t) => /\sdata-sends[\s>]/.test(t)).map(name).sort(),
+    ['shoot', 'pick', '1-electric.png', '2-health.png', '3-delivery.png', '4-job.png', '5-blurry.png', 'b-consent-yes', 'cam-fallback', 'cam-shot', 'b-retry', 'b-retake-shoot', 'b-again'].sort());
+  for (const id of ['b-cancel', 'cam-cancel', 'b-stop', 'b-settings', 'b-settings-close', 'b-consent-no', 'b-consent-sample', 'b-clear', 'b-replay', 'b-digits', 'b-copy', 'b-ics', 'b-call']) {
+    assert.ok(buttons.some((t) => name(t) === id && !/data-sends/.test(t)), `${id} is never shielded`);
+  }
+  assert.match(js, /if \(e\.isTrusted && Date\.now\(\) < shieldUntil && e\.target\.closest\?\.\('\[data-sends\]'\) && core\.repeatTap\(e, shieldTap\)\) \{ e\.preventDefault\(\); e\.stopPropagation\(\); return; \}/);
+  // every click handler that starts a reading belongs to a shielded button
+  for (const m of js.matchAll(/\$\('([\w-]+)'\)\.addEventListener\('click', (?:async )?\(\) => (\{[\s\S]*?\n\}\);|[^\n]*)/g)) {
+    if (/\b(startCapture|pick|analyze|takeShot|consentThen)\(/.test(m[2])) assert.ok(buttons.some((t) => name(t) === m[1] && /data-sends/.test(t)), `${m[1]} starts a reading: it carries data-sends`);
+  }
+
+  // 10. the camera's 취소 is on the first screen at any size: in a window too low, the block above the buttons scrolls instead
+  const camera = html.slice(html.indexOf('<section id="camera"'), html.indexOf('<section id="loading"'));
+  const top = camera.slice(camera.indexOf('<div class="cam-top">'), camera.indexOf('<div class="cam-actions">'));
+  assert.ok(top.includes('id="cam-hint"') && top.includes('id="cam-denied"') && top.includes('id="cam-fallback"') && !top.includes('id="cam-cancel"'));
+  assert.ok(camera.indexOf('id="cam-cancel"') > camera.indexOf('<div class="cam-actions">'));
+  assert.match(css, /\.tight \.camera \{ padding-block: 0; overflow: hidden; \}/);
+  assert.match(css, /\.tight \.cam-top \{ min-height: 0;[^}]*overflow: hidden auto; \}/);
+  assert.match(css, /\.cam-actions \{[^}]*flex: none;/);
+
+  // 14. a value gives up size only when one unbreakable piece is wider than its line, and by measurement, never by a rule
+  assert.match(fn('fitBar'), /v\.style\.fontSize = '';\s*const wide = [^\n]*, room = v\.closest\('\.tile'\)\.clientWidth;\s*if \(wide > room\) v\.style\.fontSize = `calc\(var\(--fs-value\) \* \$\{Math\.floor\(room \/ wide \* 100\) \/ 100\}\)`;/);
+  assert.match(js, /const groups = whole\(text\);/); // the amount is one number: pieces, not separate boxes
+  // only a whole number is boxed: a match inside a longer run of digits would put a break point between its digits
+  assert.match(fn('keepNumbers'), /if \(\/\\d\/\.test\(text\[m\.index - 1\] \|\| ''\) \|\| \/\^\[-\.,\]\?\\d\/\.test\(text\.slice\(m\.index \+ m\[0\]\.length\)\)\) continue;/);
+  // a confirmation is written after the day has been counted, and the page under the camera is measured again when it closes
+  assert.match(js, /const confirmMsg = \(msg\) => \{ refreshToday\(\); say\(msg\); tell\(\{ voice: msg, sr: '' \}\); \};/);
+  assert.match(fn('closeCamera'), /setCamera\(false\);\s*foldWidth = 0;[^\n]*\n\s*fitBar\(\);/);
+  assert.match(fn('refreshToday'), /^function refreshToday\(\) \{\s*if \(!current \|\| !stamp \|\| shown !== 'result'\) return;/);
+  // the recount stops the voice that named the old day, but takes no turn: a reading still waiting (a result that came out of sight) is not dropped by it
+  assert.ok(/\bquiet\(\);/.test(fn('refreshToday')) && !/\bhush\(\)/.test(fn('refreshToday')));
+}
+console.log('round 3 wiring checks ok');

@@ -1,7 +1,8 @@
 // Decisions the page makes, kept apart from the DOM so npm test can run them: what a reading shows and says and in
-// what order (danger first), which day it is for a reading and what changes once its deadline has passed, which tap
-// is the second of a double tap, the life of one photo's job, and the words for a failure. A classic script (sets a
-// global), like prefs.js.
+// what order (danger first), which day it is for a reading and what changes once its deadline has passed, where a
+// number may wrap, which tap is the second of a double tap, the life of one photo's job, the order of history steps,
+// and the words for a failure.
+// A classic script (sets a global), like prefs.js.
 (() => {
   const DOC_TYPES = ['공과금 고지서', '세금·보험료', '등기·택배 안내', '채용공고', '기타'];
 
@@ -115,31 +116,40 @@
   const utc = (iso) => { const [y, m, d] = iso.split('-').map(Number); return Date.UTC(y, m - 1, d); };
   const dayDiff = (a, b) => Math.round((utc(a) - utc(b)) / 86400000);
   const shiftDate = (iso, days) => new Date(utc(iso) + days * 86400000).toISOString().slice(0, 10);
-  const sentences = (s) => s.replace(/([가-힣][.!?])\s+/g, '$1\n').split('\n');
+  // split after a sentence's closing mark, with or without a space behind it ("…주세요.분할 납부도…" is two sentences)
+  const sentences = (s) => s.replace(/([가-힣][.!?]+)\s*/g, '$1\n').split('\n').filter(Boolean);
 
   // After the deadline (the paper was read late, or the day passed while the result was open) its own instructions
   // are out of date, and the server only takes out the ones that name the date (api/analyze.js): "서둘러 내세요" would
   // still follow "기한이 지났어요". So the to-do list starts over from fixed lines: ask the institution and, for a bill,
-  // check the amount before paying. Of what the model wrote only two kinds of sentence come back, and only when they
-  // neither name the old date nor hurry: whom to ask ("…로 문의하세요", with no word for paying or applying in it) and
-  // what is possible ("…신청할 수 있어요"). The how-to keeps its "can" sentences only; the summary loses any sentence
-  // that tells the reader to do something. Anything phrased another way is left out rather than guessed at.
+  // check the amount before paying. What the model wrote is taken apart into sentences, and a sentence comes back only
+  // when all of it is a pointer to help: it ends by sending the reader to ask ("…로 문의하세요") or by saying what is
+  // possible ("…신청할 수 있어요"), and nothing in front of that ending names a time to act by (the old date in any
+  // wording, "…까지", "…안에", today, tomorrow), hurries, pays or applies, or tells the reader to do something. The
+  // ending alone never decides: "납부해 주세요. 분할 납부도 가능합니다." keeps its second sentence only. The how-to
+  // keeps its "can" sentences; the summary loses any sentence that names such a time or ends in an instruction.
+  // Anything phrased another way is left out rather than guessed at.
   // Returns the same object when there is nothing to change.
-  const BEFORE_DUE = /(기한|기일|마감|납기)[은이을]?\s*(안에|전에|까지|내에?|내로|지나면|지나기|넘기면|넘으면|놓치면)/;
-  const HURRY = /서둘러|서두르|빨리|얼른|즉시|당장|바로|오늘 안|늦지 않게|미루지|잊지 말|놓치지/;
-  const ASK = /(문의|물어보)[^.!?]*세요[.!]?$/; // whom to ask
-  const PAY = /납부하|납부해|입금|이체|송금|결제|제출|지원하|지원해|신청하|신청해|접수|내거나|내고|내세요|내야|내면|보내/; // paying or applying, in any form
-  const CAN = /(수 있어요|수 있습니다|도 돼요|도 됩니다|가능해요|가능합니다)[.!]?$/; // what is possible
-  const ORDER = /(세요|십시오|바랍니다|바라요|야 해요|야 합니다|야 돼요|야 됩니다|면 돼요|면 됩니다)[.!]?$/; // tells the reader to act
+  const BY_WHEN = /까지|안에|이내|(^|[^안])내[에로]|(기한|기일|마감|납기)[은이을]?\s*(전에|지나면|지나기|넘기면|넘으면|놓치면)|오늘|내일|모레|금일|당일|지금/; // (not the 내로 in 안내로)
+  const HURRY = /서둘러|서두르|빨리|얼른|즉시|당장|바로|곧|임박|남지 않|안 남|늦지 않게|미루지|잊지 말|놓치지/;
+  const ASK = /(문의|물어보|물어봐)\s?(하여|해서|하|해)?\s?(확인\s?(하|해)\s?)?(주|보)?세요[.!]?$/; // the sentence ends in asking
+  const ABLE = /\S*\s*(수 있어요|수 있습니다|도 돼요|도 됩니다|가능해요|가능합니다)[.!]?$/; // …or in what is possible, its verb included ("신청할 수 있어요")
+  const PAY = /납부(하|해|한|할|를 완료|를 마치|를 마친| ?바랍| ?부탁)|(납부|지원|신청)\s?(후|뒤)|완납|입금|이체|송금|결제|제출|지원[하해한]|신청[하해한]|접수|치르|치른|내거나|내고|내세요|내야|내면|내 ?주|내[시셔]|낸 (뒤|후)|보내/; // paying or applying, to be done or just done
+  const TELL = /세요|십시오|바랍니다|바라요|시고[,\s]|[해내]야/; // an instruction, wherever it stands
+  const ORDER = /(세요|십시오|바랍니다|바라요|야 해요|야 합니다|야 돼요|야 됩니다|면 돼요|면 됩니다)[.!]?$/; // ends by telling the reader to act
   function pastDue(d) {
     if (!d.due || !d.due.date || !d.due.certain || !d.due.overdue) return d;
     const [, mo, day] = d.due.date.split('-').map(Number);
-    const dated = new RegExp(`(^|\\D)0?${mo}\\s*(월|[./])\\s*0?${day}(\\D|$)|(^|\\D)0?${day}\\s*일\\s*까지`);
-    const stale = (t) => dated.test(t) || BEFORE_DUE.test(t) || HURRY.test(t);
+    const dated = new RegExp(`(^|\\D)0?${mo}\\s*(월|[./-])\\s*0?${day}(\\D|$)`);
+    const stale = (t) => dated.test(t) || BY_WHEN.test(t) || HURRY.test(t);
+    const helps = (t) => { // the whole sentence: its ending, and everything in front of it
+      const end = t.match(ASK) || t.match(ABLE);
+      return !!end && !stale(t) && !PAY.test(t.slice(0, end.index)) && !TELL.test(t.slice(0, end.index));
+    };
+    const help = (text) => sentences(text).filter(helps).join(' ');
     const fixed = BILLS.includes(d.doc_type) ? [OVERDUE, OVERDUE_BILL] : [OVERDUE];
-    const kept = d.actions.filter((t) => !stale(t) && ((ASK.test(t) && !PAY.test(t)) || CAN.test(t)));
-    const actions = [...new Set([...fixed, ...kept])];
-    const how_to = d.how_to ? sentences(d.how_to).filter((t) => !stale(t) && CAN.test(t)).join(' ') || null : d.how_to;
+    const actions = [...new Set([...fixed, ...d.actions.filter((t) => !fixed.includes(t)).map(help).filter(Boolean)])];
+    const how_to = d.how_to ? help(d.how_to) || null : d.how_to;
     const summary = sentences(d.summary).filter((t) => !stale(t) && !ORDER.test(t)).join(' ')
       || `${d.sender ? `${d.sender}에서 보낸 ` : ''}${d.doc_type === '기타' ? '서류' : d.doc_type}예요.`;
     if (how_to === d.how_to && summary === d.summary && actions.join('\n') === d.actions.join('\n')) return d;
@@ -169,6 +179,10 @@
     if (dayDiff(base, then) === 1) return now > base ? now : base;
     return shiftDate(base, Math.max(0, dayDiff(now, then)));
   }
+
+  // Where a number may wrap. Never inside a run of digits: its pieces end at a comma, a hyphen or a dot, and the last
+  // run keeps the unit written behind it. "126,540원" -> "126," "540원"; "02-000-0000" -> "02-" "000-" "0000".
+  const pieces = (number) => (number.match(/[^-,.]*[-,.]?/g) || []).filter(Boolean);
 
   // Double tap: is this click the second tap of the tap at `from` (the one that changed the screen)? Only a pointer
   // click (detail > 0) that lands close to it counts. Keyboard and assistive-technology clicks (detail 0) and a tap
@@ -212,6 +226,19 @@
     };
   }
 
+  // History is written one step at a time. A step back takes the browser a moment (it reports it with popstate);
+  // a step that starts one returns 'back', and whatever wants the history next waits in line until landed() is
+  // told of it. So a screen opened in between never writes its entry over the one being left.
+  function line() {
+    const steps = [];
+    let back = false; // our own step back is under way
+    const run = () => { while (!back && steps.length) back = steps.shift()() === 'back'; };
+    return {
+      add(step) { steps.push(step); run(); },
+      landed() { if (!back) return false; back = false; run(); return true; }, // true: this popstate was our own step
+    };
+  }
+
   // Camera guidance on screen: the one thing to do, without its reason or the leading "휴대폰을"
   // ("너무 어두워요. 밝은 곳으로 옮겨 주세요" -> "밝은 곳으로 옮겨 주세요"). The whole sentence is still spoken.
   const shortHint = (hint) => hint.split('. ').pop().replace(/^휴대폰을 /, '');
@@ -225,5 +252,5 @@
     return kind === 'sample' ? '견본 파일을 불러오지 못했어요. 다른 견본으로 해 주세요.' : '서버에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.';
   }
 
-  globalThis.onsoriCore = { DOC_TYPES, SAFE, OVERDUE, OVERDUE_BILL, won, dateKo, ddayKo, spell, view, speech, digits, dayDiff, shiftDate, dayNow, pastDue, recount, repeatTap, TAP_RADIUS, jobs, shortHint, failText };
+  globalThis.onsoriCore = { DOC_TYPES, SAFE, OVERDUE, OVERDUE_BILL, won, dateKo, ddayKo, spell, view, speech, digits, dayDiff, shiftDate, dayNow, pastDue, recount, pieces, repeatTap, TAP_RADIUS, jobs, line, shortHint, failText };
 })();
