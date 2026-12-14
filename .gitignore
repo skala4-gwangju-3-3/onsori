@@ -4,3 +4,6 @@ node_modules
 *.key
 .anthropic_key
 .omc/
+
+# layout check output (npm run test:layout)
+.layout_out/
