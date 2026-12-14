@@ -78,6 +78,11 @@ assert.equal(u.status, 'check'); assert.equal(u.amount.value, null);
 const noDue = prepare(L(['가람가스 요금 고지서', '청구금액 811,450원', '결제일 2026.12.15 이용기간 2026.11.01 ~ 2026.11.30']), T);
 const nd = assemble(toX(noDue, null), null, T);
 assert.equal(nd.status, 'check'); assert.equal(nd.due.date, null);
+// 14b2) Bills without any bill word (dues, tuition, rent, rental): amount and date are present, so never "nothing to check"
+for (const rows of [['회비 120,000원', '2026.12.31 까지 입금'], ['수강료 350,000원', '2026.12.28 까지'], ['임대료 550,000원', '2026.12.25 까지'], ['렌탈료 29,900원', '출금 예정일 2026.12.20']]) {
+  const r = assemble(toX(prepare(L(rows), T), null), null, T);
+  assert.equal(r.status, 'check', rows.join(' / ')); assert.ok(r.due.date || r.retake_hint, rows.join(' / '));
+}
 // ...also when no bill word is present at all (card statement), with or without the header line
 for (const rows of [['청구금액 811,450원', '결제일 2026.12.15 이용기간 2026.11.01 ~ 2026.11.30'], ['가람카드 12월 이용대금 명세서', '청구금액 811,450원', '결제일 2026.12.15 이용기간 2026.11.01 ~ 2026.11.30']]) {
   const r = assemble(toX(prepare(L(rows), T), null), null, T);

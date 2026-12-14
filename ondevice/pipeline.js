@@ -143,7 +143,9 @@ export function toX(p, choice, { twoKey = true } = {}) {
   // 문자 화면인지는 모델에 묻지 않는다: 52장 중 41장을 'message'라고 답했다(측정). 낱말 단서로 정한다. p.screenshot 은 앨범의 '스크린샷' 표시를 받을 자리: 아직 어느 껍데기도 넣지 않는다(웹 파일 입력에는 그 표시가 없다).
   const message = MESSAGE_CUE.test(p.all) || p.screenshot === true;
   const bill = /고지서|청구서|요금|보험료|납부|과태료|명세서|이용대금|청구\s*금액|결제일|관리비/.test(p.all);
-  const docType = DOC_TYPES.includes(c.doc_type) ? c.doc_type : bill ? (/보험료|세금|국세|지방세|과태료/.test(p.all) ? '세금·보험료' : '공과금 고지서') : /채용|모집/.test(p.all) ? '채용공고' : /등기|택배|배송/.test(p.all) ? '등기·택배 안내' : '기타';
+  // why: a bill with no bill word (회비·수강료·임대료·렌탈료) must not read as "nothing to check"; a '원' amount plus a deadline word is enough to treat it as payable
+  const payable = /\d\s*원/.test(p.all) && /까지|기한|마감|예정일/.test(p.all);
+  const docType = DOC_TYPES.includes(c.doc_type) ? c.doc_type : bill ? (/보험료|세금|국세|지방세|과태료/.test(p.all) ? '세금·보험료' : '공과금 고지서') : /채용|모집/.test(p.all) ? '채용공고' : /등기|택배|배송/.test(p.all) ? '등기·택배 안내' : payable ? '공과금 고지서' : '기타';
   let amt = chosen(p.amounts, c.amount);
   let due = chosen(p.dates, c.due);
   // 전화: '문의·고객센터' 이름표가 붙은 번호만. 모델이 고객번호("01-2345-6789")를 문의 전화로 고른 일이 있었다(전기요금 견본 1-electric.png).
