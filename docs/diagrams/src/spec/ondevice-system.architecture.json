@@ -1,0 +1,280 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "온소리 온디바이스 앱 구성도",
+    "locale": "ko",
+    "quality_profile": "showcase",
+    "viewBox": [
+      1760,
+      790
+    ],
+    "legend": {
+      "mode": "auto",
+      "entries": {
+        "frontend": {
+          "label": "웹 화면·다리(JS)"
+        },
+        "security": {
+          "label": "규칙(JS)"
+        },
+        "backend": {
+          "label": "네이티브 코드(Swift·Kotlin)"
+        },
+        "external": {
+          "label": "기기 밖"
+        }
+      }
+    }
+  },
+  "components": [
+    {
+      "id": "net",
+      "type": "external",
+      "label": "인터넷",
+      "sublabel": "기기 밖 · 앱이 막음",
+      "pos": [
+        740,
+        40
+      ],
+      "size": [
+        280,
+        72
+      ]
+    },
+    {
+      "id": "a_shell",
+      "type": "backend",
+      "label": "Shell.swift",
+      "sublabel": "WKWebView · onsori://app",
+      "pos": [
+        60,
+        210
+      ],
+      "size": [
+        280,
+        72
+      ]
+    },
+    {
+      "id": "a_native",
+      "type": "backend",
+      "label": "Reader · Model(Swift)",
+      "sublabel": "Vision 글자 인식 · Foundation Models",
+      "pos": [
+        60,
+        390
+      ],
+      "size": [
+        280,
+        72
+      ]
+    },
+    {
+      "id": "page",
+      "type": "frontend",
+      "label": "웹 화면 public/",
+      "sublabel": "app.js · core.js · frame.js(웹판과 같은 파일)",
+      "pos": [
+        740,
+        210
+      ],
+      "size": [
+        280,
+        72
+      ]
+    },
+    {
+      "id": "bridge",
+      "type": "frontend",
+      "label": "다리 bridge.js",
+      "sublabel": "/api/analyze 요청을 가로챔",
+      "pos": [
+        740,
+        390
+      ],
+      "size": [
+        280,
+        72
+      ]
+    },
+    {
+      "id": "brain",
+      "type": "security",
+      "label": "두뇌 pipeline.js",
+      "sublabel": "후보 · 두 열쇠 · 사기 낱말",
+      "pos": [
+        580,
+        570
+      ],
+      "size": [
+        260,
+        72
+      ]
+    },
+    {
+      "id": "asm",
+      "type": "security",
+      "label": "결과 조립 api/analyze.js",
+      "sublabel": "assemble · 서버판과 같은 파일",
+      "pos": [
+        920,
+        570
+      ],
+      "size": [
+        260,
+        72
+      ]
+    },
+    {
+      "id": "g_shell",
+      "type": "backend",
+      "label": "MainActivity.kt",
+      "sublabel": "WebView · 앱 안 주소(appassets)",
+      "pos": [
+        1420,
+        210
+      ],
+      "size": [
+        280,
+        72
+      ]
+    },
+    {
+      "id": "g_native",
+      "type": "backend",
+      "label": "Reader · Model(Kotlin)",
+      "sublabel": "ML Kit 한국어 · Gemini Nano",
+      "pos": [
+        1420,
+        390
+      ],
+      "size": [
+        280,
+        72
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "아이폰·맥(Swift)",
+      "wraps": [
+        "a_shell",
+        "a_native"
+      ],
+      "pad": 40
+    },
+    {
+      "kind": "region",
+      "label": "웹뷰 안 · 두 플랫폼이 같은 파일",
+      "wraps": [
+        "page",
+        "bridge",
+        "brain",
+        "asm"
+      ],
+      "pad": 40
+    },
+    {
+      "kind": "region",
+      "label": "갤럭시(Kotlin)",
+      "wraps": [
+        "g_shell",
+        "g_native"
+      ],
+      "pad": 40
+    }
+  ],
+  "connections": [
+    {
+      "id": "a_shell-page",
+      "from": "a_shell",
+      "to": "page",
+      "label": "앱 파일 + bridge.js",
+      "fromSide": "right",
+      "toSide": "left",
+      "labelDx": -80
+    },
+    {
+      "id": "g_shell-page",
+      "from": "g_shell",
+      "to": "page",
+      "label": "앱 파일 + bridge.js",
+      "fromSide": "left",
+      "toSide": "right",
+      "labelDx": 80
+    },
+    {
+      "id": "page-bridge",
+      "from": "page",
+      "to": "bridge",
+      "label": "POST /api/analyze(사진)",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "bridge-page",
+      "from": "bridge",
+      "to": "page",
+      "label": "서버판과 같은 모양의 JSON",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "bridge-a_native",
+      "from": "bridge",
+      "to": "a_native",
+      "label": "read · llm",
+      "variant": "emphasis",
+      "fromSide": "left",
+      "toSide": "right",
+      "labelDx": -80
+    },
+    {
+      "id": "bridge-g_native",
+      "from": "bridge",
+      "to": "g_native",
+      "label": "read · llm",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left",
+      "labelDx": 80
+    },
+    {
+      "id": "bridge-brain",
+      "from": "bridge",
+      "to": "brain",
+      "label": "prepare · toX",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "bridge-asm",
+      "from": "bridge",
+      "to": "asm",
+      "label": "assemble(x)",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "a_shell-net",
+      "from": "a_shell",
+      "to": "net",
+      "label": "막음: 차단 규칙 · CSP",
+      "variant": "dashed",
+      "fromSide": "top",
+      "toSide": "left"
+    },
+    {
+      "id": "g_shell-net",
+      "from": "g_shell",
+      "to": "net",
+      "label": "막음: 인터넷 권한 없음 · 403",
+      "variant": "dashed",
+      "fromSide": "top",
+      "toSide": "right"
+    }
+  ]
+}

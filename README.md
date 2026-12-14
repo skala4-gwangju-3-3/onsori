@@ -244,6 +244,12 @@ AI가 틀릴 수 있다는 전제에서, 코드로 보장하는 것과 모델 �
 - `npm test`는 판정 함수는 값으로, 화면 연결은 소스 글자 대조로 봅니다. 브라우저에서의 실제 동작은 저장소 밖 스크립트로 확인했습니다.
 - 실제 AI 시험은 가상 화면 30장 1회, 회귀 22장입니다.
 
+## 온디바이스 앱(개발 중)
+
+사진을 서버로 보내지 않는 개인용 앱을 아이폰·맥(Swift)과 갤럭시(Kotlin)로 만들고 있습니다. 위의 웹 화면(`public/`)과 결과 조립 코드를 웹뷰 안에서 그대로 쓰고, 글자 인식(Apple Vision, ML Kit)과 작은 언어 모델(Foundation Models, Gemini Nano)을 기기 안에서 돌립니다. 기기 안 모델은 규칙이 만든 후보 번호만 고르고, 금액·기한은 그 칸에 '청구 금액·납부 기한' 같은 이름표가 있을 때만 확정합니다. 합성 자료로만 쟀고 실기기 측정은 아직입니다. 빌드·설치·측정 결과와 한계는 [ondevice/README.md](ondevice/README.md), 설계 결정은 [docs/ONDEVICE_ARCHITECTURE.md](docs/ONDEVICE_ARCHITECTURE.md)에 있습니다.
+
+![온소리 온디바이스 앱 구성도. 가운데 웹뷰 안에는 두 플랫폼이 같은 파일을 쓰는 웹 화면(public/), 다리 bridge.js, 두뇌 pipeline.js, 결과 조립 api/analyze.js가 있다. 다리는 웹 화면의 POST /api/analyze를 가로채 왼쪽 아이폰·맥(Swift)의 Vision 글자 인식·Foundation Models나 오른쪽 갤럭시(Kotlin)의 ML Kit 한국어·Gemini Nano를 부르고, 두뇌와 결과 조립을 거쳐 서버판과 같은 모양의 JSON을 돌려준다. 두 껍데기는 인터넷으로 가는 길을 차단 규칙·CSP, 인터넷 권한 없음·403으로 막는다.](docs/diagrams/ondevice-system.png)
+
 ## 실행 방법
 
 필요한 것: Node 22(확인한 버전 v22.19.0). npm 패키지는 없습니다.
@@ -302,8 +308,9 @@ python3 samples-src/kpi_run.py <base_url> <kpi_images_dir> <out_json>          #
 - Uiverse.io "AI Loader" by dexter-st (MIT License): 예선판의 읽는 중 화면 원형 로더에 사용했고, 본선판에서는 직접 만든 소리 파형 로더로 교체했습니다.
 - Uiverse.io "Aether" components by uiverse-astronaut (MIT License): 대회 제출판의 유리 질감 테마(화면 카드, pill 버튼, 사진 찍기 버튼의 카메라 칩, 자동 읽기 상자, 읽기 속도 버튼)에 고쳐 썼습니다. 저시력 개편에서 대비를 높인 새 스타일로 바꿔, 지금 코드에는 남아 있지 않습니다.
 - Anthropic API: 서류 판독에 Claude Sonnet 5.5(`claude-sonnet-5-5`)를 사용합니다.
-- [Archify](https://github.com/tt-a1i/archify) 3.2.0 (Apache-2.0): `docs/diagrams/`의 구성도 3장을 그렸습니다. 각 HTML 안에 Archify와 글꼴 JetBrains Mono(SIL OFL 1.1)의 라이선스·고지가 들어 있습니다.
-- 구성도와 이 문서에 나오는 Vercel, Anthropic, Claude는 각 회사의 상표입니다. 구성도에는 회사 로고를 넣지 않고 이름을 글자로 적었습니다.
+- [Archify](https://github.com/tt-a1i/archify) 3.2.0 (Apache-2.0): `docs/diagrams/`의 구성도 5장(웹판 3장, 온디바이스 2장)을 그렸습니다. 각 HTML 안에 Archify와 글꼴 JetBrains Mono(SIL OFL 1.1)의 라이선스·고지가 들어 있습니다.
+- 온디바이스 앱(갤럭시)이 쓰는 라이브러리: Google ML Kit 한국어 글자 인식(`com.google.mlkit:text-recognition-korean`)과 ML Kit GenAI Prompt API(`com.google.mlkit:genai-prompt`, Gemini Nano)는 [ML Kit 서비스 약관](https://developers.google.com/ml-kit/terms)을 따릅니다. AndroidX(`androidx.webkit`, `androidx.activity`와 함께 들어오는 `core`·`lifecycle`), kotlinx.coroutines, Gradle 래퍼는 Apache-2.0입니다. ML Kit에 딸려 오는 Google Play services 라이브러리(`play-services-tasks` 등)는 Android SDK 라이선스를 따릅니다. 아이폰·맥 앱은 OS에 들어 있는 Apple 프레임워크(WebKit, Vision, Foundation Models)만 씁니다.
+- 구성도와 이 문서에 나오는 Vercel, Anthropic, Claude, Apple, iPhone, Google, Android, Gemini, Galaxy는 각 회사의 상표입니다. 구성도에는 회사 로고를 넣지 않고 이름을 글자로 적었습니다.
 - 이 저장소에는 라이선스 파일이 없습니다.
 
 변경 내역: [본선](docs/CHANGES_FINALS.md) · [대회 후](docs/CHANGES_POST_CONTEST.md)

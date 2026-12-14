@@ -1,6 +1,6 @@
 # 안드로이드 껍데기 (갤럭시)
 
-웹 화면(`public/`)과 두뇌(`../pipeline.js`), 다리(`../bridge.js`), 서버의 조립 코드(`api/analyze.js`)를 한 글자도 고치지 않고 웹뷰 안에서 돌린다. 사진 읽기(ML Kit 한국어 글자 인식, 앱에 묶음)와 기기 안 모델(Gemini Nano)만 네이티브가 한다.
+웹 화면(`public/`)과 두뇌(`../pipeline.js`), 다리(`../bridge.js`), 서버의 조립 코드(`api/analyze.js`)를 그대로 복사해 웹뷰 안에서 돌린다(웹판 코드는 `window.onsoriOnDevice`를 보고 문구만 바꾼다). 사진 읽기(ML Kit 한국어 글자 인식, 앱에 묶음)와 기기 안 모델(Gemini Nano)만 네이티브가 한다.
 
 | 경로 | 역할 |
 |---|---|
@@ -17,7 +17,8 @@
 
 ```sh
 cd ondevice/android
-export JAVA_HOME=$(/usr/libexec/java_home -v 21) ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
+export JAVA_HOME=$(/usr/libexec/java_home -v 21)
+export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools   # Homebrew로 설치했을 때. Android Studio면 ~/Library/Android/sdk
 ./gradlew assembleDebug        # → build/outputs/apk/debug/onsori-debug.apk
 $ANDROID_HOME/build-tools/36.0.0/aapt dump permissions build/outputs/apk/debug/onsori-debug.apk   # INTERNET이 없어야 한다
 ```
@@ -51,7 +52,7 @@ $ANDROID_HOME/emulator/emulator -avd onsori36 -no-window -no-audio -gpu swiftsha
 ## 지키는 것
 
 - 앱에 인터넷 권한이 없다(ML Kit가 끌어오는 것을 매니페스트에서 지움). 웹뷰는 우리 주소만 열고, 웹뷰의 Safe Browsing과 사용 통계 보내기를 끈다.
-- 서류 글자를 로그·파일에 남기지 않는다(페이지의 콘솔 출력도 시스템 로그로 보내지 않는다). 오류는 종류(`failed`, `unavailable`)만 돌려준다. 일정 파일만 캐시 폴더에 잠깐 쓰고 다음에 앱을 열 때 지운다.
+- 서류 글자를 로그·파일에 남기지 않는다(페이지의 콘솔 출력도 시스템 로그로 보내지 않는다). 오류는 종류(`failed`, `unavailable`)만 돌려준다. 일정 파일만 캐시 폴더에 잠깐 쓰고, 캘린더 앱에서 돌아오면 지운다(그 전에 앱이 꺼졌으면 다음에 열 때 지운다).
 - 화면에 `FLAG_SECURE`: 최근 앱 화면과 캡처에 결과가 남지 않는다.
 - 음성은 네트워크 음성(`isNetworkConnectionRequired`)과 설치 안 된 음성을 고르지 않는다.
 

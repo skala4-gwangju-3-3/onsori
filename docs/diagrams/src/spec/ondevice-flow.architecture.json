@@ -1,0 +1,236 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "온디바이스 판독 흐름",
+    "locale": "ko",
+    "quality_profile": "showcase",
+    "viewBox": [
+      980,
+      1180
+    ],
+    "legend": {
+      "mode": "auto",
+      "entries": {
+        "frontend": {
+          "label": "웹 화면(JS)"
+        },
+        "security": {
+          "label": "규칙(JS)"
+        },
+        "backend": {
+          "label": "네이티브(기기 안)"
+        }
+      }
+    }
+  },
+  "components": [
+    {
+      "id": "photo",
+      "type": "frontend",
+      "label": "사진(JPEG)",
+      "sublabel": "app.js가 보냄 · bridge.js가 가로챔",
+      "pos": [
+        60,
+        90
+      ],
+      "size": [
+        300,
+        72
+      ]
+    },
+    {
+      "id": "ocr",
+      "type": "backend",
+      "label": "글자 인식 read",
+      "sublabel": "Vision(애플) · ML Kit 한국어(갤럭시)",
+      "pos": [
+        600,
+        240
+      ],
+      "size": [
+        300,
+        72
+      ]
+    },
+    {
+      "id": "prepare",
+      "type": "security",
+      "label": "후보 만들기 prepare",
+      "sublabel": "행 묶기 · 금액·날짜·전화 후보 · 사기 낱말",
+      "pos": [
+        60,
+        390
+      ],
+      "size": [
+        300,
+        72
+      ]
+    },
+    {
+      "id": "llm",
+      "type": "backend",
+      "label": "기기 안 모델 llm",
+      "sublabel": "Foundation Models · Gemini Nano",
+      "pos": [
+        600,
+        540
+      ],
+      "size": [
+        300,
+        72
+      ]
+    },
+    {
+      "id": "rules",
+      "type": "security",
+      "label": "규칙만으로 고르기",
+      "sublabel": "이름표 붙은 값이 하나로 정해질 때만",
+      "pos": [
+        60,
+        540
+      ],
+      "size": [
+        300,
+        72
+      ]
+    },
+    {
+      "id": "tox",
+      "type": "security",
+      "label": "두 열쇠 toX",
+      "sublabel": "고른 값에 이름표도 있어야 확정",
+      "pos": [
+        60,
+        690
+      ],
+      "size": [
+        300,
+        72
+      ]
+    },
+    {
+      "id": "asm",
+      "type": "security",
+      "label": "결과 조립 api/analyze.js",
+      "sublabel": "원문 대조 · 신호 하한 · 가림",
+      "pos": [
+        60,
+        840
+      ],
+      "size": [
+        300,
+        72
+      ]
+    },
+    {
+      "id": "view",
+      "type": "frontend",
+      "label": "화면·음성 core.js",
+      "sublabel": "확정 값 · 확실하지 않음 · 사기 경고",
+      "pos": [
+        60,
+        990
+      ],
+      "size": [
+        300,
+        72
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "웹뷰 안 JS(두 플랫폼이 같은 파일)",
+      "wraps": [
+        "photo",
+        "prepare",
+        "rules",
+        "tox",
+        "asm",
+        "view"
+      ],
+      "pad": 40
+    },
+    {
+      "kind": "region",
+      "label": "네이티브(기기 안)",
+      "wraps": [
+        "ocr",
+        "llm"
+      ],
+      "pad": 40
+    }
+  ],
+  "connections": [
+    {
+      "id": "photo-ocr",
+      "from": "photo",
+      "to": "ocr",
+      "label": "read(사진)",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "top"
+    },
+    {
+      "id": "ocr-prepare",
+      "from": "ocr",
+      "to": "prepare",
+      "label": "줄·귀퉁이 + 표의 행",
+      "fromSide": "left",
+      "toSide": "top"
+    },
+    {
+      "id": "prepare-llm",
+      "from": "prepare",
+      "to": "llm",
+      "label": "질문 + 후보 목록",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "top"
+    },
+    {
+      "id": "llm-tox",
+      "from": "llm",
+      "to": "tox",
+      "label": "후보 번호(A3·D1·P2)",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "right"
+    },
+    {
+      "id": "llm-rules",
+      "from": "llm",
+      "to": "rules",
+      "label": "없음 · 거절 · 오류",
+      "variant": "dashed",
+      "fromSide": "left",
+      "toSide": "right"
+    },
+    {
+      "id": "rules-tox",
+      "from": "rules",
+      "to": "tox",
+      "label": "고른 후보",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "tox-asm",
+      "from": "tox",
+      "to": "asm",
+      "label": "x(서버 모델 답과 같은 모양)",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "asm-view",
+      "from": "asm",
+      "to": "view",
+      "label": "검증하고 가린 JSON",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top"
+    }
+  ]
+}

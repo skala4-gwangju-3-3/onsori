@@ -1,10 +1,12 @@
-"""온소리 구성도 spec 3개를 만든다. 상자·화살표·라벨의 코드 근거는 ../근거표.md 에 있다.
+"""온소리 구성도 spec 5개를 만든다. 상자·화살표·라벨의 코드 근거는 ../근거표.md 에 있다.
 
     python3 -I make_specs.py <출력 폴더>
 
-system.architecture.json  시스템 구성도 (강조: fn)
-request.sequence.json     요청 한 번의 흐름 (강조: api)
-judge.architecture.json   판독 결과를 믿을 수 있게 하는 확인 (강조: quote)
+system.architecture.json           시스템 구성도 (강조: fn)
+request.sequence.json              요청 한 번의 흐름 (강조: api)
+judge.architecture.json            판독 결과를 믿을 수 있게 하는 확인 (강조: quote)
+ondevice-system.architecture.json  온디바이스 앱 구성도 (강조: brain)
+ondevice-flow.architecture.json    온디바이스 판독 흐름 (강조: tox)
 """
 import json
 import pathlib
@@ -209,16 +211,119 @@ judge = {
     ],
 }
 
+# ---------------------------------------------------------------- ondevice-system (architecture)
+# 가운데가 웹뷰(두 플랫폼이 같은 파일), 왼쪽이 아이폰·맥, 오른쪽이 갤럭시. 구간 사이 빈칸(160)이 선 라벨 자리라서
+# 구간을 건너는 가로선은 labelDx 로 라벨을 그 빈칸 가운데로 옮긴다.
+OX = {"apple": 60, "brain": 580, "web": 740, "asm": 920, "android": 1420}
+OY = {"net": 40, 1: 210, 2: 390, 3: 570}
+GAP_L, GAP_R = -80, 80  # 가로선 가운데(구간 테두리 위) → 빈칸 가운데
+
+ondevice_system = {
+    "schema_version": 1,
+    "diagram_type": "architecture",
+    "meta": {
+        "title": "온소리 온디바이스 앱 구성도",
+        "locale": "ko",
+        "quality_profile": "showcase",
+        "viewBox": [1760, 790],
+        "legend": {"mode": "auto", "entries": {
+            "frontend": {"label": "웹 화면·다리(JS)"},
+            "security": {"label": "규칙(JS)"},
+            "backend": {"label": "네이티브 코드(Swift·Kotlin)"},
+            "external": {"label": "기기 밖"},
+        }},
+    },
+    "components": [
+        comp("net", "external", "인터넷", "기기 밖 · 앱이 막음", OX["web"], OY["net"], w=280),
+        comp("a_shell", "backend", "Shell.swift", "WKWebView · onsori://app", OX["apple"], OY[1], w=280),
+        comp("a_native", "backend", "Reader · Model(Swift)", "Vision 글자 인식 · Foundation Models", OX["apple"], OY[2], w=280),
+        comp("page", "frontend", "웹 화면 public/", "app.js · core.js · frame.js(웹판과 같은 파일)", OX["web"], OY[1], w=280),
+        comp("bridge", "frontend", "다리 bridge.js", "/api/analyze 요청을 가로챔", OX["web"], OY[2], w=280),
+        comp("brain", "security", "두뇌 pipeline.js", "후보 · 두 열쇠 · 사기 낱말", OX["brain"], OY[3], w=260),
+        comp("asm", "security", "결과 조립 api/analyze.js", "assemble · 서버판과 같은 파일", OX["asm"], OY[3], w=260),
+        comp("g_shell", "backend", "MainActivity.kt", "WebView · 앱 안 주소(appassets)", OX["android"], OY[1], w=280),
+        comp("g_native", "backend", "Reader · Model(Kotlin)", "ML Kit 한국어 · Gemini Nano", OX["android"], OY[2], w=280),
+    ],
+    "boundaries": [
+        {"kind": "region", "label": "아이폰·맥(Swift)", "wraps": ["a_shell", "a_native"], "pad": 40},
+        {"kind": "region", "label": "웹뷰 안 · 두 플랫폼이 같은 파일", "wraps": ["page", "bridge", "brain", "asm"], "pad": 40},
+        {"kind": "region", "label": "갤럭시(Kotlin)", "wraps": ["g_shell", "g_native"], "pad": 40},
+    ],
+    "connections": [
+        conn("a_shell-page", "a_shell", "page", "앱 파일 + bridge.js", fromSide="right", toSide="left", labelDx=GAP_L),
+        conn("g_shell-page", "g_shell", "page", "앱 파일 + bridge.js", fromSide="left", toSide="right", labelDx=GAP_R),
+        conn("page-bridge", "page", "bridge", "POST /api/analyze(사진)", "emphasis", fromSide="bottom", toSide="top"),
+        conn("bridge-page", "bridge", "page", "서버판과 같은 모양의 JSON", fromSide="top", toSide="bottom"),
+        conn("bridge-a_native", "bridge", "a_native", "read · llm", "emphasis", fromSide="left", toSide="right", labelDx=GAP_L),
+        conn("bridge-g_native", "bridge", "g_native", "read · llm", "emphasis", fromSide="right", toSide="left", labelDx=GAP_R),
+        conn("bridge-brain", "bridge", "brain", "prepare · toX", fromSide="bottom", toSide="top"),
+        conn("bridge-asm", "bridge", "asm", "assemble(x)", fromSide="bottom", toSide="top"),
+        conn("a_shell-net", "a_shell", "net", "막음: 차단 규칙 · CSP", "dashed", fromSide="top", toSide="left"),
+        conn("g_shell-net", "g_shell", "net", "막음: 인터넷 권한 없음 · 403", "dashed", fromSide="top", toSide="right"),
+    ],
+}
+
+# ---------------------------------------------------------------- ondevice-flow (architecture 배치, 위→아래)
+# 왼쪽 열은 웹뷰 안 JS, 오른쪽 열은 네이티브. 두 열을 오가며 내려간다(지그재그): 열 사이를 건너는 선이 상자를 지나지 않게.
+FX = {"js": 60, "native": 600}
+FY = {r: 90 + 150 * r for r in range(7)}
+FW = 300
+
+ondevice_flow = {
+    "schema_version": 1,
+    "diagram_type": "architecture",
+    "meta": {
+        "title": "온디바이스 판독 흐름",
+        "locale": "ko",
+        "quality_profile": "showcase",
+        "viewBox": [980, 1180],
+        "legend": {"mode": "auto", "entries": {
+            "frontend": {"label": "웹 화면(JS)"},
+            "security": {"label": "규칙(JS)"},
+            "backend": {"label": "네이티브(기기 안)"},
+        }},
+    },
+    "components": [
+        comp("photo", "frontend", "사진(JPEG)", "app.js가 보냄 · bridge.js가 가로챔", FX["js"], FY[0], FW),
+        comp("ocr", "backend", "글자 인식 read", "Vision(애플) · ML Kit 한국어(갤럭시)", FX["native"], FY[1], FW),
+        comp("prepare", "security", "후보 만들기 prepare", "행 묶기 · 금액·날짜·전화 후보 · 사기 낱말", FX["js"], FY[2], FW),
+        comp("llm", "backend", "기기 안 모델 llm", "Foundation Models · Gemini Nano", FX["native"], FY[3], FW),
+        comp("rules", "security", "규칙만으로 고르기", "이름표 붙은 값이 하나로 정해질 때만", FX["js"], FY[3], FW),
+        comp("tox", "security", "두 열쇠 toX", "고른 값에 이름표도 있어야 확정", FX["js"], FY[4], FW),
+        comp("asm", "security", "결과 조립 api/analyze.js", "원문 대조 · 신호 하한 · 가림", FX["js"], FY[5], FW),
+        comp("view", "frontend", "화면·음성 core.js", "확정 값 · 확실하지 않음 · 사기 경고", FX["js"], FY[6], FW),
+    ],
+    "boundaries": [
+        {"kind": "region", "label": "웹뷰 안 JS(두 플랫폼이 같은 파일)", "wraps": ["photo", "prepare", "rules", "tox", "asm", "view"], "pad": 40},
+        {"kind": "region", "label": "네이티브(기기 안)", "wraps": ["ocr", "llm"], "pad": 40},
+    ],
+    "connections": [
+        conn("photo-ocr", "photo", "ocr", "read(사진)", "emphasis", fromSide="right", toSide="top"),
+        conn("ocr-prepare", "ocr", "prepare", "줄·귀퉁이 + 표의 행", fromSide="left", toSide="top"),
+        conn("prepare-llm", "prepare", "llm", "질문 + 후보 목록", "emphasis", fromSide="right", toSide="top"),
+        conn("llm-tox", "llm", "tox", "후보 번호(A3·D1·P2)", "emphasis", fromSide="bottom", toSide="right"),
+        conn("llm-rules", "llm", "rules", "없음 · 거절 · 오류", "dashed", fromSide="left", toSide="right"),
+        conn("rules-tox", "rules", "tox", "고른 후보", fromSide="bottom", toSide="top"),
+        conn("tox-asm", "tox", "asm", "x(서버 모델 답과 같은 모양)", fromSide="bottom", toSide="top"),
+        conn("asm-view", "asm", "view", "검증하고 가린 JSON", "emphasis", fromSide="bottom", toSide="top"),
+    ],
+}
+
 OUT.mkdir(parents=True, exist_ok=True)
 save("system.architecture.json", system)
 save("request.sequence.json", request)
 save("judge.architecture.json", judge)
-print("spec 3개:", OUT)
+save("ondevice-system.architecture.json", ondevice_system)
+save("ondevice-flow.architecture.json", ondevice_flow)
+print("spec 5개:", OUT)
 
-# 그림의 상자·부제·선 라벨이 근거표(../근거표.md)에 글자 그대로 있는지 본다. 하나라도 없으면 멈춘다.
+# 그림의 상자·부제·구간·선 라벨이 근거표(../근거표.md)에 글자 그대로 있는지 본다. 하나라도 없으면 멈춘다.
 table = (pathlib.Path(__file__).resolve().parent.parent / "근거표.md").read_text(encoding="utf-8")
-texts = [c[k] for c in system["components"] + judge["components"] + request["participants"] for k in ("label", "sublabel") if c.get(k)]
-texts += [e["label"] for e in system["connections"] + judge["connections"] + request["messages"]]
+archs = [system, judge, ondevice_system, ondevice_flow]
+texts = [c[k] for a in archs for c in a["components"] for k in ("label", "sublabel") if c.get(k)]
+texts += [c[k] for c in request["participants"] for k in ("label", "sublabel") if c.get(k)]
+texts += [b["label"] for a in (ondevice_system, ondevice_flow) for b in a["boundaries"]]
+texts += [e["label"] for a in archs for e in a["connections"]] + [m["label"] for m in request["messages"]]
 missing = sorted({t for t in texts if t not in table})
 if missing:
     sys.exit("근거표에 없는 그림 글자: " + " | ".join(missing))
