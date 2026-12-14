@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node test/checks.mjs && node test/ondevice.mjs",
+    "test": "node test/checks.mjs && node test/ondevice.mjs && node --experimental-vm-modules --no-warnings test/bridge.mjs",
     "test:layout": "python3 test/layout/layout_check.py --base . --quick --allow test/layout/known.json --out .layout_out"
   }
 }

@@ -10,6 +10,14 @@
 | `scam_rules.json` | 사기 낱말(`cue`, `theme`, `messageCue`). `version`·`date`를 올리며 다듬는다 |
 | `fixtures/hard_out.json` | 어려운 고지서 6종에 대한 기기 안 모델의 기록된 답(검사 12의 고정 자료) |
 | `../test/ondevice.mjs` | 두뇌의 안전 규칙 검사. `npm test`가 돌린다 |
+| `bridge.js` | 껍데기가 페이지보다 먼저 넣는 다리. 페이지의 `POST /api/analyze`를 가로채 네이티브 `read`·`llm` → 두뇌 → `assemble`. 플랫폼 차이는 `native(name, payload)` 한 함수에만 있다 |
+| `fixtures/electric_lines.json` | 전기요금 견본을 Vision이 읽은 줄(네 귀퉁이 포함). `../test/bridge.mjs`의 고정 자료 |
+| `apple/` | 맥·아이폰 껍데기(`apple/README.md`) |
+
+## 네이티브 부르기 (`bridge.js`의 `native`)
+
+- 아이폰·맥: `webkit.messageHandlers[name].postMessage(payload)`가 답을 약속(promise)으로 돌려준다.
+- 갤럭시: `OnsoriNative.postMessage(JSON.stringify({ id, name, payload }))`. 네이티브는 같은 `id`로 `{ id, result }` 또는 `{ id, error }`를 JSON 글자로 답한다(`OnsoriNative.onmessage`). `id`가 맞지 않는 답은 버린다(`test/bridge.mjs`).
 
 `api/`와 `public/`은 건드리지 않는다. `pipeline.js`가 만든 `x`는 서버 모델 답과 같은 모양이라 `api/analyze.js`의 `assemble(x, null, 오늘)`이 그대로 받는다.
 `scam_rules.json`은 `import … with { type: 'json' }`로 읽는다. 껍데기의 주소 핸들러는 이 파일을 `application/json`으로 내려줘야 한다.
