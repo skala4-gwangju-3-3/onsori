@@ -149,7 +149,7 @@
       "from": "app",
       "to": "api",
       "y": 502,
-      "label": "POST /api/analyze · 긴 변 1600px JPEG(EXIF 없음)",
+      "label": "POST /api/analyze · 짧은 변 1200·긴 변 4000px 이하 JPEG(EXIF 없음)",
       "variant": "emphasis"
     },
     {

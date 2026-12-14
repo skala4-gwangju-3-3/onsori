@@ -1198,7 +1198,7 @@ console.log('scam wording and day rules checks ok');
   assert.ok(!/\$\('(file|album)'\)\.addEventListener|picking\?\.input/.test(js), 'no listener on an input that outlives its opening');
   // leaving the app: the voice stops, the camera closes, an unsent photo is dropped at any step, a pending camera will not open
   const left = fn('leftApp');
-  assert.match(left, /^function leftApp\(\) \{\s*\/\/[^\n]*\n\s*if \(saying\) \{ const \{ speak, at \} = saying; seen\(\(\) => speak\(at\)\); \} else if \(unheard\) seen\(unheard\);\s*quiet\(\);/); assert.match(fn('quiet'), /window\.speechSynthesis\?\.cancel\(\);/); // what the voice had not begun is said again on the return
+  assert.match(left, /^function leftApp\(\) \{\s*(?:\/\/[^\n]*\n\s*)+if \(saying\) \{ const \{ speak, at \} = saying; const from = core\.resumeAt\(current, at\); seen\(\(\) => speak\(from\)\); \} else if \(unheard\) seen\(unheard\);\s*quiet\(\);/); assert.match(fn('quiet'), /window\.speechSynthesis\?\.cancel\(\);/); // what the voice had not begun is said again on the return
   // and says on the return that it closed (a camera showing its picture, not the notice after a refusal)
   assert.match(left, /if \(!\$\('camera'\)\.hidden\) \{\s*const live = job\.unsent;[^\n]*\n\s*cancelCamera\(\);\s*if \(live\) confirmMsg\('화면을 벗어나서 카메라를 닫았어요\. 다시 눌러 주세요\.'\);\s*return;\s*\}/);
   assert.match(js, /if \(document\.hidden\) \{ leftApp\(\); return; \}/);
@@ -1848,7 +1848,7 @@ console.log('clipping checks ok');
   assert.match(fn('quiet'), /clearTimeout\(sayingTimer\);/);
   assert.match(js, /resumeAudio\(\);[^\n]*\n\s*keep\.back\(\);/);
   // a read-out cut off by the lock screen goes on from the sentence it was in
-  assert.match(fn('leftApp'), /if \(saying\) \{ const \{ speak, at \} = saying; seen\(\(\) => speak\(at\)\); \} else if \(unheard\) seen\(unheard\);/);
+  assert.match(fn('leftApp'), /if \(saying\) \{ const \{ speak, at \} = saying; const from = core\.resumeAt\(current, at\); seen\(\(\) => speak\(from\)\); \} else if \(unheard\) seen\(unheard\);/);
   assert.match(fn('tell'), /const speak = \(from = 0\) => seen\(/);
   assert.match(fn('tell'), /else u\.onstart = \(\) => \{ if \(saying === me\) me\.at = first \+ i; \};/);
 
@@ -2030,3 +2030,48 @@ console.log('v2 review checks ok');
   assert.match(fn('analyze'), /loadingError\(core\.failText\([^\n]*\), !!e\.later\);/);
 }
 console.log('real-AI QA checks ok');
+
+// ---- after the final review: a cut-off warning starts over, the camera closes itself, a recipient's phone ----
+{
+  const { readFileSync } = await import('node:fs');
+  const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  const fn = (name) => { const at = js.indexOf(`function ${name}(`); assert.ok(at >= 0, name); return js.slice(at, js.indexOf('\n}\n', at)); };
+  const C = globalThis.onsoriCore;
+
+  // F1. back from the lock screen a scam warning (high or medium) is read from its first sentence; anything else goes
+  // on from the sentence it was cut off in. Split the way tell() splits it, the first sentence names the warning.
+  const answer = (level) => ({ status: 'ok', today: '2026-12-15', doc_type: '기타', summary: '요약이에요.', actions: ['할 일이에요.'], phone: null,
+    due: { date: null, certain: true }, amount: { value: null, certain: true }, scam: { level, signals: ['money_request'], reasons: [] }, checks: [] });
+  const sentences = (d) => C.speech(d).voice.replace(/([가-힣][.!?])\s+/g, '$1\n').split('\n');
+  for (const level of ['high', 'medium']) {
+    const d = answer(level);
+    assert.ok(sentences(d).length > 3, level);
+    for (const at of [0, 1, 3]) assert.equal(C.resumeAt(d, at), 0, `${level} from ${at}`);
+    assert.ok(sentences(d)[C.resumeAt(d, 3)].startsWith(level === 'high' ? '주의하세요.' : '주의가 필요해요.'), level);
+  }
+  for (const d of [answer('low'), null]) assert.equal(C.resumeAt(d, 2), 2, 'a plain reading goes on where it was cut');
+
+  // F2. the camera (its picture, or the notice after a refusal) closes itself two minutes after it opened, like 취소,
+  // and says so on the status line and in the voice; any closing clears the count, so a closed camera never fires it
+  assert.match(js, /const CAMERA_MAX_MS = 120000;/);
+  assert.match(fn('setCamera'), /clearTimeout\(cam\.limit\);\s*if \(open\) cam\.limit = setTimeout\(cameraTimedOut, CAMERA_MAX_MS\);\s*wake\(\);/);
+  assert.match(fn('cameraTimedOut'), /cancelCamera\(\);\s*confirmMsg\('카메라를 2분 동안 열어 두어서 닫았어요\. 다시 눌러 주세요\.'\);/);
+  assert.match(fn('closeCamera'), /setCamera\(false\);/);
+  assert.match(fn('takeShot'), /clearInterval\(cam\.timer\);\s*cam\.timer = null;\s*clearTimeout\(cam\.limit\);/); // a shot being encoded is kept
+
+  // F3. a recipient's mobile printed with the country code is still the recipient's; the label nearest the number
+  // decides, and only 담당 or 상담 after it marks the institution's own person
+  for (const [p, q] of [['+82 10 2345 6789', '받는 분 홍길동 +82 10 2345 6789'], ['+82-10-2345-6789', '수취인 연락처 +82-10-2345-6789'],
+    ['+82 10-2345-6789', '가입자 홍길동 휴대폰 +82 10-2345-6789'], ['010-2345-6789', '담당자 김철수 / 받는 분 홍길동 010-2345-6789'],
+    ['010-2345-6789', '수취인 부재 시 문의 010-2345-6789'], ['010-2345-6789', '가입자 본인부담 당월 연락처 010-2345-6789'],
+    ['010-2345-6789', '환자 3개월 이상 담보 연락처 010-2345-6789']]) {
+    assert.equal(verifiedPhone(p, q), null, q);
+  }
+  for (const [p, q] of [['010-1234-5678', '가입자 지원 담당자 010-1234-5678'], ['010-1234-5678', '환자 상담 010-1234-5678'],
+    ['010-1234-5678', '납세자 보호 담당관 010-1234-5678'], ['010-1234-5678', '받는 분 홍길동 / 배송 담당 010-1234-5678'],
+    ['+82 10 1234 5678', '문의 +82 10 1234 5678'], ['+82-2-123-4567', '받는 분 홍길동 / 고객센터 +82-2-123-4567'],
+    ['+82 1800-1234', '가입자 지원센터 +82 1800-1234'], ['+82 1588-1234', '수취인 부재 시 +82 1588-1234']]) {
+    assert.equal(verifiedPhone(p, q), p, q);
+  }
+}
+console.log('final review checks ok');

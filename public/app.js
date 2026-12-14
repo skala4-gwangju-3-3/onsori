@@ -842,8 +842,9 @@ const FRAME_MS = 250; // one small frame checked every quarter second
 const REPEAT_MS = 2500; // the same guidance line is said again after this long
 const NUDGE_AFTER_MS = 8000; // the same guidance this long: the way out (지금 찍기) is said once
 const SHOT_HOLD_MS = 1000; // an automatic shot waits this long before it is sent: "찍었어요." takes about 0.85 s, 0.7 cut it off
+const CAMERA_MAX_MS = 120000; // the camera closes itself after two minutes open (cameraTimedOut)
 const HISTORY = globalThis.onsoriHistory; // frames kept: as many as readyToShoot looks at (frame.js)
-const cam = { stream: null, timer: null, opening: false, opener: null, op: null, tight: false, history: [], runState: '', run: 0, said: '', saidAt: 0, toneState: '', front: false, openedAt: 0, nudged: false, tip: false };
+const cam = { stream: null, timer: null, limit: null, opening: false, opener: null, op: null, tight: false, history: [], runState: '', run: 0, said: '', saidAt: 0, toneState: '', front: false, openedAt: 0, nudged: false, tip: false };
 const CAM_HINT = $('cam-hint').textContent; // what the camera says before it has seen anything
 const CAM_NUDGE = '자동으로 찍히지 않으면 화면 아래 지금 찍기 버튼을 눌러 주세요'; // said once, NUDGE_AFTER_MS in: the way out when the guidance cannot be met
 const CAM_TIP = '서류 가운데에 휴대폰을 댔다가 천천히 들어 올리세요. 잘 맞으면 자동으로 찍어요.'; // the first opening only: before it, nothing said how to hold the phone
@@ -860,7 +861,16 @@ function setCamera(open) {
   $('camera').hidden = !open;
   document.querySelectorAll('.skip, header, footer, main > section:not(#camera)').forEach((part) => { part.inert = open; });
   document.title = open ? `사진 찍기 - ${SERVICE_NAME}` : TITLES[shown];
+  // the screen is kept on while the camera is open: a phone put down with it open must not stay on (and filming) for good
+  clearTimeout(cam.limit);
+  if (open) cam.limit = setTimeout(cameraTimedOut, CAMERA_MAX_MS);
   wake();
+}
+// Open for CAMERA_MAX_MS (its picture or the notice after a refusal): it closes like 취소 and says why, on the status
+// line and in the voice, so whoever picks the phone up again knows what happened.
+function cameraTimedOut() {
+  cancelCamera();
+  confirmMsg('카메라를 2분 동안 열어 두어서 닫았어요. 다시 눌러 주세요.');
 }
 // Shows the live picture of the capture under job `my`. False when the picture could not start.
 async function openCamera(stream, my) {
@@ -1003,6 +1013,7 @@ async function takeShot(auto) {
   if (!stream || !v.videoWidth) return;
   clearInterval(cam.timer);
   cam.timer = null;
+  clearTimeout(cam.limit); // a shot under way is not thrown away by the two-minute close (cameraTimedOut)
   if (auto) signal('cam_shot');
   const c = Object.assign(document.createElement('canvas'), { width: v.videoWidth, height: v.videoHeight });
   c.getContext('2d').drawImage(v, 0, 0);
@@ -1129,8 +1140,9 @@ $('cam-fallback').addEventListener('click', () => {
 // open. Two things are left alone: a photo already sent (its answer is wanted), and a job whose picker is open: the
 // album or system camera taking the screen is not leaving.
 function leftApp() {
-  // cut off mid-way: on from the sentence it was in (also when a resumed reading is cut again before it is heard)
-  if (saying) { const { speak, at } = saying; seen(() => speak(at)); } else if (unheard) seen(unheard);
+  // cut off mid-way: on from the sentence it was in (also when a resumed reading is cut again before it is heard).
+  // With a scam result on screen it starts over instead: the warning's middle alone does not say it is one (core.resumeAt)
+  if (saying) { const { speak, at } = saying; const from = core.resumeAt(current, at); seen(() => speak(from)); } else if (unheard) seen(unheard);
   quiet();
   if (!job) return;
   if (!$('camera').hidden) {

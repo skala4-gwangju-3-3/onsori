@@ -77,7 +77,7 @@
       "id": "app",
       "type": "frontend",
       "label": "화면·사진 준비",
-      "sublabel": "app.js · 동의 · 1600px JPEG",
+      "sublabel": "app.js · 동의 · 짧은 변 1200px 이하 JPEG",
       "pos": [
         420,
         266

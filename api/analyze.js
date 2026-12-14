@@ -301,10 +301,21 @@ const digitsOf = (s) => s.replace(/\D/g, '');
 // the caller money (also written as +82-60)
 const PAID_LINE = /^(?:0(?:60|0)|8260)/;
 // a recipient's own phone (a parcel label's "받는 분 … 연락처 010-…") is never an inquiry line. Only a mobile number is
-// dropped, when a recipient label comes anywhere before it in the quote: an institution's line (02-…, 15xx) printed
-// near such a word ("수취인 부재 시 문의 1588-…", "가입자 지원센터 1577-…") keeps its call button
+// dropped, when a recipient label comes before it in the quote (recipientsPhone): an institution's line (02-…, 15xx)
+// printed near such a word ("수취인 부재 시 문의 1588-…", "가입자 지원센터 1577-…") keeps its call button
 const RECIPIENT = /받\s*(?:으\s*시\s*)?는\s*(?:분|사람|이(?![가-힣]))|수\s*[취령신]\s*인|수\s*신\s*자(?!\s*(?:요\s*금\s*)?부\s*담)|환\s*자|가\s*입\s*자|납\s*세\s*자/;
-const MOBILE = /^01[016-9]/;
+// a mobile number also when printed with the country code ("+82 10 1234 5678" -> 821012345678); by its length, so
+// a 15xx-18xx line written with +82 (8218001234) is not taken for one
+const MOBILE = /^(?:0|82)1[016-9]\d{7,8}$/;
+// The label nearest the number decides: a staff word after the recipient label means the institution's own person
+// ("가입자 지원 담당자 010-…", "환자 상담 010-…"), whose line stays. Only these two words, written closed up and not
+// the tail of 부담 ("본인부담 당월"): a recipient's phone offered for calling is the worse mistake, so everything else
+// after such a label is still taken as the recipient's.
+const STAFF = /(?<!부)담당|상담/;
+function recipientsPhone(before) {
+  const label = [...before.matchAll(new RegExp(RECIPIENT, 'g'))].pop();
+  return !!label && !STAFF.test(before.slice(label.index + label[0].length));
+}
 
 // first printed number only ("02-123-4567(내선 2)" -> "02-123-4567"), and only if the quote prints that same number
 export function verifiedPhone(value, quote) {
@@ -319,7 +330,7 @@ export function verifiedPhone(value, quote) {
     ? [...q.matchAll(/(?<![\d+,.-])1\d{2,3}(?!\s*[\d-]|,\d|\s*원(?![본하래천금서리장]))/g)]
     : [...q.matchAll(phoneRe())];
   const hit = printed.find((m) => digitsOf(m[0]) === want);
-  return hit && !(MOBILE.test(want) && RECIPIENT.test(q.slice(0, hit.index))) ? v[0] : null;
+  return hit && !(MOBILE.test(want) && recipientsPhone(q.slice(0, hit.index))) ? v[0] : null;
 }
 
 // told by hand position, not by what the screen shows
