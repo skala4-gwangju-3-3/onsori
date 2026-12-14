@@ -1,0 +1,1179 @@
+{
+ "base": ".",
+ "conditions": [
+  "c_reflow_320x256_xlarge",
+  "c_s24_360x780_xlarge",
+  "c_se-zoomed-bars_320x454_xlarge",
+  "c_i15_393x852_normal",
+  "c_se-land_667x375_xlarge",
+  "c_s24-land-bars_780x304_large",
+  "c_i15@200_196x426_xlarge",
+  "c_i15-land@200_426x196_normal",
+  "c_tablet_768x1024_xlarge",
+  "w_se_375x667_xlarge",
+  "w_i15-land_852x393_xlarge",
+  "w_reflow_320x256_normal",
+  "c_reflow_320x256_xlarge+spacing",
+  "c_s24_360x780_xlarge+contrast",
+  "c_s24_360x780_normal+rootfs2",
+  "c_i15_393x852_normal+textonly2",
+  "c_i15-land@200_426x196_xlarge+rootfs1.3",
+  "c_fold-old_280x653_xlarge",
+  "c_reflow_320x256_large"
+ ],
+ "counts": {
+  "1 참고": 1,
+  "6 참고": 1,
+  "F 참고": 18
+ },
+ "findings": [
+  {
+   "beyond_only": false,
+   "conds": {
+    "c_i15-land@200_426x196_xlarge+rootfs1.3": [
+     "camera:cut-b",
+     "camera:cut-lt",
+     "camera:cut-rb",
+     "camera:dark",
+     "camera:denied",
+     "camera:near",
+     "camera:none",
+     "camera:over-result",
+     "camera:rotated",
+     "camera:start"
+    ]
+   },
+   "detail": "안쪽 스크롤 상자에 잘려 보임: \"아래쪽으로 내려 주세요\" (61px 가 상자 밖, 상자 안을 밀어야 나옴)",
+   "engine": "c",
+   "first": "c_i15-land@200_426x196_xlarge+rootfs1.3",
+   "first_state": "camera:cut-b",
+   "n_conds": 1,
+   "rect": [
+    0,
+    0,
+    426,
+    87
+   ],
+   "screen": "camera",
+   "sel": "#camera > div.cam-top:nth-of-type(1)",
+   "sev": "warn",
+   "shot": "c_i15-land@200_426x196_xlarge+rootfs1.3__camera-start__1scroll-box-y_2f028d.png",
+   "sub": "scroll-box-y",
+   "text": "아래쪽으로 내려 주세요 기본 카메라로 찍기",
+   "type": 1
+  },
+  {
+   "beyond_only": false,
+   "conds": {
+    "c_reflow_320x256_xlarge+spacing": [
+     "camera:denied"
+    ]
+   },
+   "detail": "안쪽 스크롤 상자에 잘려 보임: \"카메라를 열 수 없어요\" (131px 가 상자 밖, 상자 안을 밀어야 나옴)",
+   "engine": "c",
+   "first": "c_reflow_320x256_xlarge+spacing",
+   "first_state": "camera:denied",
+   "n_conds": 1,
+   "rect": [
+    0,
+    0,
+    320,
+    171
+   ],
+   "screen": "camera",
+   "sel": "#camera > div.cam-top:nth-of-type(1)",
+   "sev": "warn",
+   "shot": "c_reflow_320x256_xlarge+spacing__camera-denied__1scroll-box-y_2f028d.png",
+   "sub": "1-scroll-box-y",
+   "text": "카메라를 열 수 없어요 기본 카메라로 찍기",
+   "type": 6
+  },
+  {
+   "beyond_only": false,
+   "conds": {
+    "c_i15-land@200_426x196_xlarge+rootfs1.3": [
+     "camera:denied"
+    ]
+   },
+   "detail": "아래 끝 140.1 > 196",
+   "engine": "c",
+   "first": "c_i15-land@200_426x196_xlarge+rootfs1.3",
+   "first_state": "camera:denied",
+   "n_conds": 1,
+   "rect": [
+    17,
+    -0.0,
+    392,
+    140
+   ],
+   "screen": "camera",
+   "sel": "#cam-fallback",
+   "sev": "warn",
+   "shot": "c_i15-land@200_426x196_xlarge+rootfs1.3__camera-denied__Ffirst-screen_8ec673.png",
+   "sub": "first-screen",
+   "text": "기본 카메라로 찍기",
+   "type": "F"
+  },
+  {
+   "beyond_only": false,
+   "conds": {
+    "c_fold-old_280x653_xlarge": [
+     "consent",
+     "consent:from-result"
+    ],
+    "c_i15-land@200_426x196_normal": [
+     "consent",
+     "consent:from-result"
+    ],
+    "c_i15-land@200_426x196_xlarge+rootfs1.3": [
+     "consent",
+     "consent:from-result"
+    ],
+    "c_i15@200_196x426_xlarge": [
+     "consent",
+     "consent:from-result"
+    ],
+    "c_reflow_320x256_large": [
+     "consent",
+     "consent:from-result"
+    ],
+    "c_reflow_320x256_xlarge": [
+     "consent",
+     "consent:from-result"
+    ],
+    "c_reflow_320x256_xlarge+spacing": [
+     "consent",
+     "consent:from-result"
+    ],
+    "c_s24-land-bars_780x304_large": [
+     "consent",
+     "consent:from-result"
+    ],
+    "c_s24_360x780_normal+rootfs2": [
+     "consent",
+     "consent:from-result"
+    ],
+    "c_se-land_667x375_xlarge": [
+     "consent",
+     "consent:from-result"
+    ],
+    "c_se-zoomed-bars_320x454_xlarge": [
+     "consent",
+     "consent:from-result"
+    ]
+   },
+   "detail": "아래 끝 1400.3 > 256",
+   "engine": "c",
+   "first": "c_reflow_320x256_xlarge",
+   "first_state": "consent",
+   "n_conds": 11,
+   "rect": [
+    16,
+    1291,
+    183,
+    109
+   ],
+   "screen": "consent",
+   "sel": "#b-consent-yes",
+   "sev": "warn",
+   "shot": "c_reflow_320x256_xlarge__consent__Ffirst-screen_9fb958.png",
+   "sub": "first-screen",
+   "text": "동의하고 계속",
+   "type": "F"
+  },
+  {
+   "beyond_only": false,
+   "conds": {
+    "w_i15-land_852x393_xlarge": [
+     "consent",
+     "consent:from-result"
+    ],
+    "w_reflow_320x256_normal": [
+     "consent",
+     "consent:from-result"
+    ]
+   },
+   "detail": "아래 끝 821.8 > 393",
+   "engine": "w",
+   "first": "w_i15-land_852x393_xlarge",
+   "first_state": "consent",
+   "n_conds": 2,
+   "rect": [
+    30,
+    726,
+    586,
+    96
+   ],
+   "screen": "consent",
+   "sel": "#b-consent-yes",
+   "sev": "warn",
+   "shot": "w_i15-land_852x393_xlarge__consent__Ffirst-screen_9fb958.png",
+   "sub": "first-screen",
+   "text": "동의하고 계속",
+   "type": "F"
+  },
+  {
+   "beyond_only": false,
+   "conds": {
+    "c_i15-land@200_426x196_normal": [
+     "home",
+     "home:status"
+    ],
+    "c_i15-land@200_426x196_xlarge+rootfs1.3": [
+     "home",
+     "home:status"
+    ],
+    "c_i15@200_196x426_xlarge": [
+     "home",
+     "home:status"
+    ],
+    "c_reflow_320x256_xlarge": [
+     "home",
+     "home:status"
+    ],
+    "c_reflow_320x256_xlarge+spacing": [
+     "home",
+     "home:status"
+    ]
+   },
+   "detail": "아래 끝 389.3 > 256",
+   "engine": "c",
+   "first": "c_reflow_320x256_xlarge",
+   "first_state": "home",
+   "n_conds": 5,
+   "rect": [
+    16,
+    305,
+    288,
+    84
+   ],
+   "screen": "home",
+   "sel": "#shoot",
+   "sev": "warn",
+   "shot": "c_reflow_320x256_xlarge__home__Ffirst-screen_c89cd8.png",
+   "sub": "first-screen",
+   "text": "사진 찍기",
+   "type": "F"
+  },
+  {
+   "beyond_only": false,
+   "conds": {
+    "c_fold-old_280x653_xlarge": [
+     "loading:error",
+     "loading:error-retry"
+    ],
+    "c_i15-land@200_426x196_normal": [
+     "loading:error",
+     "loading:error-retry"
+    ],
+    "c_i15-land@200_426x196_xlarge+rootfs1.3": [
+     "loading",
+     "loading:error",
+     "loading:error-retry"
+    ],
+    "c_i15@200_196x426_xlarge": [
+     "loading:error",
+     "loading:error-retry"
+    ],
+    "c_i15_393x852_normal+textonly2": [
+     "loading:error-retry"
+    ],
+    "c_reflow_320x256_large": [
+     "loading:error",
+     "loading:error-retry"
+    ],
+    "c_reflow_320x256_xlarge": [
+     "loading:error",
+     "loading:error-retry"
+    ],
+    "c_reflow_320x256_xlarge+spacing": [
+     "loading:error",
+     "loading:error-retry"
+    ],
+    "c_s24-land-bars_780x304_large": [
+     "loading:error-retry"
+    ],
+    "c_s24_360x780_normal+rootfs2": [
+     "loading:error",
+     "loading:error-retry"
+    ],
+    "c_s24_360x780_xlarge": [
+     "loading:error-retry"
+    ],
+    "c_s24_360x780_xlarge+contrast": [
+     "loading:error-retry"
+    ],
+    "c_se-land_667x375_xlarge": [
+     "loading:error",
+     "loading:error-retry"
+    ],
+    "c_se-zoomed-bars_320x454_xlarge": [
+     "loading:error",
+     "loading:error-retry"
+    ]
+   },
+   "detail": "아래 끝 686 > 256",
+   "engine": "c",
+   "first": "c_reflow_320x256_xlarge",
+   "first_state": "loading:error",
+   "n_conds": 14,
+   "rect": [
+    16,
+    602,
+    288,
+    84
+   ],
+   "screen": "loading",
+   "sel": "#b-cancel",
+   "sev": "warn",
+   "shot": "c_reflow_320x256_xlarge__loading-error-retry__Ffirst-screen_d29fb0.png",
+   "sub": "first-screen",
+   "text": "처음으로",
+   "type": "F"
+  },
+  {
+   "beyond_only": false,
+   "conds": {
+    "w_i15-land_852x393_xlarge": [
+     "loading:error-retry"
+    ],
+    "w_reflow_320x256_normal": [
+     "loading:error",
+     "loading:error-retry"
+    ],
+    "w_se_375x667_xlarge": [
+     "loading:error-retry"
+    ]
+   },
+   "detail": "아래 끝 1105.4 > 667",
+   "engine": "w",
+   "first": "w_se_375x667_xlarge",
+   "first_state": "loading:error-retry",
+   "n_conds": 3,
+   "rect": [
+    19,
+    997,
+    338,
+    108
+   ],
+   "screen": "loading",
+   "sel": "#b-cancel",
+   "sev": "warn",
+   "shot": "w_se_375x667_xlarge__loading-error-retry__Ffirst-screen_d29fb0.png",
+   "sub": "first-screen",
+   "text": "처음으로",
+   "type": "F"
+  },
+  {
+   "beyond_only": false,
+   "conds": {
+    "c_fold-old_280x653_xlarge": [
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_i15-land@200_426x196_normal": [
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_i15-land@200_426x196_xlarge+rootfs1.3": [
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_i15@200_196x426_xlarge": [
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_i15_393x852_normal+textonly2": [
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_reflow_320x256_large": [
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_reflow_320x256_xlarge": [
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_reflow_320x256_xlarge+spacing": [
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_s24-land-bars_780x304_large": [
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_s24_360x780_normal+rootfs2": [
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_s24_360x780_xlarge": [
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_s24_360x780_xlarge+contrast": [
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_se-land_667x375_xlarge": [
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_se-zoomed-bars_320x454_xlarge": [
+     "result:retake",
+     "result:retake:open"
+    ]
+   },
+   "detail": "아래 끝 1245.4 > 256",
+   "engine": "c",
+   "first": "c_reflow_320x256_xlarge",
+   "first_state": "result:retake",
+   "n_conds": 14,
+   "rect": [
+    16,
+    1047,
+    288,
+    198
+   ],
+   "screen": "result",
+   "sel": "#actions > li",
+   "sev": "warn",
+   "shot": "c_reflow_320x256_xlarge__result-retake__Ffirst-screen_babbad.png",
+   "sub": "first-screen",
+   "text": "밝은 곳에서 서류 전체가 화면에 들어오게 다시 찍어",
+   "type": "F"
+  },
+  {
+   "beyond_only": false,
+   "conds": {
+    "w_i15-land_852x393_xlarge": [
+     "result:retake",
+     "result:retake:open"
+    ],
+    "w_reflow_320x256_normal": [
+     "result:retake",
+     "result:retake:open"
+    ],
+    "w_se_375x667_xlarge": [
+     "result:retake",
+     "result:retake:open"
+    ]
+   },
+   "detail": "아래 끝 1045.5 > 667",
+   "engine": "w",
+   "first": "w_se_375x667_xlarge",
+   "first_state": "result:retake",
+   "n_conds": 3,
+   "rect": [
+    19,
+    897,
+    338,
+    149
+   ],
+   "screen": "result",
+   "sel": "#actions > li",
+   "sev": "warn",
+   "shot": "w_se_375x667_xlarge__result-retake__Ffirst-screen_babbad.png",
+   "sub": "first-screen",
+   "text": "밝은 곳에서 서류 전체가 화면에 들어오게 다시 찍어",
+   "type": "F"
+  },
+  {
+   "beyond_only": false,
+   "conds": {
+    "c_fold-old_280x653_xlarge": [
+     "result:caution",
+     "result:check",
+     "result:danger",
+     "result:danger-retake",
+     "result:danger:open",
+     "result:extreme",
+     "result:extreme:open",
+     "result:ok:bar-in"
+    ],
+    "c_i15-land@200_426x196_normal": [
+     "result:caution",
+     "result:check",
+     "result:danger",
+     "result:danger-retake",
+     "result:danger:open",
+     "result:extreme",
+     "result:extreme:open",
+     "result:ok",
+     "result:ok:open",
+     "result:tomorrow"
+    ],
+    "c_i15-land@200_426x196_xlarge+rootfs1.3": [
+     "result:caution",
+     "result:check",
+     "result:danger",
+     "result:danger-retake",
+     "result:danger:open",
+     "result:extreme",
+     "result:extreme:open",
+     "result:job",
+     "result:ok",
+     "result:ok:open",
+     "result:ok:rotated",
+     "result:overdue",
+     "result:tomorrow",
+     "result:unsure"
+    ],
+    "c_i15@200_196x426_xlarge": [
+     "result:caution",
+     "result:check",
+     "result:danger",
+     "result:danger-retake",
+     "result:danger:open",
+     "result:extreme",
+     "result:extreme:open",
+     "result:job",
+     "result:ok",
+     "result:ok:open",
+     "result:ok:rotated",
+     "result:overdue",
+     "result:tomorrow",
+     "result:unsure"
+    ],
+    "c_i15_393x852_normal+textonly2": [
+     "result:caution",
+     "result:check",
+     "result:danger",
+     "result:danger-retake",
+     "result:danger:open",
+     "result:extreme",
+     "result:extreme:open",
+     "result:ok",
+     "result:ok:bar-in",
+     "result:ok:open",
+     "result:ok:rotated"
+    ],
+    "c_reflow_320x256_large": [
+     "result:caution",
+     "result:check",
+     "result:danger",
+     "result:danger-retake",
+     "result:danger:open",
+     "result:extreme",
+     "result:extreme:open",
+     "result:job",
+     "result:ok",
+     "result:ok:open",
+     "result:ok:rotated",
+     "result:tomorrow",
+     "result:unsure"
+    ],
+    "c_reflow_320x256_xlarge": [
+     "result:caution",
+     "result:check",
+     "result:danger",
+     "result:danger-retake",
+     "result:danger:open",
+     "result:extreme",
+     "result:extreme:open",
+     "result:job",
+     "result:ok",
+     "result:ok:open",
+     "result:ok:rotated",
+     "result:overdue",
+     "result:tomorrow",
+     "result:unsure"
+    ],
+    "c_reflow_320x256_xlarge+spacing": [
+     "result:caution",
+     "result:check",
+     "result:danger",
+     "result:danger-retake",
+     "result:danger:open",
+     "result:extreme",
+     "result:extreme:open",
+     "result:job",
+     "result:ok",
+     "result:ok:open",
+     "result:ok:rotated",
+     "result:overdue",
+     "result:tomorrow",
+     "result:unsure"
+    ],
+    "c_s24-land-bars_780x304_large": [
+     "result:caution",
+     "result:check",
+     "result:danger",
+     "result:danger-retake",
+     "result:danger:open"
+    ],
+    "c_s24_360x780_normal+rootfs2": [
+     "result:caution",
+     "result:check",
+     "result:danger",
+     "result:danger-retake",
+     "result:danger:open",
+     "result:extreme",
+     "result:extreme:open",
+     "result:ok",
+     "result:ok:bar-in",
+     "result:ok:open",
+     "result:ok:rotated",
+     "result:tomorrow"
+    ],
+    "c_s24_360x780_xlarge": [
+     "result:check",
+     "result:danger-retake"
+    ],
+    "c_s24_360x780_xlarge+contrast": [
+     "result:check",
+     "result:danger-retake"
+    ],
+    "c_se-land_667x375_xlarge": [
+     "result:caution",
+     "result:check",
+     "result:danger",
+     "result:danger-retake",
+     "result:danger:open"
+    ],
+    "c_se-zoomed-bars_320x454_xlarge": [
+     "result:caution",
+     "result:check",
+     "result:danger",
+     "result:danger-retake",
+     "result:danger:open",
+     "result:extreme",
+     "result:extreme:open",
+     "result:ok",
+     "result:ok:open",
+     "result:ok:rotated",
+     "result:tomorrow",
+     "result:unsure"
+    ]
+   },
+   "detail": "아래 끝 807 > 256",
+   "engine": "c",
+   "first": "c_reflow_320x256_xlarge",
+   "first_state": "result:caution",
+   "n_conds": 14,
+   "rect": [
+    16,
+    609,
+    288,
+    198
+   ],
+   "screen": "result",
+   "sel": "#actions > li:nth-of-type(1)",
+   "sev": "warn",
+   "shot": "c_reflow_320x256_xlarge__result-ok__Ffirst-screen_208b87.png",
+   "sub": "first-screen",
+   "text": "링크를 누르거나 전화하기 전에 기관의 공식 번호를 ",
+   "type": "F"
+  },
+  {
+   "beyond_only": false,
+   "conds": {
+    "w_i15-land_852x393_xlarge": [
+     "result:caution",
+     "result:check",
+     "result:danger-retake"
+    ],
+    "w_reflow_320x256_normal": [
+     "result:caution",
+     "result:check",
+     "result:danger",
+     "result:danger-retake",
+     "result:danger:open",
+     "result:extreme",
+     "result:extreme:open"
+    ],
+    "w_se_375x667_xlarge": [
+     "result:check",
+     "result:danger-retake",
+     "result:ok:bar-in"
+    ]
+   },
+   "detail": "아래 끝 1066 > 667",
+   "engine": "w",
+   "first": "w_se_375x667_xlarge",
+   "first_state": "result:check",
+   "n_conds": 3,
+   "rect": [
+    19,
+    918,
+    338,
+    149
+   ],
+   "screen": "result",
+   "sel": "#actions > li:nth-of-type(1)",
+   "sev": "warn",
+   "shot": "w_se_375x667_xlarge__result-ok-bar-in__Ffirst-screen_208b87.png",
+   "sub": "first-screen",
+   "text": "2027년 3월 10일까지 전기요금 58,320원을",
+   "type": "F"
+  },
+  {
+   "beyond_only": false,
+   "conds": {
+    "c_fold-old_280x653_xlarge": [
+     "result:check",
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_i15-land@200_426x196_normal": [
+     "result:check",
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_i15-land@200_426x196_xlarge+rootfs1.3": [
+     "result:check",
+     "result:retake",
+     "result:retake:open",
+     "result:unsure"
+    ],
+    "c_i15@200_196x426_xlarge": [
+     "result:check",
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_i15_393x852_normal+textonly2": [
+     "result:check",
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_reflow_320x256_large": [
+     "result:check",
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_reflow_320x256_xlarge": [
+     "result:check",
+     "result:retake",
+     "result:retake:open",
+     "result:unsure"
+    ],
+    "c_reflow_320x256_xlarge+spacing": [
+     "result:check",
+     "result:retake",
+     "result:retake:open",
+     "result:unsure"
+    ],
+    "c_s24-land-bars_780x304_large": [
+     "result:check",
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_s24_360x780_normal+rootfs2": [
+     "result:check",
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_s24_360x780_xlarge": [
+     "result:check",
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_s24_360x780_xlarge+contrast": [
+     "result:check",
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_se-land_667x375_xlarge": [
+     "result:check",
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_se-zoomed-bars_320x454_xlarge": [
+     "result:check",
+     "result:retake",
+     "result:retake:open"
+    ]
+   },
+   "detail": "아래 끝 952.3 > 256",
+   "engine": "c",
+   "first": "c_reflow_320x256_xlarge",
+   "first_state": "result:check",
+   "n_conds": 14,
+   "rect": [
+    16,
+    860,
+    262,
+    92
+   ],
+   "screen": "result",
+   "sel": "#glance-amount > span.unsure",
+   "sev": "warn",
+   "shot": "c_reflow_320x256_xlarge__result-unsure__Ffirst-screen_fb2b33.png",
+   "sub": "first-screen",
+   "text": "확실하지 않음",
+   "type": "F"
+  },
+  {
+   "beyond_only": false,
+   "conds": {
+    "w_i15-land_852x393_xlarge": [
+     "result:retake",
+     "result:retake:open"
+    ],
+    "w_reflow_320x256_normal": [
+     "result:check",
+     "result:retake",
+     "result:retake:open"
+    ],
+    "w_se_375x667_xlarge": [
+     "result:check",
+     "result:retake",
+     "result:retake:open"
+    ]
+   },
+   "detail": "아래 끝 854.4 > 667",
+   "engine": "w",
+   "first": "w_se_375x667_xlarge",
+   "first_state": "result:check",
+   "n_conds": 3,
+   "rect": [
+    89,
+    811,
+    263,
+    43
+   ],
+   "screen": "result",
+   "sel": "#glance-amount > span.unsure",
+   "sev": "warn",
+   "shot": "w_se_375x667_xlarge__result-retake__Ffirst-screen_fb2b33.png",
+   "sub": "first-screen",
+   "text": "확실하지 않음",
+   "type": "F"
+  },
+  {
+   "beyond_only": false,
+   "conds": {
+    "c_i15-land@200_426x196_xlarge+rootfs1.3": [
+     "result:extreme",
+     "result:extreme:open",
+     "result:ok",
+     "result:ok:open",
+     "result:ok:rotated",
+     "result:overdue",
+     "result:tomorrow"
+    ],
+    "c_i15@200_196x426_xlarge": [
+     "result:extreme",
+     "result:extreme:open",
+     "result:ok",
+     "result:ok:open",
+     "result:ok:rotated",
+     "result:overdue",
+     "result:tomorrow"
+    ],
+    "c_i15_393x852_normal+textonly2": [
+     "result:extreme",
+     "result:extreme:open"
+    ],
+    "c_reflow_320x256_large": [
+     "result:extreme",
+     "result:extreme:open",
+     "result:ok",
+     "result:ok:open",
+     "result:ok:rotated"
+    ],
+    "c_reflow_320x256_xlarge": [
+     "result:extreme",
+     "result:extreme:open",
+     "result:ok",
+     "result:ok:open",
+     "result:ok:rotated",
+     "result:overdue",
+     "result:tomorrow"
+    ],
+    "c_reflow_320x256_xlarge+spacing": [
+     "result:extreme",
+     "result:extreme:open",
+     "result:ok",
+     "result:ok:open",
+     "result:ok:rotated",
+     "result:overdue",
+     "result:tomorrow"
+    ],
+    "c_s24_360x780_normal+rootfs2": [
+     "result:extreme",
+     "result:extreme:open",
+     "result:ok:bar-in"
+    ]
+   },
+   "detail": "아래 끝 490.6 > 256",
+   "engine": "c",
+   "first": "c_reflow_320x256_xlarge",
+   "first_state": "result:extreme",
+   "n_conds": 7,
+   "rect": [
+    16,
+    356,
+    288,
+    135
+   ],
+   "screen": "result",
+   "sel": "#glance-amount > span.value:nth-of-type(1)",
+   "sev": "warn",
+   "shot": "c_reflow_320x256_xlarge__result-ok__Ffirst-screen_be5281.png",
+   "sub": "first-screen",
+   "text": "12,345,678,900원12,345,678,90",
+   "type": "F"
+  },
+  {
+   "beyond_only": false,
+   "conds": {
+    "w_reflow_320x256_normal": [
+     "result:extreme",
+     "result:extreme:open"
+    ]
+   },
+   "detail": "아래 끝 336.3 > 256",
+   "engine": "w",
+   "first": "w_reflow_320x256_normal",
+   "first_state": "result:extreme",
+   "n_conds": 1,
+   "rect": [
+    16,
+    246,
+    288,
+    90
+   ],
+   "screen": "result",
+   "sel": "#glance-amount > span.value:nth-of-type(1)",
+   "sev": "warn",
+   "shot": "w_reflow_320x256_normal__result-extreme__Ffirst-screen_be5281.png",
+   "sub": "first-screen",
+   "text": "12,345,678,900원12,345,678,90",
+   "type": "F"
+  },
+  {
+   "beyond_only": false,
+   "conds": {
+    "c_fold-old_280x653_xlarge": [
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_i15-land@200_426x196_normal": [
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_i15-land@200_426x196_xlarge+rootfs1.3": [
+     "result:retake",
+     "result:retake:open",
+     "result:unsure"
+    ],
+    "c_i15@200_196x426_xlarge": [
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_i15_393x852_normal+textonly2": [
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_reflow_320x256_large": [
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_reflow_320x256_xlarge": [
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_reflow_320x256_xlarge+spacing": [
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_s24-land-bars_780x304_large": [
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_s24_360x780_normal+rootfs2": [
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_s24_360x780_xlarge": [
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_s24_360x780_xlarge+contrast": [
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_se-land_667x375_xlarge": [
+     "result:retake",
+     "result:retake:open"
+    ],
+    "c_se-zoomed-bars_320x454_xlarge": [
+     "result:retake",
+     "result:retake:open"
+    ]
+   },
+   "detail": "아래 끝 872.3 > 256",
+   "engine": "c",
+   "first": "c_reflow_320x256_xlarge",
+   "first_state": "result:retake",
+   "n_conds": 14,
+   "rect": [
+    16,
+    780,
+    262,
+    92
+   ],
+   "screen": "result",
+   "sel": "#glance-due > span.unsure",
+   "sev": "warn",
+   "shot": "c_reflow_320x256_xlarge__result-retake__Ffirst-screen_29f94a.png",
+   "sub": "first-screen",
+   "text": "확실하지 않음",
+   "type": "F"
+  },
+  {
+   "beyond_only": false,
+   "conds": {
+    "w_i15-land_852x393_xlarge": [
+     "result:retake",
+     "result:retake:open"
+    ],
+    "w_reflow_320x256_normal": [
+     "result:retake",
+     "result:retake:open"
+    ],
+    "w_se_375x667_xlarge": [
+     "result:retake",
+     "result:retake:open"
+    ]
+   },
+   "detail": "아래 끝 770.1 > 667",
+   "engine": "w",
+   "first": "w_se_375x667_xlarge",
+   "first_state": "result:retake",
+   "n_conds": 3,
+   "rect": [
+    89,
+    727,
+    263,
+    43
+   ],
+   "screen": "result",
+   "sel": "#glance-due > span.unsure",
+   "sev": "warn",
+   "shot": "w_se_375x667_xlarge__result-retake__Ffirst-screen_29f94a.png",
+   "sub": "first-screen",
+   "text": "확실하지 않음",
+   "type": "F"
+  },
+  {
+   "beyond_only": false,
+   "conds": {
+    "c_fold-old_280x653_xlarge": [
+     "result:check"
+    ],
+    "c_i15-land@200_426x196_normal": [
+     "result:check"
+    ],
+    "c_i15-land@200_426x196_xlarge+rootfs1.3": [
+     "result:check",
+     "result:extreme",
+     "result:extreme:open",
+     "result:job",
+     "result:ok",
+     "result:ok:open",
+     "result:ok:rotated",
+     "result:overdue",
+     "result:tomorrow"
+    ],
+    "c_i15@200_196x426_xlarge": [
+     "result:check",
+     "result:ok:rotated"
+    ],
+    "c_i15_393x852_normal+textonly2": [
+     "result:check"
+    ],
+    "c_reflow_320x256_large": [
+     "result:check"
+    ],
+    "c_reflow_320x256_xlarge": [
+     "result:check",
+     "result:ok",
+     "result:ok:open"
+    ],
+    "c_reflow_320x256_xlarge+spacing": [
+     "result:check",
+     "result:extreme",
+     "result:extreme:open",
+     "result:job",
+     "result:ok",
+     "result:ok:open",
+     "result:ok:rotated",
+     "result:tomorrow"
+    ],
+    "c_s24-land-bars_780x304_large": [
+     "result:check"
+    ],
+    "c_s24_360x780_normal+rootfs2": [
+     "result:check"
+    ],
+    "c_se-land_667x375_xlarge": [
+     "result:check"
+    ],
+    "c_se-zoomed-bars_320x454_xlarge": [
+     "result:check"
+    ]
+   },
+   "detail": "아래 끝 789.9 > 256",
+   "engine": "c",
+   "first": "c_reflow_320x256_xlarge",
+   "first_state": "result:check",
+   "n_conds": 12,
+   "rect": [
+    16,
+    655,
+    288,
+    135
+   ],
+   "screen": "result",
+   "sel": "#glance-due > span.value:nth-of-type(1)",
+   "sev": "warn",
+   "shot": "c_reflow_320x256_xlarge__result-ok__Ffirst-screen_9a2572.png",
+   "sub": "first-screen",
+   "text": "2027년 3월 10일",
+   "type": "F"
+  },
+  {
+   "beyond_only": false,
+   "conds": {
+    "w_i15-land_852x393_xlarge": [
+     "result:check"
+    ],
+    "w_reflow_320x256_normal": [
+     "result:check"
+    ],
+    "w_se_375x667_xlarge": [
+     "result:check"
+    ]
+   },
+   "detail": "아래 끝 741.3 > 667",
+   "engine": "w",
+   "first": "w_se_375x667_xlarge",
+   "first_state": "result:check",
+   "n_conds": 3,
+   "rect": [
+    19,
+    606,
+    338,
+    135
+   ],
+   "screen": "result",
+   "sel": "#glance-due > span.value:nth-of-type(1)",
+   "sev": "warn",
+   "shot": "w_se_375x667_xlarge__result-check__Ffirst-screen_9a2572.png",
+   "sub": "first-screen",
+   "text": "2027년 3월 10일",
+   "type": "F"
+  }
+ ],
+ "mode": "quick",
+ "new": null,
+ "problems": [],
+ "static": [
+  "style.css:418 아래에 붙는 고정 요소: 홈 표시줄 자리(safe-area-inset-bottom)를 이 요소나 그 안에서 비우는지 실기기로 확인",
+  "style.css:430 아래에 붙는 고정 요소: 홈 표시줄 자리(safe-area-inset-bottom)를 이 요소나 그 안에서 비우는지 실기기로 확인",
+  "style.css:466 vh 단위: iOS Safari 는 주소창이 접힌 높이로 계산한다. dvh 나 % 를 쓴다",
+  "index.html viewport 에 viewport-fit=cover 가 없다: env(safe-area-inset-*) 는 0 일 수 있다(브라우저가 스스로 안전 영역 안에 그린다). 실기기 확인"
+ ]
+}

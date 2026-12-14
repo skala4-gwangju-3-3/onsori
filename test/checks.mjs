@@ -1764,3 +1764,37 @@ console.log('odd answer checks ok');
   assert.equal(esc('a\rX-INJECTED:1\r\nb\nc'), 'a\\nX-INJECTED:1\\nb\\nc');
 }
 console.log('privacy checks ok');
+
+// ---- Clipping: nothing is cut off or out of reach. The browser check is test/layout/layout_check.py (npm run test:layout);
+// these lines pin the rules it found missing, so taking one of them out fails here too.
+{
+  const { readFileSync } = await import('node:fs');
+  const read = (f) => readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8');
+  const html = read('index.html'), css = read('style.css'), js = read('app.js');
+  const fn = (name) => { const at = js.indexOf(`function ${name}(`); assert.ok(at >= 0, name); return js.slice(at, js.indexOf('\n}\n', at)); };
+  // a browser that does not know the newer value still breaks a long word, and still scrolls the guidance block
+  assert.match(css, /overflow-wrap: break-word;[^}]*overflow-wrap: anywhere;/);
+  assert.match(css, /overflow: auto; overflow: hidden auto;/);
+  assert.match(css, /\.tight \.cam-top \{ overflow: auto; \}[^\n]*\n\.tight \.cam-top \{ min-height: 0; overflow: hidden auto; \}/);
+  // what shows only on focus stays inside a narrow window, and so does a focus ring
+  assert.match(css, /\.skip:focus \{[^}]*max-width: calc\(100vw - 2 \* var\(--s-2\)\);/);
+  assert.match(css, /\.brand\.sr-only:focus-within \{[^}]*white-space: normal;/);
+  assert.match(css, /\.tight \.camera \.btn:focus-visible \{ outline-offset: -8px; \}/);
+  assert.match(css, /\.tight \.camera \.btn-primary:focus-visible \{ outline-color: var\(--on-accent\); \}/);
+  // a window lower than the smallest button: 취소 keeps to the window; a thumbnail never wider than its screen
+  assert.match(css, /\.tight \.cam-actions \.btn, \.tight #cam-shot \{ min-height: min\(var\(--tap-sm\), 100vh - 2 \* var\(--s-1\)\); min-height: min\(var\(--tap-sm\), 100dvh - 2 \* var\(--s-1\)\); \}/);
+  assert.match(css, /\.loading-img \{[^}]*max-width: 100%;/);
+  // the two answers of the first question ride in a bar of their own class, in reading order; .actionbar stays the one
+  // listening bar (the browser checks kept outside the repository find it by that name)
+  const consent = html.slice(html.indexOf('<section id="consent"'), html.indexOf('<section id="camera"'));
+  const at = consent.indexOf('class="answerbar"'), bar = consent.slice(at, consent.indexOf('</div>', at));
+  assert.ok(at >= 0 && /id="b-consent-yes"/.test(bar) && /id="b-consent-no"/.test(bar) && !/id="b-consent-sample"/.test(bar));
+  assert.ok(consent.indexOf('id="b-consent-yes"') < consent.indexOf('id="b-consent-no"') && consent.indexOf('id="b-consent-no"') < consent.indexOf('id="b-consent-sample"'));
+  assert.equal((html.match(/class="actionbar"/g) || []).length, 1);
+  assert.match(js, /const bars = \[\.\.\.document\.querySelectorAll\('\.answerbar, \.actionbar'\)\];/);
+  assert.match(fn('fitBar'), /const bar = bars\.find\(\(b\) => b\.getClientRects\(\)\.length\) \|\| bars\[0\];[^\n]*\n\s*const h = bar\.offsetHeight;/);
+  assert.match(fn('fitBar'), /if \(stick && bar\.contains\(key\)\) return;[^\n]*\n\s*const room = /);
+  assert.match(css, /\.answerbar\.is-stuck, \.actionbar\.is-stuck \{ position: sticky; bottom: 0; z-index: 5; \}/);
+  assert.match(css, /\.answerbar \{[^}]*padding-block: var\(--s-2\) max\(var\(--s-2\), env\(safe-area-inset-bottom\)\); \}/);
+}
+console.log('clipping checks ok');

@@ -147,6 +147,7 @@ body {
   line-height: var(--lh-body);
   letter-spacing: 0.01em;
   word-break: keep-all; /* Korean breaks between words */
+  overflow-wrap: break-word; /* for a browser that does not know "anywhere" (Safari before 15.4): a long word still breaks */
   overflow-wrap: anywhere; /* a word wider than the line still breaks, so nothing scrolls sideways */
 }
 h1, h2, h3, p, dl, dd, figure, ol, ul { margin: 0; }
@@ -162,7 +163,8 @@ a, button, summary, label { touch-action: manipulation; -webkit-tap-highlight-co
    covers the pieces it stands for, so reading by touch finds the words where they are drawn */
 .sr-only.cover { inset: 0; width: auto; height: auto; margin: 0; clip: auto; clip-path: inset(50%); }
 .skip:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
-.skip:focus { position: fixed; top: var(--s-2); left: var(--s-2); z-index: 60; padding: var(--s-3) var(--s-4); background: var(--surface); border: var(--bw) solid var(--line); border-radius: var(--r-sm); font-weight: var(--fw-strong); }
+/* max-width: the link and the focus ring around it stay inside a narrow window */
+.skip:focus { position: fixed; top: var(--s-2); left: var(--s-2); z-index: 60; max-width: calc(100vw - 2 * var(--s-2)); padding: var(--s-3) var(--s-4); background: var(--surface); border: var(--bw) solid var(--line); border-radius: var(--r-sm); font-weight: var(--fw-strong); }
 
 /* icons always sit beside a text label; they take the label's color and scale with the text */
 .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
@@ -180,8 +182,8 @@ a, button, summary, label { touch-action: manipulation; -webkit-tap-highlight-co
    below 12rem for a full-width button, below 18rem where two things share a row (the header, a note with its icon,
    the listening bar, the camera buttons). */
 .btn .ico { max-width: clamp(0px, (100vw - 12rem - 16px) * 999, 4rem); }
-.brand-logo, .top .ico, .with-icon .ico, .actionbar .ico, .cam-actions .ico { max-width: clamp(0px, (100vw - 18rem - 16px) * 999, 4rem); }
-.top .btn, .actionbar .btn, .cam-actions .btn { column-gap: clamp(0px, (100vw - 18rem - 16px) * 999, var(--s-2)); }
+.brand-logo, .top .ico, .with-icon .ico, .actionbar .ico, .answerbar .ico, .cam-actions .ico { max-width: clamp(0px, (100vw - 18rem - 16px) * 999, 4rem); }
+.top .btn, .actionbar .btn, .answerbar .btn, .cam-actions .btn { column-gap: clamp(0px, (100vw - 18rem - 16px) * 999, var(--s-2)); }
 .brand-link, .with-icon { column-gap: clamp(0px, (100vw - 18rem - 16px) * 999, var(--s-2)); }
 main > section { padding-block: var(--s-3) var(--s-6); }
 .foot { margin-top: var(--s-6); padding-bottom: var(--s-6); text-align: center; font-size: var(--fs-note); color: var(--text-sub); }
@@ -196,7 +198,8 @@ main > section { padding-block: var(--s-3) var(--s-6); }
 .tight .top { float: right; margin: 0; padding: var(--s-1) var(--gutter) 0 var(--s-2); }
 .tight .top .btn { min-height: 44px; padding-block: 0; }
 .tight .top .btn:focus-visible { outline-offset: -4px; } /* the ring is drawn inside: outside it would be cut off by the top edge */
-.brand.sr-only:focus-within { position: fixed; top: var(--s-2); left: var(--s-2); z-index: 60; width: auto; max-width: calc(100vw - 2 * var(--s-2)); height: auto; margin: 0; padding: 0 var(--s-3); overflow: visible; clip: auto; background: var(--surface); border: var(--bw) solid var(--line); border-radius: var(--r-sm); }
+/* white-space: normal undoes the nowrap of .sr-only, so the name wraps inside a narrow window instead of running out of it */
+.brand.sr-only:focus-within { position: fixed; top: var(--s-2); left: var(--s-2); z-index: 60; width: auto; max-width: calc(100vw - 2 * var(--s-2)); height: auto; margin: 0; padding: 0 var(--s-3); overflow: visible; clip: auto; white-space: normal; background: var(--surface); border: var(--bw) solid var(--line); border-radius: var(--r-sm); }
 .tight main > section { padding-top: var(--s-1); }
 .tight main > section > :not(h2) { clear: right; } /* only a title's own lines run beside the folded header; everything else starts under it at full width */
 .tight .glance { margin-top: 0; }
@@ -345,7 +348,8 @@ main > section { padding-block: var(--s-3) var(--s-6); }
 .wave span:nth-child(4) { animation-delay: -0.75s; }
 .wave span:nth-child(5) { animation-delay: -0.45s; }
 @keyframes wave { 0%, 100% { transform: scaleY(0.35); } 50% { transform: scaleY(1); } }
-.loading-img { display: block; width: 5.5rem; max-height: 7.5rem; margin: var(--s-5) auto 0; object-fit: cover; object-position: top; border: var(--bw) solid var(--line); border-radius: var(--r-sm); background: #fff; }
+/* max-width: the thumbnail never makes its screen wider than a narrow window */
+.loading-img { display: block; width: 5.5rem; max-width: 100%; max-height: 7.5rem; margin: var(--s-5) auto 0; object-fit: cover; object-position: top; border: var(--bw) solid var(--line); border-radius: var(--r-sm); background: #fff; }
 
 /* ---- Result ---- */
 #result { padding-block: var(--s-2) 0; } /* the listening bar ends the screen */
@@ -402,11 +406,16 @@ main > section { padding-block: var(--s-3) var(--s-6); }
 
 /* listening bar: 다시 듣기 and 멈추기 side by side while both fit, one above the other when they do not.
    break-word: a button is never narrower than its longest word, so it wraps to its own row before a label breaks. */
-.actionbar { display: flex; flex-wrap: wrap; gap: var(--s-3); margin: var(--s-6) calc(-1 * var(--gutter)) 0; padding: var(--s-3) var(--gutter) max(var(--s-3), env(safe-area-inset-bottom)); border-top: var(--bw) solid var(--line); background: var(--bg); }
-.actionbar .btn { flex: 1 1 6.5rem; min-height: var(--tap-bar); padding-inline: var(--s-2); overflow-wrap: break-word; }
+.actionbar, .answerbar { display: flex; flex-wrap: wrap; gap: var(--s-3); margin: var(--s-6) calc(-1 * var(--gutter)) 0; padding: var(--s-3) var(--gutter) max(var(--s-3), env(safe-area-inset-bottom)); border-top: var(--bw) solid var(--line); background: var(--bg); }
+.actionbar .btn, .answerbar .btn { flex: 1 1 6.5rem; min-height: var(--tap-bar); padding-inline: var(--s-2); overflow-wrap: break-word; }
+/* the consent answers (own class: .actionbar stays the one listening bar); less padding and a word-wide 취소 keep one row, under a fifth of a small phone at the largest text */
+.answerbar { margin-top: var(--s-5); padding-block: var(--s-2) max(var(--s-2), env(safe-area-inset-bottom)); }
+.answerbar .btn-primary { flex-grow: 4; }
+.answerbar .btn-secondary { flex: 1 1 auto; }
+.answerbar + .stack { margin-top: var(--s-3); }
 /* app.js measures the bar and lets it stick only while it covers no more than a fifth of the screen; with large text
    on a small screen, in landscape or at high zoom it stays in the page, at the end of the result */
-.actionbar.is-stuck { position: sticky; bottom: 0; z-index: 5; }
+.answerbar.is-stuck, .actionbar.is-stuck { position: sticky; bottom: 0; z-index: 5; }
 
 /* ---- In-app camera: full-screen picture on black, one short line of guidance, shutter and cancel always at hand.
    The screen is always dark, so it carries its own values here: the token overrides the buttons follow, and the
@@ -417,7 +426,8 @@ main > section { padding-block: var(--s-3) var(--s-6); }
   --accent: #ffffff; --on-accent: #14171c; --danger: #ffa3a3; --warning: #ffd37a; --success: #93e2a8; --focus: #ffffff; --shadow: none;
   --cam-plate: rgba(0, 0, 0, 0.85); /* behind text over the picture */
   --cam-pad: min(var(--s-4), 4vw);
-  position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; overflow: hidden auto; background: var(--bg); color: var(--text);
+  /* overflow: auto first, for a browser that does not read two values (Safari before 16) */
+  position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; overflow: auto; overflow: hidden auto; background: var(--bg); color: var(--text);
 }
 :root[data-theme="dark"][data-contrast="more"] .camera { --accent: #ffd400; --on-accent: #000000; --focus: #ffd400; }
 .camera video, .camera canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
@@ -444,12 +454,19 @@ main > section { padding-block: var(--s-3) var(--s-6); }
    never taller than the window: a label that needs two lines there takes the room from its button's padding, and
    취소 stays whole. */
 .tight .camera { padding-block: 0; overflow: hidden; } /* no room to give away: the section padding goes, the buttons keep their own */
+/* one-value fallback for a browser that does not read two: the block still scrolls instead of running over the buttons */
+.tight .cam-top { overflow: auto; }
 .tight .cam-top { min-height: 0; overflow: hidden auto; }
 .tight .cam-hint { margin-block: var(--s-1) var(--s-2); padding-block: var(--s-1); font-size: var(--fs-body); }
 .tight .cam-denied { padding-block: 0 var(--s-2); }
 .tight .cam-actions { flex-wrap: nowrap; gap: var(--s-2); max-height: 100%; padding-block: var(--s-1); }
 .tight .cam-actions .btn, .tight #cam-shot { min-width: 0; min-height: var(--tap-sm); padding-inline: var(--s-2); font-size: var(--fs-body); }
 .tight .cam-denied .btn { min-height: var(--tap-sm); font-size: var(--fs-body); }
+/* a window lower than the smallest button: the button takes the height there is, so 취소 is never cut by the bottom edge (vh first, for a browser without dvh) */
+.tight .cam-actions .btn, .tight #cam-shot { min-height: min(var(--tap-sm), 100vh - 2 * var(--s-1)); min-height: min(var(--tap-sm), 100dvh - 2 * var(--s-1)); }
+/* no room outside the compact buttons (the window edge, the scrolling guidance block): the focus ring is drawn inside, in the color that shows on a filled button */
+.tight .camera .btn:focus-visible { outline-offset: -8px; }
+.tight .camera .btn-primary:focus-visible { outline-color: var(--on-accent); }
 
 /* ---- System settings ---- */
 /* 움직임 줄이기: the bars hold still and only their opacity breathes */

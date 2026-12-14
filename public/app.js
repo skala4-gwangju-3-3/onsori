@@ -712,7 +712,7 @@ setInterval(refreshToday, 60000); // a result left open over midnight
 //      "내일까지" are not among them: the mark moves up beside the label, in sight and read once. (A deadline that has
 //      passed is said by the first to-do, which this step is there to bring up.)
 // Measured unfolded first, so the answer does not depend on the last one.
-const bar = document.querySelector('.actionbar');
+const bars = [...document.querySelectorAll('.answerbar, .actionbar')]; // the listening bar of a result, and the two answers of the question before the first photo
 const WIDE = window.matchMedia('(min-width: 35.5em)'); // room for a date with its year on one line (568px at the default font size): a phone on its side; the same query as in style.css
 const firstScreen = () => ({ home: $('shoot'), loading: $('b-cancel'), consent: $('b-consent-yes'), result: $('actions').firstElementChild }[shown] || null);
 let foldWidth = 0;
@@ -738,7 +738,8 @@ function fitBar() {
     const wide = Math.max(0, ...[...v.querySelectorAll('.nb')].map((part) => part.offsetWidth)), room = v.closest('.tile').clientWidth;
     if (wide > room) v.style.fontSize = `calc(var(--fs-value) * ${Math.floor(room / wide * 100) / 100})`;
   });
-  const h = bar.offsetHeight; // 0 while the result screen is hidden
+  const bar = bars.find((b) => b.getClientRects().length) || bars[0]; // the bar of the screen in front
+  const h = bar.offsetHeight; // 0 while no screen with a bar is in front
   const stick = h > 0 && h <= window.innerHeight / 5;
   bar.classList.toggle('is-stuck', stick);
   page.style.setProperty('--bar-space', stick ? `${h}px` : '0px');
@@ -750,6 +751,7 @@ function fitBar() {
   foldWidth = window.innerWidth;
   fold(0);
   if (!camera.hidden) { cam.tight = camera.scrollHeight > camera.clientHeight; fold(cam.tight ? 1 : 0); return; }
+  if (stick && bar.contains(key)) return; // the button this screen is for rides in the bar at the bottom edge: in view wherever the page is
   const room = window.innerHeight - (stick ? h : 0);
   const fits = (part) => !part || !part.getClientRects().length || part.getBoundingClientRect().bottom + window.scrollY <= room + 0.5;
   if (fits(key)) return;
@@ -768,7 +770,7 @@ function fitBar() {
 window.addEventListener('resize', fitBar);
 // Anything else that changes how much room the text takes (a guidance line that wraps, the browser's own font size):
 // measured again on the next frame, never inside the observer's own delivery, where a change of layout would loop.
-if ('ResizeObserver' in window) { const ro = new ResizeObserver(() => requestAnimationFrame(fitBar)); [bar, $('main'), $('cam-hint')].forEach((box) => ro.observe(box)); }
+if ('ResizeObserver' in window) { const ro = new ResizeObserver(() => requestAnimationFrame(fitBar)); [...bars, $('main'), $('cam-hint')].forEach((box) => ro.observe(box)); }
 
 function ics(d) {
   const ymd = d.due.date.replace(/-/g, '');
