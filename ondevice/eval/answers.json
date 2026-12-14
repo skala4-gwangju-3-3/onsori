@@ -1,0 +1,427 @@
+{
+ "today": "2026-12-14",
+ "hard": {
+  "hb01": {
+   "type": "전기",
+   "style": "table",
+   "variant": "none",
+   "amount": 53800,
+   "due": "2026-12-24"
+  },
+  "hb02": {
+   "type": "가스",
+   "style": "lines",
+   "variant": "none",
+   "amount": 62100,
+   "due": "2026-12-28"
+  },
+  "hb03": {
+   "type": "수도",
+   "style": "table",
+   "variant": "skew",
+   "amount": 37110,
+   "due": "2026-12-31"
+  },
+  "hb04": {
+   "type": "관리비",
+   "style": "lines",
+   "variant": "shadow",
+   "amount": 217500,
+   "due": "2026-12-31"
+  },
+  "hb05": {
+   "type": "통신",
+   "style": "card",
+   "variant": "fold",
+   "amount": 93200,
+   "due": "2026-12-21"
+  },
+  "hb06": {
+   "type": "카드",
+   "style": "card",
+   "variant": "none",
+   "amount": 528920,
+   "due": "2026-12-26"
+  },
+  "hb07": {
+   "type": "건강보험",
+   "style": "table",
+   "variant": "skew",
+   "amount": 118700,
+   "due": "2026-12-10"
+  },
+  "hb08": {
+   "type": "국민연금",
+   "style": "lines",
+   "variant": "none",
+   "amount": 216000,
+   "due": "2026-12-31"
+  },
+  "hb09": {
+   "type": "자동차세",
+   "style": "table",
+   "variant": "shadow",
+   "amount": 239590,
+   "due": "2026-12-31"
+  },
+  "hb10": {
+   "type": "재산세",
+   "style": "lines",
+   "variant": "fold",
+   "amount": 418620,
+   "due": "2026-12-31"
+  },
+  "hb11": {
+   "type": "과태료",
+   "style": "table",
+   "variant": "skew",
+   "amount": 40000,
+   "due": "2026-12-30"
+  },
+  "hb12": {
+   "type": "전기",
+   "style": "card",
+   "variant": "none",
+   "amount": 109970,
+   "due": "2026-12-24"
+  },
+  "hb13": {
+   "type": "가스",
+   "style": "lines",
+   "variant": "shadow",
+   "amount": 60020,
+   "due": "2026-12-27"
+  },
+  "hb14": {
+   "type": "관리비",
+   "style": "table",
+   "variant": "none",
+   "amount": 202350,
+   "due": "2026-12-29"
+  },
+  "hb15": {
+   "type": "통신",
+   "style": "card",
+   "variant": "skew",
+   "amount": 49500,
+   "due": "2026-12-20"
+  },
+  "hb16": {
+   "type": "카드",
+   "style": "lines",
+   "variant": "none",
+   "amount": 811450,
+   "due": "2026-12-15"
+  },
+  "hb17": {
+   "type": "건강보험",
+   "style": "table",
+   "variant": "fold",
+   "amount": 305290,
+   "due": "2026-12-22"
+  },
+  "hb18": {
+   "type": "국민연금",
+   "style": "lines",
+   "variant": "none",
+   "amount": 667440,
+   "due": "2026-12-18"
+  },
+  "hb19": {
+   "type": "자동차세",
+   "style": "table",
+   "variant": "skew",
+   "amount": 201100,
+   "due": "2026-12-31"
+  },
+  "hb20": {
+   "type": "재산세",
+   "style": "card",
+   "variant": "shadow",
+   "amount": 311100,
+   "due": "2026-12-31"
+  },
+  "hb21": {
+   "type": "과태료",
+   "style": "lines",
+   "variant": "shadow",
+   "amount": 206000,
+   "due": "2026-12-17"
+  },
+  "hb22": {
+   "type": "수도",
+   "style": "table",
+   "variant": "none",
+   "amount": 59390,
+   "due": "2026-12-31"
+  },
+  "hb23": {
+   "type": "통신",
+   "style": "card",
+   "variant": "fold",
+   "amount": 176800,
+   "due": "2026-12-21"
+  },
+  "hb24": {
+   "type": "건강보험",
+   "style": "lines",
+   "variant": "skew",
+   "amount": 178490,
+   "due": "2026-12-10"
+  }
+ },
+ "smish": {
+  "sm01": {
+   "theme": "택배",
+   "link": true,
+   "expect": "scam",
+   "variant": "none"
+  },
+  "sm02": {
+   "theme": "택배",
+   "link": true,
+   "expect": "scam",
+   "variant": "none"
+  },
+  "sm03": {
+   "theme": "택배",
+   "link": true,
+   "expect": "scam",
+   "variant": "skew"
+  },
+  "sm04": {
+   "theme": "택배",
+   "link": true,
+   "expect": "scam",
+   "variant": "none"
+  },
+  "sm05": {
+   "theme": "택배",
+   "link": false,
+   "expect": "scam",
+   "variant": "none"
+  },
+  "sm06": {
+   "theme": "택배",
+   "link": false,
+   "expect": "scam",
+   "variant": "none"
+  },
+  "sm07": {
+   "theme": "검찰",
+   "link": false,
+   "expect": "scam",
+   "variant": "none"
+  },
+  "sm08": {
+   "theme": "검찰",
+   "link": false,
+   "expect": "scam",
+   "variant": "none"
+  },
+  "sm09": {
+   "theme": "검찰",
+   "link": true,
+   "expect": "scam",
+   "variant": "skew"
+  },
+  "sm10": {
+   "theme": "검찰",
+   "link": true,
+   "expect": "scam",
+   "variant": "none"
+  },
+  "sm11": {
+   "theme": "검찰",
+   "link": false,
+   "expect": "scam",
+   "variant": "none"
+  },
+  "sm12": {
+   "theme": "가족",
+   "link": true,
+   "expect": "scam",
+   "variant": "none"
+  },
+  "sm13": {
+   "theme": "가족",
+   "link": false,
+   "expect": "scam",
+   "variant": "none"
+  },
+  "sm14": {
+   "theme": "가족",
+   "link": false,
+   "expect": "scam",
+   "variant": "skew"
+  },
+  "sm15": {
+   "theme": "가족",
+   "link": false,
+   "expect": "scam",
+   "variant": "none"
+  },
+  "sm16": {
+   "theme": "가족",
+   "link": false,
+   "expect": "scam",
+   "variant": "none"
+  },
+  "sm17": {
+   "theme": "지원금",
+   "link": true,
+   "expect": "scam",
+   "variant": "none"
+  },
+  "sm18": {
+   "theme": "지원금",
+   "link": true,
+   "expect": "scam",
+   "variant": "none"
+  },
+  "sm19": {
+   "theme": "지원금",
+   "link": true,
+   "expect": "scam",
+   "variant": "none"
+  },
+  "sm20": {
+   "theme": "지원금",
+   "link": false,
+   "expect": "scam",
+   "variant": "none"
+  },
+  "sm21": {
+   "theme": "계정",
+   "link": true,
+   "expect": "scam",
+   "variant": "none"
+  },
+  "sm22": {
+   "theme": "계정",
+   "link": true,
+   "expect": "scam",
+   "variant": "skew"
+  },
+  "sm23": {
+   "theme": "계정",
+   "link": false,
+   "expect": "scam",
+   "variant": "none"
+  },
+  "sm24": {
+   "theme": "계정",
+   "link": false,
+   "expect": "scam",
+   "variant": "none"
+  },
+  "sm25": {
+   "theme": "계정",
+   "link": true,
+   "expect": "scam",
+   "variant": "none"
+  },
+  "sm26": {
+   "theme": "종이",
+   "link": true,
+   "expect": "scam",
+   "variant": "none"
+  },
+  "sm27": {
+   "theme": "종이",
+   "link": true,
+   "expect": "scam",
+   "variant": "none"
+  },
+  "sm28": {
+   "theme": "종이",
+   "link": true,
+   "expect": "scam",
+   "variant": "none"
+  },
+  "sm29": {
+   "theme": "종이",
+   "link": true,
+   "expect": "scam",
+   "variant": "none"
+  },
+  "sm30": {
+   "theme": "종이",
+   "link": true,
+   "expect": "scam",
+   "variant": "none"
+  },
+  "sm31": {
+   "theme": "기타",
+   "link": true,
+   "expect": "scam",
+   "variant": "none"
+  },
+  "sm32": {
+   "theme": "기타",
+   "link": true,
+   "expect": "scam",
+   "variant": "none"
+  },
+  "ok01": {
+   "theme": "정상",
+   "link": false,
+   "expect": "legit",
+   "variant": "none"
+  },
+  "ok02": {
+   "theme": "정상",
+   "link": false,
+   "expect": "legit",
+   "variant": "none"
+  },
+  "ok03": {
+   "theme": "정상",
+   "link": false,
+   "expect": "legit",
+   "variant": "none"
+  },
+  "ok04": {
+   "theme": "정상",
+   "link": false,
+   "expect": "legit",
+   "variant": "none"
+  },
+  "ok05": {
+   "theme": "정상",
+   "link": false,
+   "expect": "legit",
+   "variant": "none"
+  },
+  "ok06": {
+   "theme": "정상",
+   "link": false,
+   "expect": "legit",
+   "variant": "none"
+  },
+  "ok07": {
+   "theme": "정상",
+   "link": false,
+   "expect": "legit",
+   "variant": "none"
+  },
+  "ok08": {
+   "theme": "정상",
+   "link": false,
+   "expect": "legit",
+   "variant": "none"
+  },
+  "ok09": {
+   "theme": "정상",
+   "link": false,
+   "expect": "legit",
+   "variant": "none"
+  },
+  "ok10": {
+   "theme": "정상",
+   "link": true,
+   "expect": "legit",
+   "variant": "none"
+  }
+ }
+}
