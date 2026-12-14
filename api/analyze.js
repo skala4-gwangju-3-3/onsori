@@ -165,7 +165,7 @@ const BARE_DATE = /(?<!\d)20(\d{2})( ?)(0[1-9]|1[0-2])\2(0[1-9]|[12]\d|3[01])(?!
 // come first), 까지, a bracket that does not hold a number ("(금)", "(고객번호 …)"), a time ("18시", "18:00"), or
 // after a space a word of two or more syllables ("입니다", "원주시청"); a lone syllable after a space (" 원") or any
 // letter closed up to the digits ("호", "번", "원본", "개월") reads as part of the number.
-// Known limit: a two-syllable counter after a space ("20270115 회차") still passes; add it here if one turns up.
+// Known limit: a two-syllable counter after a space ("20270115 회차", "20270115 개월", "20270115 차수") still passes; add it here if one turns up.
 const DATE_END = /^(?:까지|[.,]?[ \t]*(?:$|[\r\n)])|[ \t]*\((?![ \t]*\d)|[ \t]+\d{1,2}(?::\d{2}|[ \t]*시)|[.,]?(?:[ \t]*[/·|-])?[ \t]+[가-힣]{2})/;
 export function quoteDates(quote) {
   if (!quote) return [];
@@ -328,7 +328,8 @@ const MOBILE = /^(?:0|82)1[016-9]\d{7,8}$/;
 // Why: a staff word anywhere after the label let "담당의", "배상담보", "상담일" or an earlier field pass as staff
 // (each \s* follows a required mark, so a long run of spaces has one way to split: linear time)
 // Why: staff are also named by job title ("담당 설계사 김철수", "담당 김철수 주무관") or with the name in brackets
-// ("담당자(김철수)"), and 상담문의 is the desk's own line; 설계사 and 주무관 never name the addressee, so they count alone
+// ("담당자(김철수)"), and 상담문의 is the desk's own line; 설계사 and 주무관 count alone as the institution's own staff.
+// Known limit: that also means a titled recipient ("받는 분 김철수 주무관 010-…") keeps the recipient's mobile as a call candidate.
 const TITLE = '(?:설계사|주무관|간호사|상담사|매니저|기사|팀장|과장|대리|주임|직원)';
 const STAFF_LABEL = new RegExp(String.raw`(?:(?<!부)담당(?:자|관)?|상담(?:원|실|센터|사|문의)?|집배원|배송기사|택배기사|설계사|주무관)(?![가-힣])`
   + String.raw`\s*(?::\s*)?(?:${TITLE}\s*)?(?:\(\s*[가-힣*]{2,4}\s*\)\s*|[가-힣*]{2,4}\s*)?(?:${TITLE}\s*)?(?:(?:연락처|휴대폰|휴대전화|전화)\s*)?(?:[:(]\s*)?$`);
