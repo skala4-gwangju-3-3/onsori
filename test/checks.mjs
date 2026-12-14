@@ -1739,7 +1739,7 @@ console.log('odd answer checks ok');
   const { default: handler, mask: mk, assemble: as } = await import('../api/analyze.js');
   const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
 
-  // P1. a voice on the device before a network voice (that one sends every sentence to its maker's server)
+  // 1. a voice on the device before a network voice (that one sends every sentence to its maker's server)
   const net = { name: 'Google 한국어', lang: 'ko-KR', localService: false }, dev = { name: 'Yuna', lang: 'ko-KR', localService: true };
   assert.equal(C.pickVoice([net, dev]), dev);
   assert.equal(C.pickVoice([{ name: 'Microsoft SunHi Online (Natural) - Korean', lang: 'ko-KR', localService: false }, { name: 'Microsoft Heami - Korean', lang: 'ko-KR', localService: true }]).name, 'Microsoft Heami - Korean');
@@ -1749,7 +1749,7 @@ console.log('odd answer checks ok');
   assert.match(js, /koVoice = core \? core\.pickVoice\(speechSynthesis\.getVoices\(\)\) : null/);
   assert.doesNotMatch(js, /VOICE_PREFER/); // one list, in core.js
 
-  // P2. requests: only the app's JSON is read, a refused one costs no quota, a broken body is a 400, logs stay bare
+  // 2. requests: only the app's JSON is read, a refused one costs no quota, a broken body is a 400, logs stay bare
   const realFetch = globalThis.fetch, env = process.env.ANTHROPIC_API_KEY, realLog = console.log;
   process.env.ANTHROPIC_API_KEY = 'test-placeholder';
   const f = (value, quote = null, confidence = 'high') => ({ value, evidence_quote: quote, confidence });
@@ -1788,13 +1788,13 @@ console.log('odd answer checks ok');
   assert.ok(logged.length > 0);
   for (const l of logged) assert.deepEqual(Object.keys(JSON.parse(l)).filter((k) => !['status', 'ms', 'reason'].includes(k)), []);
 
-  // P3. a scam level outside the three counts as risk: no call, a warning, no sentence that names a number
+  // 3. a scam level outside the three counts as risk: no call, a warning, no sentence that names a number
   const odd = as({ ...answer, scam_risk: { level: 'none', reasons: [] }, actions: ['070-0000-1234로 전화하세요.'] }, null, '2026-11-23');
   assert.deepEqual([odd.scam.level, odd.phone, odd.actions], ['medium', null, []]); assert.ok(odd.scam.advice);
   assert.equal(as(answer, null, '2026-11-23').scam.level, 'low');
   assert.equal(as({ ...answer, scam_risk: { level: 'none', reasons: [], signals: ['short_url'] } }, null, '2026-11-23').scam.level, 'high'); // a signal still lifts it
 
-  // P4. masking: resident numbers with a dot or other dash, after a letter, part starred
+  // 4. masking: resident numbers with a dot or other dash, after a letter, part starred
   assert.equal(mk('991231.1234567 / 991231‐1234567 / 991231−1234567'), '991231-******* / 991231-******* / 991231-*******');
   assert.equal(mk('ID991231-1234567'), 'ID991231-*******');
   assert.equal(mk('991231-12345**'), '991231-*******');
@@ -1813,7 +1813,7 @@ console.log('odd answer checks ok');
   assert.equal(mk('문의 02)123-4567, 02-123-4567', '02-123-4567'), '문의 02)123-4567, 02-123-4567'); // the verified contact in either shape
   assert.equal(mk('담당 010-1234-5678', '1600-0000'), '담당 ***-****-5678');
 
-  // P5. calendar file: a lone CR becomes \n too, so it cannot start a property line of its own
+  // 5. calendar file: a lone CR becomes \n too, so it cannot start a property line of its own
   const esc = new Function(`return ${js.match(/const esc = ([^\n]+);\n/)[1]}`)();
   assert.equal(esc('a\rX-INJECTED:1\r\nb\nc'), 'a\\nX-INJECTED:1\\nb\\nc');
 }
@@ -1853,7 +1853,7 @@ console.log('privacy checks ok');
 }
 console.log('clipping checks ok');
 
-// ---- after the v2 review: screen kept on and resumed reading, shield on switches, scam help, paid numbers, privacy ----
+// ---- screen kept on and resumed reading, shield on switches, scam help, paid numbers, privacy ----
 {
   const { readFileSync, existsSync } = await import('node:fs');
   const read = (f) => readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8');
@@ -1940,9 +1940,9 @@ console.log('clipping checks ok');
   assert.match(fn('openSettings'), /\$\('consent-state'\)\.textContent = sendAgreed \?/); // never a stale line after agreeing again
   assert.match(js, /\$\('b-consent-reset'\)\.addEventListener\('click', \(\) => \{\s*sendAgreed = false;\s*try \{ store\.removeItem\('onsori\.send'\); \}/);
 }
-console.log('v2 review checks ok');
+console.log('screen-keep, shield, scam help and privacy checks ok');
 
-// ---- after the real-AI QA: why a warning, scam level by demand not topic, report numbers first, date shapes,
+// ---- checks added after trying the real model on sample documents: why a warning, scam level by demand not topic, report numbers first, date shapes,
 // photo size, a recipient's phone, a long wait and a refused request ----
 {
   const { readFileSync } = await import('node:fs');
@@ -1958,7 +1958,7 @@ console.log('v2 review checks ok');
     image_quality: { ok: true, problem: null, retake_hint: null }, contains_sensitive: [], inquiry_message: 'm', ...o,
   });
 
-  // Q1. the signal names the model saw come back (known names only, once each), also under scam risk; its words do not
+  // 1. the signal names the model saw come back (known names only, once each), also under scam risk; its words do not
   const sig = assemble(model({ scam_risk: { level: 'low', reasons: ['모델글 58,320원'], signals: ['money_request', 'message_link', 'toString', 'bogus', 'money_request'] } }), null, T);
   assert.equal(sig.scam.level, 'high');
   assert.deepEqual(sig.scam.signals, ['money_request', 'message_link'], 'Q1 signal names in the answer');
@@ -1968,7 +1968,7 @@ console.log('v2 review checks ok');
   assert.deepEqual(assemble(model({ scam_risk: { level: 'low', reasons: [] } }), null, T).scam.signals, []); // an older answer without signals
   assert.deepEqual(assemble(model({ kind: 'none' }), null, T).scam.signals, []); // not a document
 
-  // Q2. the page says why in its own fixed words, in a fixed order, right after the title; nothing for an unknown name
+  // 2. the page says why in its own fixed words, in a fixed order, right after the title; nothing for an unknown name
   const v = C.view(sig), s = C.speech(sig);
   assert.deepEqual(v.scam.why, [C.WHY.message_link, C.WHY.money_request], 'Q2 why lines from the signal names');
   assert.equal(v.scam.lead, `${C.WHY.message_link} ${C.WHY.money_request} 금액과 기한은 알려 드리지 않아요.`);
@@ -1984,7 +1984,7 @@ console.log('v2 review checks ok');
   assert.deepEqual(C.view({ status: 'ok', doc_type: '기타', due: {}, amount: {}, scam: { level: 'high', signals: 'money_request', reasons: [] } }).scam.why, [C.SAFE.high.like]);
   assert.match(fn('draw'), /\$\('scam-advice'\)\.textContent = v\.scam\.lead;/); // shown in the warning box
 
-  // Q3. the prompt judges a scam by what a text asks the reader to do, not by its topic, and names what is not a signal
+  // 3. the prompt judges a scam by what a text asks the reader to do, not by its topic, and names what is not a signal
   // (what the model makes of it is checked with the real AI: web_fix/RECHECK.md)
   for (const w of ['주제가 아니라 사진이 무엇을 하라고 하는지로 판단합니다', '링크로 결제·개인정보·인증번호를 넣게 하면 high',
     '이야기를 하며 링크를 누르게 하는 문자도 high', '큰 불이익이나 해외 결제 승인·카드 발급처럼 모르는 거래를 알리면서 적힌 번호로 연락하게 하면, 이유(문의·확인·취소·재배송)와 상관없이 high',
@@ -1995,11 +1995,11 @@ console.log('v2 review checks ok');
   }
   assert.ok(!src.includes('부고·청첩장·지원금 링크, 해외 결제 승인을 확인하라는 전화번호, 짧은 기한으로 재촉하는 내용도 high'), 'the topic-only rule is gone');
 
-  // Q4. the report numbers sit right under the warning, before the retake box and the to-dos (on the first screen)
+  // 4. the report numbers sit right under the warning, before the retake box and the to-dos (on the first screen)
   const at = (id) => html.indexOf(`id="${id}"`);
   assert.ok(at('scam') > 0 && at('scam') < at('scam-help') && at('scam-help') < at('retake') && at('retake') < at('actions'), `order ${[at('scam'), at('scam-help'), at('retake'), at('actions')]}`);
 
-  // Q5. dates printed spaced, run together, with 年月日 or in English are read; nothing that is not a date
+  // 5. dates printed spaced, run together, with 年月日 or in English are read; nothing that is not a date
   for (const [iso, quote] of [['2027-01-20', '납부기한 2027 01 20'], ['2027-01-15', '납기일 20270115'], ['2027-02-28', '납기일 20270228'],
     ['2027-01-25', '納期限 (납기) 2027年1月25日'], ['2027-01-31', 'お支払期限 2027年1月31日'], ['2027-01-30', 'Due date: January 30, 2027'],
     ['2027-02-10', 'Payment due 10 February 2027'], ['2027-03-05', 'Due Mar. 5, 2027'], ['2027-09-01', '1st Sept 2027']]) {
@@ -2023,7 +2023,7 @@ console.log('v2 review checks ok');
     scam_risk: { level: 'low', reasons: [], signals: [] } }), null, T);
   assert.deepEqual([spaced.status, spaced.due.date, spaced.due.dday], ['ok', '2027-01-20', 37]);
 
-  // Q6. the photo sent: short side at most 1200 px, long side at most 4000 px, never enlarged
+  // 6. the photo sent: short side at most 1200 px, long side at most 4000 px, never enlarged
   for (const [w, h, out] of [[4032, 3024, [1600, 1200]], [3024, 4032, [1200, 1600]], [1080, 12000, [360, 4000]], [1080, 6000, [720, 4000]],
     [1170, 2532, [1170, 2532]], [800, 600, [800, 600]], [5000, 5000, [1200, 1200]], [12000, 1080, [4000, 360]]]) {
     assert.deepEqual(Object.values(C.photoSize(w, h)), out, `${w}x${h}`);
@@ -2036,7 +2036,7 @@ console.log('v2 review checks ok');
   assert.equal(res.code, 400, 'empty image');
   assert.ok(!/1600 \/ Math\.max/.test(js), 'no other sizing rule left');
 
-  // Q7. a phone printed as the recipient's (parcel label) is never the inquiry line; a toll-free 수신자 부담 line still is
+  // 7. a phone printed as the recipient's (parcel label) is never the inquiry line; a toll-free 수신자 부담 line still is
   for (const q of ['받는 분 홍길동 / 연락처 010-2345-6789', '받는분 010-2345-6789', '수취인 연락처 010-2345-6789', '수령인: 010-2345-6789', '받는 사람 010-2345-6789',
     '받 는 분 010-2345-6789', '수 취 인 : 홍길동 (010-2345-6789)', '환자명 홍길동 연락처 010-2345-6789', '납세자 휴대폰 010-2345-6789', '가입자명 홍길동 휴대전화 010-2345-6789',
     '받는 분: 남궁민수 연락처 010-2345-6789', '받는 분 홍*동 TEL 010-2345-6789', '받는 분 홍길동 주소 가상시 샘물구 12 연락처 010-2345-6789', '받으시는 분 010-2345-6789',
@@ -2057,7 +2057,7 @@ console.log('v2 review checks ok');
   assert.equal(label.phone, null);
   assert.ok(!JSON.stringify(label).includes('010-2345-6789') && !C.digits(label).includes('육 칠 팔 구, '), JSON.stringify(label));
 
-  // Q8. the waiting screen: words at 8, 20 and 40 s (the last mark passed, once), and "longer than usual" from 20 s
+  // 8. the waiting screen: words at 8, 20 and 40 s (the last mark passed, once), and "longer than usual" from 20 s
   assert.equal(C.waitText(5), '5초 지났어요. 보통 10초쯤 걸려요.');
   assert.equal(C.waitText(25), '25초 지났어요. 평소보다 오래 걸리고 있어요.');
   const said = [];
@@ -2068,14 +2068,14 @@ console.log('v2 review checks ok');
   assert.equal(C.texts(false).elapsed, C.waitText);
   assert.match(fn('showLoading'), /const say = core\.nudge\(shownSec, sec\);\s*shownSec = sec;\s*\$\('elapsed'\)\.textContent = T\.elapsed\(sec\);[^\n]*\s*if \(say\) tell\(say\);/);
 
-  // Q9. a refused request (429) is not followed by "다시 해 보기 버튼을 누르면 ... 다시 읽어요": the server's line says when
+  // 9. a refused request (429) is not followed by "다시 해 보기 버튼을 누르면 ... 다시 읽어요": the server's line says when
   assert.match(fn('analyze'), /throw told\(msg, r\.status === 429\);/);
   assert.match(fn('loadingError'), /const next = later \? '' : lastBlob \?/);
   assert.match(fn('analyze'), /loadingError\(core\.failText\([^\n]*\), !!e\.later\);/);
 }
-console.log('real-AI QA checks ok');
+console.log('checks added after trying the real model ok');
 
-// ---- after the final review: a cut-off warning starts over, the camera closes itself, a recipient's phone ----
+// ---- checks added after an independent review of the web version: a cut-off warning starts over, the camera closes itself, a recipient's phone ----
 {
   const { readFileSync } = await import('node:fs');
   const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
@@ -2118,9 +2118,9 @@ console.log('real-AI QA checks ok');
     assert.equal(verifiedPhone(p, q), p, q);
   }
 }
-console.log('final review checks ok');
+console.log('cut-off warning, camera close and recipient phone checks ok');
 
-// ---- after the second final review: staff words that are not the number's own label, numbers that only look like
+// ---- checks added after the next independent review (date and phone-number matching): staff words that are not the number's own label, numbers that only look like
 // a due date, the notice after a camera refusal ----
 {
   const { readFileSync } = await import('node:fs');
@@ -2161,9 +2161,9 @@ console.log('final review checks ok');
   // S4. the two-minute close after a refusal names the notice, not a camera that never opened; read before closing
   assert.match(fn('cameraTimedOut'), /const refused = !\$\('cam-denied'\)\.hidden;[^\n]*\n\s*cancelCamera\(\);\s*confirmMsg\(refused \? '카메라를 열 수 없다는 안내를 2분 동안 띄워 두어서 닫았어요\. 다시 눌러 주세요\.' :/);
 }
-console.log('second final review checks ok');
+console.log('staff word, date-lookalike and camera refusal checks ok');
 
-// ---- after the third review: a run after a due label counts only when what follows closes it, more labels that
+// ---- checks added after the review after that (the rest of the date matching, recipient labels, design notes): a run after a due label counts only when what follows closes it, more labels that
 // name the addressee, the institution's person named by job title ----
 {
   const T = '2026-12-15';
@@ -2202,4 +2202,4 @@ console.log('second final review checks ok');
   }
   for (const word of ['설계사', '담당자 (', '보호자']) fast(word, () => verifiedPhone(P, `수취인 홍길동 ${word}${' '.repeat(20000)}x ${P}`));
 }
-console.log('third review checks ok');
+console.log('date run end, recipient label and job title checks ok');
