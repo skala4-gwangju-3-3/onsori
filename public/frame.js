@@ -5,14 +5,16 @@
   const STRIP = 3; // px band along each border checked for paper (a cut side)
   const STRIP_SHARE = 0.12; // share of paper-like pixels in a band that means the sheet runs off that side
   const NEAR_SIDE = 0.7; // the sheet's longer side below this share of the frame: move closer
-  // full-resolution center crop: min(horizontal, vertical) gradient variance below this is blurred or shaken
-  // Fake-camera calibration (center crop, after a 3x3 average): sharp 159-241; Gaussian blur 2 -> 20-47, 3 -> 8-20,
-  // 4 -> 4-10, 4 + noise 8/15/25 -> 6-15. 60 keeps a clear margin under the sharp frames.
-  const SHARP_MIN = 60;
+  // full-resolution center crop: min(horizontal, vertical) gradient variance, scaled to paper at PAPER_REF, below this
+  // is blurred or shaken. Synthetic frames (audit, fake camera): sharp A4 64, small print 37; defocus sigma 2.2 -> 20, a
+  // blank middle 18; test/checks.mjs blur 4 + noise 15 -> 28. The old 60, unscaled, held back sharp A4 (54) and small
+  // print (31). Real-camera values are unknown, so a phone held still is shot after two seconds anyway (readyToShoot).
+  const SHARP_MIN = 30;
+  const PAPER_REF = 230; // paper brightness of the frames those numbers come from
 
   const HINTS = {
     dark: '너무 어두워요. 밝은 곳으로 옮겨 주세요',
-    none: '서류가 보이지 않아요. 휴대폰을 서류 위로 가져가 주세요',
+    none: '서류를 찾지 못했어요. 휴대폰을 서류 위로 가져가 주세요', // "not found", not "not there": a white sheet on a white desk is there
     far: '조금 멀리 들어 주세요',
     near: '조금 더 가까이 가져가 주세요',
     blur: '흔들렸어요. 잠시 멈춰 주세요',
@@ -67,6 +69,7 @@
     for (const v of L) mean += v;
     mean /= n;
     const base = { brightness: Math.round(mean), box: null, boxPx: null };
+    const fills = { ...base, state: 'far', hint: HINTS.far, box: { x: 0, y: 0, w: 1, h: 1 }, boxPx: { x0: 0, x1: w - 1, y0: 0, y1: h - 1 } }; // the sheet fills the view
     if (mean < DARK_MEAN) return { ...base, state: 'dark', hint: HINTS.dark };
 
     let t = otsu(L);
@@ -80,9 +83,7 @@
       const t2 = otsu(bright);
       let a0 = 0, b0 = 0, a1 = 0, b1 = 0;
       for (const v of bright) if (v > t2) { a1 += v; b1++; } else { a0 += v; b0++; }
-      if (!b0 || !b1 || a1 / b1 - a0 / b0 < 12) {
-        return { ...base, state: 'far', hint: HINTS.far, box: { x: 0, y: 0, w: 1, h: 1 }, boxPx: { x0: 0, x1: w - 1, y0: 0, y1: h - 1 } };
-      }
+      if (!b0 || !b1 || a1 / b1 - a0 / b0 < 12) return fills;
       t = t2;
       c1 = L.filter((v) => v > t).length;
     }
@@ -104,7 +105,8 @@
     const { x0, x1, y0, y1, fill } = boxOf();
     const box = { x: x0 / w, y: y0 / h, w: (x1 - x0 + 1) / w, h: (y1 - y0 + 1) / h };
     const boxPx = { x0, x1, y0, y1 };
-    if (fill < 0.45) return { ...base, box, boxPx, state: 'none', hint: HINTS.none }; // scattered highlights, not a sheet
+    // scattered marks, not a sheet: highlights on a dark desk, or print on a page that runs past every border (too close)
+    if (fill < 0.45) return deskBright ? fills : { ...base, box, boxPx, state: 'none', hint: HINTS.none };
 
     // a sheet carries print: no ink inside the box means glare or a blank surface
     const inside = [];
@@ -117,6 +119,7 @@
       const v = L[y * w + x];
       if (Math.abs(v - paperMed) > 60 && isPaperClass(L[(y - 2) * w + x]) && isPaperClass(L[(y + 2) * w + x]) && !isPaperClass(v) === !deskBright) ink++;
     }
+    // not "farther" here: a solid dark thing without print on a bright desk (a phone, a wallet) is not a page seen close
     if (!area || ink / area < 0.005) return { ...base, box, boxPx, state: 'none', hint: HINTS.none };
 
     // cut sides: paper-like pixels in a 3 px border band, tolerant to shadow and fingers (desk median +/- 25)
@@ -133,12 +136,14 @@
     if ((side.left && side.right) || (side.top && side.bottom)) return { ...base, box, boxPx, state: 'far', hint: HINTS.far };
     if (side.left || side.right || side.top || side.bottom) return { ...base, box, boxPx, state: 'cut', dir: side, hint: moveHint(side) };
     if (Math.max(box.w, box.h) < NEAR_SIDE) return { ...base, box, boxPx, state: 'near', hint: HINTS.near };
-    return { ...base, box, boxPx, state: 'ok', hint: HINTS.ok };
+    return { ...base, box, boxPx, state: 'ok', hint: HINTS.ok, paper: paperMed };
   }
 
   // sharpness of a full-resolution center crop: the weaker of horizontal and vertical gradient variance,
-  // so a sideways shake (sharp vertically, smeared horizontally) still counts as blurred
-  function sharpness(data, w, h) {
+  // so a sideways shake (sharp vertically, smeared horizontally) still counts as blurred.
+  // paper: the sheet's brightness (analyzeFrame). Edge strength grows with the square of contrast, so a page in a dim
+  // room, or one the camera exposes gray, is measured as if it were as bright as PAPER_REF.
+  function sharpness(data, w, h, paper = PAPER_REF) {
     // a 3x3 average first: sensor noise mostly cancels, printed strokes several pixels wide keep their edges
     const raw = luma(data, w * h), L = new Float32Array(w * h);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -156,17 +161,18 @@
       if (y + 1 < h) { const g = L[i + w] - L[i]; sy += g; sy2 += g * g; ny++; }
     }
     const vx = nx ? sx2 / nx - (sx / nx) ** 2 : 0, vy = ny ? sy2 / ny - (sy / ny) ** 2 : 0;
-    return Math.round(Math.min(vx, vy));
+    return Math.round(Math.min(vx, vy) * (PAPER_REF / Math.min(PAPER_REF, Math.max(80, paper))) ** 2);
   }
 
-  // shoot only after four good frames in a row whose sheet box moved 2 px or less (in the small frame)
+  // Shoot after four good frames in a row whose sheet box moved 2 px or less (in the small frame), about one second.
+  // Nobody waits forever: also after eight (two seconds) all good from a drifting hand, or good or soft from a phone
+  // held still (4 px), since small print, a blank middle or glare can read as soft; the reading decides then.
   function readyToShoot(history) {
-    const last = history.slice(-4);
-    if (last.length < 4 || last.some((r) => r.state !== 'ok' || !r.boxPx)) return false;
-    return ['x0', 'x1', 'y0', 'y1'].every((k) => {
-      const v = last.map((r) => r.boxPx[k]);
-      return Math.max(...v) - Math.min(...v) <= 2;
-    });
+    const moved = (rs) => Math.max(...['x0', 'x1', 'y0', 'y1'].map((k) => { const v = rs.map((r) => r.boxPx[k]); return Math.max(...v) - Math.min(...v); }));
+    const all = (rs, n, states) => rs.length === n && rs.every((r) => states.includes(r.state) && r.boxPx);
+    const last = history.slice(-4), long = history.slice(-8);
+    if (all(last, 4, ['ok']) && moved(last) <= 2) return true;
+    return all(long, 8, ['ok']) || (all(long, 8, ['ok', 'blur']) && moved(long) <= 4);
   }
 
   // What "사진 찍기" does: the in-app camera; with no getUserMedia, the file input right away (still inside the tap);

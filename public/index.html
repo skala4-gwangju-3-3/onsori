@@ -137,6 +137,12 @@
       <li>사진은 찍기 전까지 휴대폰 안에서만 확인해요.</li>
     </ul>
     <p class="note">한 번 동의하면 다시 묻지 않아요.</p>
+    <!-- before the first photo, so a screen reader user can silence the app voice before it starts talking -->
+    <label class="switch">
+      <input id="autoread-c" type="checkbox" role="switch" data-pref="autoread" checked aria-describedby="autoread-c-note">
+      <span>앱 음성 자동 읽기</span>
+    </label>
+    <p id="autoread-c-note" class="note">화면낭독기를 쓰면 꺼 주세요.</p>
     <div class="stack">
       <button id="b-consent-yes" data-sends class="btn btn-primary btn-lg" type="button"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-check"/></svg>동의하고 계속</button>
       <button id="b-consent-sample" class="btn btn-secondary btn-lg" type="button">가상 샘플로 해 보기</button>

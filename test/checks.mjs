@@ -549,6 +549,57 @@ console.log('mobile ux checks ok');
   assert.equal(ready([okAt(0), okAt(4), okAt(0), okAt(4)]), false); // jitter
   assert.equal(ready([okAt(0), okAt(0), { state: 'cut', boxPx: okAt(0).boxPx }, okAt(0)]), false);
   assert.equal(ready([okAt(0), okAt(0), okAt(0)]), false);
+
+  // UX audit (camera assist): the wiring in the page and the script
+  const { readFileSync } = await import('node:fs');
+  const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8'), html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  // 1: nobody waits forever. Two seconds of good frames from a drifting hand, or of a still phone that only reads as soft
+  {
+    const at = (state, dx) => ({ state, boxPx: { x0: 30 + dx, x1: 130 + dx, y0: 15, y1: 105 } });
+    const eight = (fn) => Array.from({ length: 8 }, (_, i) => fn(i));
+    assert.equal(ready(eight((i) => at('ok', i * 3))), true); // every frame good, the box drifts 3 px a frame
+    assert.equal(ready(eight((i) => at('ok', i * 3)).slice(1)), false); // seven are not enough
+    assert.equal(ready(eight((i) => at('blur', i % 2))), true); // still (1 px), sharpness stays low: the reading decides
+    assert.equal(ready(eight((i) => at('blur', i * 2))), false); // really moving
+    assert.equal(ready([...eight((i) => at('ok', i * 3)).slice(1), at('cut', 0)]), false); // a cut frame among them
+    assert.match(js, /const nudge = again && !cam\.nudged && now - cam\.openedAt > 8000;/); // the way out is said once, eight seconds in
+    assert.match(js, /지금 찍기 버튼을 눌러 주세요/);
+    assert.match(js, /camSay\(nudge \? CAM_NUDGE : again \? short : r\.hint\)/); // a repeat is the short line
+    assert.match(js, /if \(\$\('cam-hint'\)\.textContent !== short\) \$\('cam-hint'\)\.textContent = short;/); // not rewritten four times a second
+  }
+  // 2: the same sharp page at 60% brightness is still sharp once the paper's brightness is given
+  {
+    const page = (o, paper) => sharp(scene(S, S, { papers: [{ cx: 120, cy: 120, w: 260, h: 260, lw: 3, gap: 3 }], ...o }), S, S, paper);
+    assert.ok(page({ light: () => 0.6 }) < page({}) / 2, 'raw edge strength falls with the square of brightness');
+    assert.ok(page({ light: () => 0.6 }, 230 * 0.6) >= SHARP_MIN, `dim page: ${page({ light: () => 0.6 }, 138)}`);
+    assert.ok(Math.abs(page({ light: () => 0.6 }, 138) - page({})) <= page({}) * 0.1); // measured as if it were as bright
+    assert.ok(page({ papers: [{ cx: 120, cy: 120, w: 260, h: 260, lw: 2, gap: 5 }] }) >= SHARP_MIN); // thinner, sparser print (52): 60 held it back
+    assert.ok(page({ blur: 6, light: () => 0.6 }, 138) < SHARP_MIN); // a blurred page stays blurred
+    assert.ok(page({ motion: 20, light: () => 0.6 }, 138) < SHARP_MIN);
+    assert.ok(run({ papers: [{ cx: 80, cy: 60, w: 100, h: 90 }] }).paper > 200); // analyzeFrame reports the paper's brightness
+    assert.match(js, /cropSharpness\(v, r\.paper\)/);
+  }
+  // 3: too close. The page reaches past every border and has a gray table cell: "farther", never "no sheet"
+  {
+    assert.equal(run({ papers: [{ cx: 80, cy: 60, w: 400, h: 400, lum: 235 }, { cx: 50, cy: 60, w: 40, h: 60, lum: 205, ink: 40 }] }).state, 'far');
+    assert.equal(run({ papers: [{ cx: 80, cy: 60, w: 400, h: 400, lum: 235 }, { cx: 80, cy: 40, w: 400, h: 20, lum: 200, ink: 40 }] }).state, 'far');
+    assert.equal(run({ bg: 215, papers: [{ cx: 80, cy: 60, w: 40, h: 70, lum: 30, ink: 30 }] }).state, 'none'); // a phone on a white desk is not a page seen close
+    assert.equal(run({ bg: 60, blobs: [{ cx: 80, cy: 60, rx: 25, ry: 25, lum: 240 }] }).state, 'none'); // glare on a dark desk is still no sheet
+    assert.ok(run({ bg: 60 }).hint.startsWith('서류를 찾지 못했어요')); // the app did not find it; it does not claim there is none
+  }
+  // 4: the voice switch is also on the question before the first photo
+  assert.match(html.slice(html.indexOf('<section id="consent"'), html.indexOf('<section id="camera"')), /data-pref="autoread"/);
+  assert.match(js, /querySelectorAll\('#autoread-note, #autoread-s-note, #autoread-c-note'\)/); // its note too, where there is no voice
+  // 7: the first opening on a device says once how to hold the phone and that it shoots by itself
+  assert.match(js, /const CAM_TIP = '서류 가운데에 휴대폰을 댔다가 천천히 들어 올리세요\. 잘 맞으면 자동으로 찍어요\.'/);
+  assert.match(js, /let camTipHeard = stored\('onsori\.camtip'\) === 'said';/);
+  assert.match(js, /async function openCamera\([\s\S]*?\n {2}cam\.tip = !camTipHeard && camSay\(CAM_TIP\);\n {2}return true;\n\}/);
+  // remembered only once the next line got through (a shot or 취소 that cut it off leaves it for the next opening),
+  // and the eight seconds before "지금 찍기" count from there
+  assert.match(js, /if \(cam\.tip\) \{ cam\.tip = false; camTipHeard = true; cam\.openedAt = now; remember\('onsori\.camtip', 'said'\); \}/);
+  // 9: after an automatic shot the photo is held until "찍었어요." is heard (about 0.85 s at the normal rate)
+  const hold = Number(js.match(/analyze\(blob, \{ wait: auto \? (\d+) : 0/)[1]);
+  assert.ok(hold >= 1000, `held ${hold} ms`);
 }
 console.log('camera frame checks ok');
 
@@ -652,12 +703,12 @@ console.log('display preference checks ok');
   }
   for (const m of html.matchAll(/<button\b[^>]*>/g)) assert.match(m[0], /type="button"/);
 
-  // settings: three text sizes, three themes, reading speed in settings and on the result, auto-read in two places
+  // settings: three text sizes, three themes, reading speed in settings and on the result, auto-read in three places
   const values = (name) => [...html.matchAll(new RegExp(`value="([^"]+)" data-choice="${name}"`, 'g'))].map((m) => m[1]);
   assert.deepEqual(values('text'), globalThis.onsoriPrefs.TEXT);
   assert.deepEqual(values('theme'), globalThis.onsoriPrefs.THEME);
   assert.deepEqual(values('rate'), ['0.8', '1', '1.25', '0.8', '1', '1.25']);
-  assert.equal(html.split('data-pref="autoread"').length - 1, 2);
+  assert.equal(html.split('data-pref="autoread"').length - 1, 3); // home, settings, and the question before the first photo
   // the app must survive prefs.js failing to load, and a double tap must not reach the screen that appears under it
   assert.match(js, /const prefs = globalThis\.onsoriPrefs;/);
   assert.ok(!/\bonsoriPrefs\.(resolve|read|save|apply|system)/.test(js), 'app.js must go through the guarded prefs reference');

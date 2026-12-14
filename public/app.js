@@ -161,7 +161,7 @@ if ('speechSynthesis' in window) {
   pickVoice();
   speechSynthesis.addEventListener?.('voiceschanged', pickVoice); // Safari 15 and older: no addEventListener here
 } else { // in-app browsers: no voice, so results go to the screen and the status line
-  document.querySelectorAll('#autoread-note, #autoread-s-note').forEach((n) => { n.textContent = '이 브라우저에서는 소리로 읽어 드릴 수 없어요. 결과는 화면 글자로 보여 드려요.'; });
+  document.querySelectorAll('#autoread-note, #autoread-s-note, #autoread-c-note').forEach((n) => { n.textContent = '이 브라우저에서는 소리로 읽어 드릴 수 없어요. 결과는 화면 글자로 보여 드려요.'; });
 }
 
 // Nothing is said, announced, chimed, buzzed or written to a status line while the page is not in front (lock screen,
@@ -810,8 +810,11 @@ function fold(line) {
 // Without getUserMedia the plain file input (capture) opens inside the tap; after a refusal, a separate button does.
 // op: the job the capture runs under (startCapture); opening: the system has been asked for the camera and has not
 // answered; tight: compact layout, kept until it closes (fitBar)
-const cam = { stream: null, timer: null, opening: false, opener: null, op: null, tight: false, history: [], runState: '', run: 0, said: '', saidAt: 0, toneState: '', front: false };
+const cam = { stream: null, timer: null, opening: false, opener: null, op: null, tight: false, history: [], runState: '', run: 0, said: '', saidAt: 0, toneState: '', front: false, openedAt: 0, nudged: false, tip: false };
 const CAM_HINT = $('cam-hint').textContent; // what the camera says before it has seen anything
+const CAM_NUDGE = '자동으로 찍히지 않으면 화면 아래 지금 찍기 버튼을 눌러 주세요'; // said once, eight seconds in: the way out when the guidance cannot be met
+const CAM_TIP = '서류 가운데에 휴대폰을 댔다가 천천히 들어 올리세요. 잘 맞으면 자동으로 찍어요.'; // the first opening only: before it, nothing said how to hold the phone
+let camTipHeard = stored('onsori.camtip') === 'said'; // kept in memory too, for a browser that keeps no storage
 const small = document.createElement('canvas'), cropCanvas = document.createElement('canvas');
 // the camera dialog: everything behind it goes inert so focus stays inside (the live region stays reachable).
 // Like a screen change, opening and closing it end whatever was being said and empty the hidden read-out.
@@ -841,10 +844,12 @@ async function openCamera(stream, my) {
   // closed while the picture was starting (취소, back, leaving the app), or already shot and being read: not a failure
   if (!job.alive(my) || cam.stream !== stream) return true;
   if (!playing) return false;
-  Object.assign(cam, { history: [], runState: '', run: 0, said: '', saidAt: 0, toneState: '' });
+  Object.assign(cam, { history: [], runState: '', run: 0, said: '', saidAt: 0, toneState: '', openedAt: Date.now(), nudged: false });
   fitBar();
   $('cam-hint').focus();
   cam.timer = setInterval(checkFrame, 250);
+  // the guidance waits for it to end (speakOnce); remembered only once heard to the end (guide), not cut off by a shot
+  cam.tip = !camTipHeard && camSay(CAM_TIP);
   return true;
 }
 function closeCamera() {
@@ -882,6 +887,8 @@ function speakOnce(text) {
   speechSynthesis.speak(utter(text));
   return true;
 }
+// the camera's voice, or its words for a screen reader; false while another line is still being spoken
+const camSay = (line) => (autoread.checked ? speakOnce(line) : (announce(line), true));
 // guidance after a state holds for two frames; a tone only when the state changes; the same line again after 2.5 s
 function guide(r) {
   cam.run = r.state === cam.runState ? cam.run + 1 : 1;
@@ -889,15 +896,22 @@ function guide(r) {
   if (cam.run < 2) return;
   // On screen: the one thing to do, short enough to leave the picture and both buttons in view at any text size.
   // The voice and the screen reader get the whole sentence, with its reason.
-  $('cam-hint').textContent = core.shortHint(r.hint);
+  const short = core.shortHint(r.hint);
+  if ($('cam-hint').textContent !== short) $('cam-hint').textContent = short; // written only on a change: a screen reader keeps its place on it
   if (r.state !== cam.toneState) {
     cam.toneState = r.state;
     signal(r.state === 'ok' ? 'cam_ok' : ['dark', 'blur', 'none'].includes(r.state) ? 'cam_issue' : 'cam_move');
   }
-  const now = Date.now();
-  if (r.hint === cam.said && now - cam.saidAt < 2500) return;
-  const spoken = autoread.checked ? speakOnce(r.hint) : (announce(r.hint), true);
-  if (spoken) { cam.said = r.hint; cam.saidAt = now; }
+  const now = Date.now(), again = r.hint === cam.said;
+  if (again && now - cam.saidAt < 2500) return;
+  // the whole sentence the first time and the short one when it repeats, so a hand that moved hears the news sooner
+  const nudge = again && !cam.nudged && now - cam.openedAt > 8000;
+  if (!camSay(nudge ? CAM_NUDGE : again ? short : r.hint)) return;
+  cam.said = r.hint;
+  cam.saidAt = now;
+  if (nudge) cam.nudged = true;
+  // a line got through after the tip, so the tip was heard: remembered, and the eight seconds count from here
+  if (cam.tip) { cam.tip = false; camTipHeard = true; cam.openedAt = now; remember('onsori.camtip', 'said'); }
 }
 function drawBox(r) {
   const c = $('cam-box'), v = $('cam-video');
@@ -920,13 +934,13 @@ function drawBox(r) {
   ctx.strokeRect(x, dy + r.box.y * ph, bw, r.box.h * ph);
 }
 // sharpness on a center crop of the full-resolution frame (the small frame hides blur)
-function cropSharpness(v) {
+function cropSharpness(v, paper) {
   const cw = Math.min(480, Math.round(v.videoWidth * 0.4)), ch = Math.min(480, Math.round(v.videoHeight * 0.4));
   cropCanvas.width = cw;
   cropCanvas.height = ch;
   const ctx = cropCanvas.getContext('2d', { willReadFrequently: true });
   ctx.drawImage(v, (v.videoWidth - cw) / 2, (v.videoHeight - ch) / 2, cw, ch, 0, 0, cw, ch);
-  return onsoriSharpness(ctx.getImageData(0, 0, cw, ch).data, cw, ch);
+  return onsoriSharpness(ctx.getImageData(0, 0, cw, ch).data, cw, ch, paper); // paper: a dim page is not taken for a blurred one
 }
 function checkFrame() {
   const v = $('cam-video');
@@ -938,7 +952,7 @@ function checkFrame() {
   ctx.drawImage(v, 0, 0, w, h);
   let r = onsoriAnalyzeFrame(ctx.getImageData(0, 0, w, h).data, w, h, { front: cam.front });
   if (r.state === 'ok') {
-    const sharp = cropSharpness(v);
+    const sharp = cropSharpness(v, r.paper);
     if (sharp < onsoriSharpMin) r = { ...r, state: 'blur', hint: '흔들렸어요. 잠시 멈춰 주세요', sharpness: sharp };
     else r = { ...r, sharpness: sharp };
   }
@@ -964,7 +978,7 @@ async function takeShot(auto) {
   // Straight to the waiting screen, under the job this capture began with. An automatic shot is held there for a
   // moment before it is sent: "찍었어요" is heard, and 취소, Android back or leaving the app before the photo is sent
   // mean it never leaves the phone.
-  if (blob && sendAgreed) analyze(blob, { wait: auto ? 700 : 0, op: my });
+  if (blob && sendAgreed) analyze(blob, { wait: auto ? 1000 : 0, op: my }); // 1 s: "찍었어요." takes about 0.85 s, 0.7 cut it off
   else { cancelCamera(); confirmMsg('사진을 찍지 못했어요. 다시 눌러 주세요.'); }
 }
 
