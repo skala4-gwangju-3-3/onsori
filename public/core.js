@@ -284,14 +284,39 @@
   // ("너무 어두워요. 밝은 곳으로 옮겨 주세요" -> "밝은 곳으로 옮겨 주세요"). The whole sentence is still spoken.
   const shortHint = (hint) => hint.split('. ').pop().replace(/^휴대폰을 /, '');
 
+  // Every sentence that depends on where the photo goes. texts(false) is the web version word for word; texts(true) is the
+  // on-device one (window.onsoriOnDevice): nothing is sent, so no word about a server, the internet or a wait of 10 s.
+  const SERVED = {
+    sendNote: '사진은 미국의 AI 회사(Anthropic)로 보내 읽어요.',
+    footNote: '사진은 온소리 서버(Vercel)를 거쳐 미국에 있는 AI 회사 Anthropic으로 보내 읽어요. 온소리는 사진을 저장하지 않고, Anthropic은 받은 사진을 보통 30일 안에 지워요.',
+    elapsed: (sec) => `${sec}초 지났어요. 보통 10초쯤 걸려요.`,
+    start: '사진을 받았어요. 10초쯤 걸려요.',
+    readFail: '서버에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.',
+    offline: '인터넷에 연결되어 있지 않아요. 연결을 확인해 주세요.',
+    loadFail: '앱을 다 불러오지 못했어요. 인터넷 연결을 확인하고 페이지를 새로 고쳐 주세요.',
+  };
+  const LOCAL = {
+    sendNote: '사진은 이 휴대폰 안에서만 읽어요. 밖으로 보내지 않아요.',
+    footNote: '사진은 이 휴대폰 안에서만 읽어요. 밖으로 보내지 않아요.',
+    elapsed: (sec) => `${sec}초 지났어요.`,
+    start: '사진을 받았어요. 잠시만요.',
+    readFail: '서류를 읽지 못했어요. 다시 해 주세요.',
+    offline: '서류를 읽지 못했어요. 다시 해 주세요.', // reading needs no connection, so being offline is not the reason
+    loadFail: '앱을 다 불러오지 못했어요. 앱을 닫았다가 다시 열어 주세요.',
+  };
+  const texts = (ondevice) => (ondevice ? LOCAL : SERVED);
+  // Shown with the result on the phone only (plan 3.3). Kept out of texts() on purpose: it names the server version.
+  const WEAK_SCAM = '사기 판단은 서버판보다 약해요. 링크가 없는 문자는 특히 기관에 한 번 더 확인하세요.';
+
   // A failure in the user's words. kind: 'sample' while the demo image downloads, 'read' from then on.
   // message: a line already written for the user (the server's reply or our own).
-  function failText({ kind = 'read', offline = false, timedOut = false, message = '' } = {}) {
+  function failText({ kind = 'read', offline = false, timedOut = false, message = '', ondevice = false } = {}) {
+    const t = texts(ondevice);
     if (timedOut) return '시간이 너무 오래 걸려요. 잠시 후 다시 해 주세요.';
     if (message) return message;
-    if (offline) return '인터넷에 연결되어 있지 않아요. 연결을 확인해 주세요.';
-    return kind === 'sample' ? '견본 파일을 불러오지 못했어요. 다른 견본으로 해 주세요.' : '서버에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.';
+    if (offline) return t.offline;
+    return kind === 'sample' ? '견본 파일을 불러오지 못했어요. 다른 견본으로 해 주세요.' : t.readFail;
   }
 
-  globalThis.onsoriCore = { DOC_TYPES, SAFE, OVERDUE, OVERDUE_BILL, won, dateKo, ddayKo, spell, view, speech, digits, dayDiff, shiftDate, dayNow, pastDue, recount, pieces, numbers, repeatTap, TAP_RADIUS, jobs, line, shortHint, failText, pickVoice, awake, HELP, HELP_VOICE };
+  globalThis.onsoriCore = { DOC_TYPES, SAFE, OVERDUE, OVERDUE_BILL, won, dateKo, ddayKo, spell, view, speech, digits, dayDiff, shiftDate, dayNow, pastDue, recount, pieces, numbers, repeatTap, TAP_RADIUS, jobs, line, shortHint, texts, WEAK_SCAM, failText, pickVoice, awake, HELP, HELP_VOICE };
 })();

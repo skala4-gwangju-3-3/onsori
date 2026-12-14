@@ -905,6 +905,29 @@ console.log('page static checks ok');
   assert.equal(C.failText({ kind: 'read', offline: true, message: '사진이 너무 커요. 다른 사진으로 해 주세요.' }), '사진이 너무 커요. 다른 사진으로 해 주세요.');
   assert.equal(C.failText({ kind: 'read', timedOut: true, message: 'x' }), '시간이 너무 오래 걸려요. 잠시 후 다시 해 주세요.');
 
+  // where the photo goes: the web words are today's words; the phone's words never speak of a server, the internet or a wait
+  const web = C.texts(false), phone = C.texts(true);
+  assert.equal(web.sendNote, '사진은 미국의 AI 회사(Anthropic)로 보내 읽어요.');
+  assert.equal(web.start, '사진을 받았어요. 10초쯤 걸려요.');
+  assert.equal(web.elapsed(3), '3초 지났어요. 보통 10초쯤 걸려요.');
+  assert.equal(web.readFail, '서버에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.');
+  assert.equal(web.loadFail, '앱을 다 불러오지 못했어요. 인터넷 연결을 확인하고 페이지를 새로 고쳐 주세요.');
+  assert.equal(C.failText({ kind: 'read' }), web.readFail);
+  assert.equal(phone.sendNote, '사진은 이 휴대폰 안에서만 읽어요. 밖으로 보내지 않아요.');
+  assert.equal(phone.start, '사진을 받았어요. 잠시만요.');
+  assert.equal(C.failText({ kind: 'read', ondevice: true }), '서류를 읽지 못했어요. 다시 해 주세요.');
+  assert.equal(C.failText({ kind: 'read', offline: true, ondevice: true }), '서류를 읽지 못했어요. 다시 해 주세요.');
+  const said = [...Object.values(phone).map((v) => (typeof v === 'function' ? v(7) : v)), C.failText({ ondevice: true, timedOut: true }), C.failText({ kind: 'sample', ondevice: true })];
+  for (const t of said) assert.ok(!/Anthropic|미국|서버|인터넷|10초/.test(t), `on-device text speaks of sending: ${t}`);
+  // index.html carries the web words as they are, so nothing was reworded for the web
+  const fs = await import('node:fs');
+  const page = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.ok(page.includes(web.sendNote) && page.includes(web.footNote), 'index.html words = texts(false)');
+  // the weaker scam judgement is said on the phone only: shown by the ONDEVICE branch, hidden in the page
+  assert.match(C.WEAK_SCAM, /사기 판단은 서버판보다 약해요/);
+  assert.match(page, /<p id="scam-weak"[^>]* hidden>/);
+  assert.match(fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8'), /if \(ONDEVICE\) \{[^}]*scam-weak'\)\.hidden = false;[^}]*data-cloud/s);
+
   // the camera hint on screen is the action alone; frame.js keeps the full sentence for the voice
   await import('../public/frame.js');
   assert.equal(C.shortHint('너무 어두워요. 밝은 곳으로 옮겨 주세요'), '밝은 곳으로 옮겨 주세요');
@@ -1876,7 +1899,7 @@ console.log('clipping checks ok');
   // linked from the first screen, the question before the first photo and settings
   for (const id of ['home', 'consent', 'settings']) {
     const s = html.slice(html.indexOf(`<section id="${id}"`), html.indexOf('</section>', html.indexOf(`<section id="${id}"`)));
-    assert.ok(s.includes('<p class="note link-row"><a href="/privacy.html">'), `${id} links the privacy page on a line of its own`);
+    assert.ok(s.includes('<p class="note link-row" data-cloud><a href="/privacy.html">'), `${id} links the privacy page on a line of its own`);
   }
   assert.match(read('style.css'), /\.foot a, \.link-row a \{ display: inline-block; padding: var\(--s-3\) 0; \}/); // a 24 px target at any text size
   assert.ok(!/시연판/.test(html), 'a live service does not call itself a demo');

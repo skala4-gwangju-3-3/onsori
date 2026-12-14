@@ -5,6 +5,8 @@ document.querySelectorAll('[data-service-name]').forEach((el) => { el.textConten
 
 const $ = (id) => document.getElementById(id);
 const core = globalThis.onsoriCore; // what a reading shows and says, and the other rules shared with npm test (core.js)
+const ONDEVICE = window.onsoriOnDevice === true; // set by ondevice/bridge.js before this file runs: the photo is read on the phone
+const T = core.texts(ONDEVICE);
 const result = $('result'), status = $('status');
 let current = null;
 let busy = false;
@@ -405,7 +407,7 @@ function showLoading() {
     const sec = Math.floor((Date.now() - loadingAt) / 1000);
     if (sec === shownSec) return; // the page is written to only when the number changes
     shownSec = sec;
-    $('elapsed').textContent = `${sec}초 지났어요. 보통 10초쯤 걸려요.`;
+    $('elapsed').textContent = T.elapsed(sec);
     if (!nudged && sec >= 8) { nudged = true; tell('조금만 더 기다려 주세요.'); }
   };
   update();
@@ -474,7 +476,7 @@ async function analyze(blob, { wait = 0, sample = false, op = null } = {}) {
       tell('찍었어요.');
       if (!(await job.wait(my, wait))) return;
     }
-    tell('사진을 받았어요. 10초쯤 걸려요.', { tone: 'start' });
+    tell(T.start, { tone: 'start' });
     const b = await blob;
     if (!job.alive(my)) return; // cancelled meanwhile: never adopt this photo for a later retry
     lastBlob = b;
@@ -514,7 +516,7 @@ async function analyze(blob, { wait = 0, sample = false, op = null } = {}) {
     $('loading-img').removeAttribute('src');
   } catch (e) {
     if (!job.alive(my)) return;
-    loadingError(core.failText({ kind, offline: navigator.onLine === false, timedOut, message: e.told ? e.message : '' }));
+    loadingError(core.failText({ kind, offline: navigator.onLine === false, timedOut, ondevice: ONDEVICE, message: e.told ? e.message : '' }));
   } finally {
     clearTimeout(timer);
     if (job.alive(my)) end();
@@ -1196,11 +1198,20 @@ $('b-again').addEventListener('click', () => { hush(); startCapture($('b-again')
 // focus lands on 사진 찍기; the confirmation goes to the screen reader only
 $('b-clear').addEventListener('click', () => goHome('결과를 지웠어요.'));
 
+// On the phone nothing is sent: the notes say so, and what is about sending (consent, the web privacy page) goes away.
+if (ONDEVICE) {
+  $('send-note').lastElementChild.textContent = T.sendNote;
+  $('foot-note').textContent = T.footNote;
+  $('scam-weak').textContent = core.WEAK_SCAM;
+  $('scam-weak').hidden = false;
+  document.querySelectorAll('[data-cloud]').forEach((el) => { el.hidden = true; });
+}
+
 // Everything is wired: unlock the page (see the top of this file). With a script missing it stays locked and says so.
 if (ready) {
   $('load-error').hidden = true;
   document.querySelectorAll('.top [disabled], #home [disabled]').forEach((c) => { c.disabled = false; });
   fitBar();
 } else {
-  $('load-error').textContent = '앱을 다 불러오지 못했어요. 인터넷 연결을 확인하고 페이지를 새로 고쳐 주세요.';
+  $('load-error').textContent = T.loadFail;
 }
