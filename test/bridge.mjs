@@ -8,6 +8,7 @@ const here = new URL('.', import.meta.url);
 const lines = JSON.parse(readFileSync(new URL('../ondevice/fixtures/electric_lines.json', here))); // the 전기요금 sample, as Vision read it
 const files = { '/_od/api/analyze.js': '../api/analyze.js', '/_od/pipeline.js': '../ondevice/pipeline.js' };
 const posted = [], stored = {};
+let llmError = 'refused'; // first a model that refused this one photo, later a phone without a model
 const reply = (o) => setTimeout(() => page.OnsoriNative.onmessage({ data: JSON.stringify(o) }), 0);
 const page = vm.createContext({
   URL, Response, DOMException, performance, setTimeout,
@@ -18,7 +19,8 @@ const page = vm.createContext({
     postMessage(s) {
       const m = JSON.parse(s);
       posted.push(m);
-      if (m.name === 'llm') return reply({ id: m.id, error: 'unavailable' }); // no model: the rules read alone
+      // both shells answer a model error with a result that carries its kind (Model.swift, Model.kt): the rules read alone
+      if (m.name === 'llm') return reply({ id: m.id, result: { error: llmError, ms: 0 } });
       reply({ id: m.id + 100, result: { lines: [], tableRows: [], ms: 0 } }); // a stray answer to some other call comes first
       reply({ id: m.id, result: { lines, tableRows: [], ms: 1 } });
     },
@@ -41,6 +43,11 @@ assert.equal(posted[0].payload.image, 'AAAA');
 // the stray empty answer was ignored: the bill was read from the answer with the right id
 assert.deepEqual([out.amount.value, out.due.date, out.phone], [58320, '2027-03-10', '1600-0000']);
 assert.equal(page.__od.model, 'rules-only');
+assert.equal(out.rulesOnly, undefined, 'a refusal of one photo is not a missing model: nothing to say');
+llmError = 'unavailable';
+const read = async () => (await page.fetch('/api/analyze', { method: 'POST', body: JSON.stringify({ image: 'AAAA' }) })).json();
+assert.equal((await read()).rulesOnly, true, 'the first reading without a model says so');
+assert.equal((await read()).rulesOnly, undefined, '...once only');
 assert.ok(!JSON.stringify(page.__od).includes('58'), 'nothing of the paper is kept on window');
 
 // A cancel answers at once, even though the native read never replies: the page's 55 s timeout gets its error screen
@@ -51,4 +58,14 @@ setTimeout(() => stop.abort(), 10);
 const late = setTimeout(() => assert.fail('the cancel waited for the native read'), 1000);
 await assert.rejects(cancelled, { name: 'AbortError' });
 clearTimeout(late);
+// The response headers live three times (vercel.json, Shell.swift, MainActivity.kt; the tools differ): they must not drift apart.
+// Android adds blob: to connect-src only (MainActivity.kt says why).
+const web = JSON.parse(readFileSync(new URL('../vercel.json', here))).headers[0].headers;
+const swift = readFileSync(new URL('../ondevice/apple/Shared/Shell.swift', here), 'utf8');
+const kotlin = readFileSync(new URL('../ondevice/android/src/main/kotlin/app/onsori/MainActivity.kt', here), 'utf8').replace(/"\s*\+\s*"/g, '');
+for (const { key, value } of web) {
+  assert.ok(swift.includes(`"${key}": "${value}"`), `Shell.swift ${key}`);
+  const android = key === 'Content-Security-Policy' ? value.replace("connect-src 'self'", "connect-src 'self' blob:") : value;
+  assert.ok(kotlin.includes(`"${key}" to "${android}"`), `MainActivity.kt ${key}`);
+}
 console.log('bridge checks passed');

@@ -10,6 +10,7 @@ esac
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$apple/macOS/Info.plist" "$app/Contents/Info.plist"
+cp "$apple/macOS/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns" # Info.plist CFBundleIconFile names it
 sh "$apple/stage_web.sh" "$app/Contents/Resources/web"
 swiftc -O -swift-version 5 -target arm64-apple-macos26.0 -o "$app/Contents/MacOS/Onsori" "$apple"/Shared/*.swift "$apple"/macOS/*.swift
 codesign --force --sign - "$app" 2>/dev/null # ad hoc: enough to run on this Mac

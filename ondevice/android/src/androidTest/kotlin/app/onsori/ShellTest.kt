@@ -100,6 +100,14 @@ class ShellTest {
         val ics = File(instrumentation.targetContext.cacheDir, "calendar/reminder.ics")
         tap("#b-ics")
         assertTrue("일정 파일", untilTrue(10) { ics.exists() && ics.readText().startsWith("BEGIN:VCALENDAR") })
+        // back from the calendar app, the file (due date and amount) is gone at once, not at the next start. First wait for the
+        // calendar to come to the front: checked too early, this screen is still resumed and no back would be sent
+        assertTrue("캘린더 앱으로 넘어감", untilTrue(10) { "app.onsori/" !in resumed() })
+        val home = untilTrue(15) {
+            "app.onsori/" in resumed() || false.also { instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK); Thread.sleep(1500) }
+        }
+        assertTrue("앱으로 돌아옴 (앞 화면: ${resumed().trim()})", home)
+        assertTrue("일정 파일 지움", untilTrue(5) { !ics.exists() })
     }
 
     @Test

@@ -293,7 +293,6 @@
     start: '사진을 받았어요. 10초쯤 걸려요.',
     readFail: '서버에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.',
     offline: '인터넷에 연결되어 있지 않아요. 연결을 확인해 주세요.',
-    loadFail: '앱을 다 불러오지 못했어요. 인터넷 연결을 확인하고 페이지를 새로 고쳐 주세요.',
   };
   const LOCAL = {
     sendNote: '사진은 이 휴대폰 안에서만 읽어요. 밖으로 보내지 않아요.',
@@ -302,7 +301,7 @@
     start: '사진을 받았어요. 잠시만요.',
     readFail: '서류를 읽지 못했어요. 다시 해 주세요.',
     offline: '서류를 읽지 못했어요. 다시 해 주세요.', // reading needs no connection, so being offline is not the reason
-    loadFail: '앱을 다 불러오지 못했어요. 앱을 닫았다가 다시 열어 주세요.',
+    rulesOnly: '지금은 휴대폰의 AI를 쓸 수 없어 정해진 규칙만으로 읽어요.', // ondevice/bridge.js marks the first such reading
   };
   const texts = (ondevice) => (ondevice ? LOCAL : SERVED);
   // Shown with the result on the phone only (plan 3.3). Kept out of texts() on purpose: it names the server version.

@@ -56,6 +56,7 @@ class MainActivity : ComponentActivity() {
     private val loader by lazy { WebViewAssetLoader.Builder().addPathHandler("/", WebFiles(assets)).build() }
     private var chosen: ValueCallback<Array<Uri>>? = null // the page's file input, waiting for the photo picker
     private var camera: PermissionRequest? = null // the page's camera request, waiting for the app's permission
+    private var handedOver = false // a calendar file is with another app until this screen is back in front
 
     private val picker = registerForActivityResult(PickVisualMedia()) { uri ->
         chosen?.onReceiveValue(uri?.let { arrayOf(it) })
@@ -86,6 +87,12 @@ class MainActivity : ComponentActivity() {
         setContentView(FrameLayout(this).apply { addView(web) }.also(::keepClearOfSystemBars))
         onBackPressedDispatcher.addCallback(this, back)
         start()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // why: the file holds the due date and amount; once the calendar app is done it should not wait for the next start
+        if (handedOver) calendarDir().deleteRecursively().also { handedOver = false }
     }
 
     override fun onDestroy() {
@@ -169,6 +176,7 @@ class MainActivity : ComponentActivity() {
         if (!text.startsWith("BEGIN:VCALENDAR")) return
         val file = File(calendarDir().apply { deleteRecursively(); mkdirs() }, "reminder.ics").apply { writeText(text) }
         val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
+        handedOver = true
         val open = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "text/calendar").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         try {
             startActivity(open)

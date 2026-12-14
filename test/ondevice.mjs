@@ -67,6 +67,48 @@ const long = prepare(L([...Array.from({ length: 80 }, (_, i) => `안내 문구 �
 assert.ok(long.prompt.includes('청구금액 42,000원') && !long.prompt.includes('안내 문구 번호 3 '));
 assert.ok(long.prompt.length < 1500);
 
+// 18) The label belongs to each candidate, not to its row: two columns read as one row hold two values (review must-fix 1)
+const twoCol = prepare(L(['가람가스 요금 고지서', '당월요금 30,000원 청구금액 42,000원', '납부기한 2026.12.25', '문의 1600-0000']), T);
+const picks30 = (p) => assemble(toX(p, { amount: id(p.amounts, 30000), due: id(p.dates, '2026-12-25') }), null, T);
+assert.deepEqual([picks30(twoCol).status, picks30(twoCol).amount.value], ['check', null]);
+assert.equal(toX(twoCol, null).amount_krw.value, 42000, 'rules alone still find the labelled one');
+const box = (text, x, y) => ({ text, conf: 1, c: [[x, y], [x + 300, y], [x + 300, y + 30], [x, y + 30]] }); // side-by-side boxes, as ML Kit gives them
+const sideBySide = prepare([box('가람가스 요금 고지서', 10, 10), box('당월요금 30,000원', 10, 100), box('청구금액 42,000원', 400, 102), box('납부기한 2026.12.25', 10, 200), box('문의 1600-0000', 10, 300)], T);
+assert.equal(picks30(sideBySide).amount.value, null);
+const telRow = prepare(L(['가람전력 전기요금 청구서', '고객번호 01-2345-6789 고객센터 1600-0000', '청구금액 42,000원', '납부기한 2026.12.25']), T);
+assert.equal(assemble(toX(telRow, { phone: 'P1' }), null, T).phone, '1600-0000', 'the customer number is never the number to call');
+// 18b) ...and a label reaches only the value right after it: not past a value the patterns missed, not from inside a sentence
+for (const row of ['청구금액 42.000원 당월요금 30,000원', '청구금액 4만2천원 당월요금 30,000원', '청구금액 당월요금 30,000원']) {
+  const p = prepare(L(['가람가스 요금 고지서', row, '납부기한 2026.12.25']), T);
+  assert.equal(picks30(p).amount.value, null, row);
+  assert.equal(toX(p, null).amount_krw.evidence_quote, null, row);
+}
+const tableNote = prepare(L(['가람가스 요금 고지서', '납부기한 2026.12.25']), T, ['청구금액 | 42,000원', '참고 | 청구금액과 별도로 수수료 3,000원이 부과됩니다']);
+assert.equal(assemble(toX(tableNote, { amount: id(tableNote.amounts, 3000), due: 'D1' }), null, T).amount.value, null, 'a word inside a sentence is no label');
+assert.equal(assemble(toX(tableNote, { amount: id(tableNote.amounts, 42000), due: 'D1' }), null, T).amount.value, 42000);
+assert.equal(toX(prepare(L(['가람수도 요금 고지서', '납기 내 기한 2026.12.31']), T), null).due_date.value, '2026-12-31', 'a label may end in a head noun');
+const monthly = prepare(L(['가람가스 요금 고지서', '납부기한 매월 25일 2026.12.01 기준']), T);
+assert.equal(toX(monthly, { due: 'D1' }).due_date.evidence_quote, null);
+const askNumber = prepare(L(['가람전력 전기요금 청구서', '요금 문의 시 고객번호 01-2345-6789 알려주세요']), T);
+assert.equal(assemble(toX(askNumber, { phone: 'P1' }), null, T).phone, null, 'a customer number in a sentence about inquiries is not a phone line');
+// 19) The same value under a label elsewhere vouches for a pick; two labelled rows with one value are not ambiguous
+const twice = prepare(L(['가람가스 요금 고지서', '당월 요금 42,000원', '청구금액 42,000원', '납부기한 2026.12.25', '납부기한 2026.12.25']), T);
+assert.equal(assemble(toX(twice, { amount: 'A1', due: 'D1' }), null, T).status, 'ok');
+assert.deepEqual([toX(twice, null).amount_krw.evidence_quote, toX(twice, null).due_date.evidence_quote], ['청구금액 42,000원', '납부기한 2026.12.25']);
+const differ = prepare(L(['과태료 부과 고지서', '과태료 40,000원', '납부금액 32,000원', '납부기한 2026.12.25']), T);
+assert.equal(toX(differ, null).amount_krw.evidence_quote, null, 'two labelled values that differ stay unsaid');
+
+// 20) In a text message a scam word counts even when the model answered and named only the link (it under-reports, b4 5.1)
+const family = prepare(L(['[Web발신]', '엄마 나 폰 액정 깨져서 이 번호로 연락해. 급하게 송금 좀 해줘']), T);
+assert.deepEqual(toX(family, { signals: ['message_link'] }).scam_risk.signals.sort(), ['impersonation', 'money_request']);
+assert.equal(assemble(toX(family, { signals: [] }), null, T).scam.level, 'high');
+// 21) An automatic-payment notice is not a request to transfer money; a transfer request still is
+assert.ok(!prepare(L(['[Web발신]', '[가람카드] 12/25 자동이체 출금 예정 42,000원']), T).cues.includes('money_request'));
+assert.ok(prepare(L(['[Web발신]', '안전계좌로 이체하세요']), T).cues.includes('money_request'));
+assert.ok(prepare(L(['[Web발신]', '지금 바로 이체 부탁해']), T).cues.includes('money_request'));
+// ...and neither is a transfer already made (like PAID)
+assert.ok(!prepare(L(['[Web발신]', '[가람은행] 이체 완료 42,000원']), T).cues.includes('money_request'));
+
 // 12) Recorded answers of the on-device model on six hard bills: a wrong pick (car tax part, issue date) is never confirmed
 const HARD = {
   H1_전기요금: [78265, '2026-12-25', ['전기요금 청구서 2026년 12월분', '고객번호 01-2345-6789', '사용기간 2026.11.15 ~ 2026.12.14', '기본요금 6,160원', '전력량요금 38,450원', '기후환경요금 2,340원', '연료비조정요금 1,300원', '전기요금계 48,250원', '부가가치세 4,825원', '전력산업기반기금 1,780원', '당월 요금계 54,855원', '미납요금 23,410원', '청구금액 78,265원', '납기일 2026년 12월 25일', '납기 후 금액 79,910원', '검침일 2026.12.14', '고객센터 123']],
@@ -87,4 +129,4 @@ assert.ok(said >= 8, `confirmed ${said} of 12 values`);
 assert.equal(toX(prepare(L(HARD.H4_자동차세[2]), T), recorded.H4_자동차세).amount_krw.evidence_quote, null);
 assert.equal(toX(prepare(L(HARD.H6_건강보험료[2]), T), recorded.H6_건강보험료).due_date.evidence_quote, null);
 
-console.log(`ondevice checks ok: 17 blocks, hard bills confirmed ${said}/12, none wrong`);
+console.log(`ondevice checks ok: 21 blocks, hard bills confirmed ${said}/12, none wrong`);

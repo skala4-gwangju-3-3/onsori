@@ -39,6 +39,7 @@ try { localStorage.setItem('onsori.send', 'agreed'); } catch {} // the consent s
   // absolute URLs: an injected script has no base address for import()
   const brain = () => Promise.all(['/_od/api/analyze.js', '/_od/pipeline.js'].map((p) => import(new URL(p, location.href).href)));
   window.__od = { ms: {} }; // timings only, for the shell's self-check
+  let toldRulesOnly = false; // a phone without its model says so with the first reading only (plan 2.4, #5)
   window.fetch = async (input, init = {}) => {
     const url = new URL(typeof input === 'string' ? input : input.url, location.href);
     if (url.pathname !== '/api/analyze') return net(input, init);
@@ -53,7 +54,10 @@ try { localStorage.setItem('onsori.send', 'agreed'); } catch {} // the consent s
       const llm = p.chars >= 8 ? await orAbort(ask(), init.signal) : null;
       const x = toX(p, llm?.answer ?? null, { twoKey: true });
       window.__od = { ms: { ocr: read.ms, llm: llm?.ms ?? null, total: Math.round(performance.now() - t0) }, model: llm ? (llm.answer ? 'answered' : 'rules-only') : 'skipped' };
-      return json(200, assemble(x, null, todaySeoul()));
+      // why: a missing model (not a refusal of one photo) weakens every reading, and the reader should know it once
+      const rulesOnly = llm?.error === 'unavailable' && !toldRulesOnly;
+      if (rulesOnly) toldRulesOnly = true;
+      return json(200, { ...assemble(x, null, todaySeoul()), ...(rulesOnly && { rulesOnly }) });
     } catch (e) {
       if (e.name === 'AbortError') throw e;
       window.__od = { ms: {}, failed: e.name || 'Error' }; // the kind only: a message could carry text of the paper

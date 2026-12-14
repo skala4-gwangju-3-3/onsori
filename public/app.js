@@ -6,7 +6,7 @@ document.querySelectorAll('[data-service-name]').forEach((el) => { el.textConten
 const $ = (id) => document.getElementById(id);
 const core = globalThis.onsoriCore; // what a reading shows and says, and the other rules shared with npm test (core.js)
 const ONDEVICE = window.onsoriOnDevice === true; // set by ondevice/bridge.js before this file runs: the photo is read on the phone
-const T = core.texts(ONDEVICE);
+const T = core ? core.texts(ONDEVICE) : null; // why: without core.js the page must still reach its last lines and say so
 const result = $('result'), status = $('status');
 let current = null;
 let busy = false;
@@ -690,7 +690,11 @@ function render(d, dataUrl, sentOn) {
   $(first).focus({ preventScroll: true });
   // The result announces itself: its tone, then its words (a screen reader gets them without the heading that focus
   // already reads). The success chime is for a plain reading only: danger has its own, caution and retake share one.
-  tell(() => core.speech(current), { tone: v.risk === 'high' ? 'scam' : v.risk || d.status !== 'ok' ? 'retake' : 'ok' });
+  // On a phone without its model the first reading also says it was read by the rules alone (ondevice/bridge.js).
+  const note = ONDEVICE && d.rulesOnly === true ? T.rulesOnly : '';
+  if (ONDEVICE) $('scam-weak').textContent = note ? `${note} ${core.WEAK_SCAM}` : core.WEAK_SCAM; // why: said once, not left on later readings
+  const said = () => { const s = core.speech(current); return note ? { voice: `${s.voice} ${note}`, sr: `${s.sr} ${note}` } : s; };
+  tell(said, { tone: v.risk === 'high' ? 'scam' : v.risk || d.status !== 'ok' ? 'retake' : 'ok' });
 }
 
 // The date changed while a result was open (midnight, or a return to the app the next day): the day count, the badge,
@@ -1199,7 +1203,7 @@ $('b-again').addEventListener('click', () => { hush(); startCapture($('b-again')
 $('b-clear').addEventListener('click', () => goHome('결과를 지웠어요.'));
 
 // On the phone nothing is sent: the notes say so, and what is about sending (consent, the web privacy page) goes away.
-if (ONDEVICE) {
+if (ONDEVICE && core) {
   $('send-note').lastElementChild.textContent = T.sendNote;
   $('foot-note').textContent = T.footNote;
   $('scam-weak').textContent = core.WEAK_SCAM;
@@ -1213,5 +1217,8 @@ if (ready) {
   document.querySelectorAll('.top [disabled], #home [disabled]').forEach((c) => { c.disabled = false; });
   fitBar();
 } else {
-  $('load-error').textContent = T.loadFail;
+  // why: this line is for when core.js is missing, so it cannot live in core.js
+  $('load-error').textContent = ONDEVICE
+    ? '앱을 다 불러오지 못했어요. 앱을 닫았다가 다시 열어 주세요.'
+    : '앱을 다 불러오지 못했어요. 인터넷 연결을 확인하고 페이지를 새로 고쳐 주세요.';
 }

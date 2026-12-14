@@ -21,6 +21,8 @@ trap 'kill "$sink" 2>/dev/null; wait "$sink" 2>/dev/null || true; rm -f "$sinkdi
 sleep 0.5
 
 status=0
+app="$apple/build/온소리.app"
+if [ -f "$app/Contents/Resources/AppIcon.icns" ] && [ "$(plutil -extract CFBundleIconFile raw "$app/Contents/Info.plist")" = AppIcon ]; then echo "PASS 앱 아이콘(AppIcon.icns + CFBundleIconFile)이 앱에 들어 있음"; else echo "FAIL 앱 아이콘 배선이 빠졌음"; status=1; fi
 "$apple/build/check" "$web" "$out" "$port" "$apple"/../../public/samples/*.png || status=1
 hits=$(grep -c 'HTTP/1' "$out/sink.log" || true)
 if [ "$hits" = 0 ]; then echo "PASS ② 밖(127.0.0.1 시험 수신기)에 닿은 요청 0건"; else echo "FAIL ② 밖에 닿은 요청 ${hits}건"; status=1; fi

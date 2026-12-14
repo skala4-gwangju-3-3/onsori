@@ -18,6 +18,10 @@ const AMOUNT_NOT = /납기\s*후|미납|연체|최소|한도|잔여|할인|부�
 const DUE_LABEL = /납부\s*기한|납기\s*일|납기\s*내|납부\s*마감|마감\s*일|결제\s*일|접수\s*마감|신청\s*기한|지원\s*마감/;
 const DUE_NOT = /납기\s*후|경과|발행|작성|검침|부과|사용|이용|과세|기간/;
 const TEL_LABEL = /문의|고객\s*센터|콜센터|상담/;
+const TEL_NOT = /(?:고객|납부자|계약|관리|카드|주민|사업자)\s*번호|계좌/; // 번호는 번호여도 거는 번호가 아니다
+// 금액·기한 이름표는 값 바로 앞에 붙어 있어야 한다. 사이에는 괄호·쌍점·물결·칸 나눔과, 이름표를 받는 꼬리 이름씨 하나('납기 내 기한')만
+const rightBefore = (re) => new RegExp(`(?:${re.source})(?:\\s*(?:기한|금액|일자))?[\\s:：()~|]*$`);
+const AMOUNT_AT = rightBefore(AMOUNT_LABEL), DUE_AT = rightBefore(DUE_LABEL);
 // 사기 낱말은 scam_rules.json 에 둔다(버전·날짜 포함): 코드를 안 건드리고 낱말만 다듬을 수 있게.
 // 신호는 원문에 이 낱말이 있어야 인정한다(서버 지시문의 정의를 낱말로 옮긴 것).
 const toRegExp = ({ source, flags }) => new RegExp(source, flags);
@@ -64,8 +68,11 @@ export function prepare(lines, today, tableRows = []) {
     .map((cells) => ({ text: cells.filter(Boolean).join(' '), conf: 1, name: cells[0] }));
   const inTable = flat(table.map((r) => r.text).join(''));
   const rows = [...table, ...rowsOf(deskew(lines).filter((l) => !inTable.includes(flat(l.text))))];
-  // 이름표가 붙었는가: 표의 행은 이름 칸으로, 그 밖의 줄은 짧은 '이름 값' 줄일 때만(문장 속 낱말은 이름표가 아니다)
-  const labelled = (r, yes, no) => { const name = r.name || (r.text.length <= 40 ? r.text : ''); return yes.test(name) && !no.test(name); };
+  // 이름표는 후보마다 본다: 그 후보 앞에서 마지막 숫자 뒤의 글자. 두 칸이 한 행으로 묶이면('당월요금 30,000원 청구금액 42,000원')
+  // 행 전체에는 이름표가 있어도 30,000원 앞에는 없다(검토 필수 1). 패턴이 못 읽은 값('42.000원')을 넘어서도 닿지 않게 숫자에서 끊는다.
+  // 표 밖에서는 짧은 '이름 값' 줄만(문장 속 낱말은 이름표가 아니다).
+  const lead = (r, at) => r.text.slice(0, at).replace(/^[^]*\d/, '');
+  const labelled = (r, at, yes, no) => (r.name !== undefined || r.text.length <= 40) && yes.test(lead(r, at)) && !no.test(lead(r, at));
   const all = rows.map((r) => r.text).join('\n');
   const count = (t) => flat(t).length;
   const chars = lines.reduce((n, l) => n + count(l.text), 0);
@@ -75,18 +82,18 @@ export function prepare(lines, today, tableRows = []) {
   rows.forEach((r, i) => {
     for (const m of r.text.matchAll(AMOUNT)) {
       const value = Number(m[1].replace(/,/g, ''));
-      if (value >= 100 && !/[$€£¥]|USD|달러/.test(r.text)) amounts.push({ id: `A${amounts.length + 1}`, value, row: i, label: labelled(r, AMOUNT_LABEL, AMOUNT_NOT) });
+      if (value >= 100 && !/[$€£¥]|USD|달러/.test(r.text)) amounts.push({ id: `A${amounts.length + 1}`, value, row: i, label: labelled(r, m.index, AMOUNT_AT, AMOUNT_NOT) });
     }
     for (const m of r.text.matchAll(DATE_FULL)) {
       const [y, mo, d] = [2000 + +m[1], +m[2], +m[3]];
-      if (realDay(y, mo, d)) dates.push({ id: `D${dates.length + 1}`, value: `${y}-${pad(mo)}-${pad(d)}`, row: i, label: labelled(r, DUE_LABEL, DUE_NOT) });
+      if (realDay(y, mo, d)) dates.push({ id: `D${dates.length + 1}`, value: `${y}-${pad(mo)}-${pad(d)}`, row: i, label: labelled(r, m.index, DUE_AT, DUE_NOT) });
     }
     if (!r.text.match(DATE_FULL)) for (const m of r.text.matchAll(DATE_NOYEAR)) { // 연도 없는 날짜: 60일 전~180일 뒤에 드는 해만(서버 dateMatches 와 같은 창)
       const y0 = +today.slice(0, 4);
       const hit = [y0 - 1, y0, y0 + 1].map((y) => `${y}-${pad(+m[1])}-${pad(+m[2])}`).find((iso) => realDay(...iso.split('-').map(Number)) && (utc(iso) - utc(today)) / 864e5 >= -60 && (utc(iso) - utc(today)) / 864e5 <= 180);
-      if (hit) dates.push({ id: `D${dates.length + 1}`, value: hit, row: i, label: labelled(r, DUE_LABEL, DUE_NOT) });
+      if (hit) dates.push({ id: `D${dates.length + 1}`, value: hit, row: i, label: labelled(r, m.index, DUE_AT, DUE_NOT) });
     }
-    for (const m of r.text.matchAll(PHONE)) phones.push({ id: `P${phones.length + 1}`, value: m[0], row: i, label: TEL_LABEL.test(r.text) });
+    for (const m of r.text.matchAll(PHONE)) phones.push({ id: `P${phones.length + 1}`, value: m[0], row: i, label: TEL_LABEL.test(lead(r, m.index)) && !TEL_NOT.test(lead(r, m.index)) }); // 전화 이름표는 문장 속이어도 된다
   });
   const cues = SIGNALS.filter((s) => CUE[s].test(all));
   const shown = (c) => Number(c.id.slice(1)) <= 12; // 모델에게 보이는 후보: 앞 12개
@@ -123,9 +130,12 @@ export function toX(p, choice, { twoKey = true } = {}) {
   if (p.chars < 8) return empty; // 글자가 거의 없다: 서류 아님
   const c = choice || {};
   const poor = p.sharp < 0.3; // 흐림: 믿을 만하게 읽힌 줄이 글자의 30% 미만
-  const only = (cs) => { const l = cs.filter((x) => x.label); return l.length === 1 ? l[0] : null; }; // 규칙만일 때: 이름표가 붙은 후보가 하나뿐이면 그것
-  const chosen = (cs, id) => (choice ? cs.find((x) => x.id === id) || null : only(cs));
-  // 문자 화면인지는 모델에 묻지 않는다: 52장 중 41장을 'message'라고 답했다(측정). 낱말 단서로 정하고, 앱에서는 앨범의 '스크린샷' 표시를 더한다.
+  // 규칙만일 때: 이름표가 붙은 후보들의 값이 하나뿐이면 그것(같은 값이 두 번 적힌 것은 모호하지 않다)
+  const only = (cs) => { const l = cs.filter((x) => x.label); return l.length > 0 && l.every((x) => x.value === l[0].value) ? l[0] : null; };
+  // 모델이 이름표 없는 행을 골랐어도 같은 값이 이름표 아래에도 있으면 그 행이 근거다(두 번째 열쇠는 '그 값'에 대한 것)
+  const vouched = (cs, x) => (x && !x.label && cs.find((y) => y.label && y.value === x.value)) || x;
+  const chosen = (cs, id) => (choice ? vouched(cs, cs.find((x) => x.id === id) || null) : only(cs));
+  // 문자 화면인지는 모델에 묻지 않는다: 52장 중 41장을 'message'라고 답했다(측정). 낱말 단서로 정한다. p.screenshot 은 앨범의 '스크린샷' 표시를 받을 자리: 아직 어느 껍데기도 넣지 않는다(웹 파일 입력에는 그 표시가 없다).
   const message = MESSAGE_CUE.test(p.all) || p.screenshot === true;
   const bill = /고지서|청구서|요금|보험료|납부|과태료/.test(p.all);
   const docType = DOC_TYPES.includes(c.doc_type) ? c.doc_type : bill ? (/보험료|세금|국세|지방세|과태료/.test(p.all) ? '세금·보험료' : '공과금 고지서') : /채용|모집/.test(p.all) ? '채용공고' : /등기|택배|배송/.test(p.all) ? '등기·택배 안내' : '기타';
@@ -138,11 +148,9 @@ export function toX(p, choice, { twoKey = true } = {}) {
   if (!choice && !amt && BILLS.includes(docType) && p.amounts.length) amt = { ...p.amounts[0], label: false };
   const vouch = (cand) => (cand && (!twoKey || cand.label) ? p.rows[cand.row].text : null);
   // 사기 신호: 문자면 낱말만으로 인정(놓치지 않는 쪽), 종이면 모델도 짚고 낱말도 있을 때만(고지서의 계좌·홈페이지 주소로 거짓 경보를 내지 않게)
+  // 문자에서 모델이 답했어도 낱말을 버리지 않는다: 모델은 문자마다 링크 하나만 짚고 사칭·송금 요구를 빠뜨렸다(b4 측정 5.1)
   const said = Array.isArray(c.signals) ? c.signals : [];
-  const STRONG = ['message_link', 'short_url', 'intl_sender', 'app_install']; // 문자에서는 낱말만으로 충분한 신호
-  const signals = p.cues.filter((s) => s === 'intl_sender' || (s === 'message_link' ? message
-    : message ? STRONG.includes(s) || said.includes(s) || !choice // 모델이 답하지 못한 문자(거절·오류)는 낱말만으로 인정: 놓치지 않는 쪽
-      : said.includes(s)));
+  const signals = p.cues.filter((s) => s === 'intl_sender' || (s === 'message_link' ? message : message || said.includes(s)));
   const link = p.cues.includes('message_link');
   // 종이여도 링크 + 낱말이 있고 '청구 금액·납부 기한' 이름표가 하나도 없으면 위험: 종이에 인쇄된 사기(j01). 진짜 고지서는 이름표가 붙은 금액이나 기한이 있다.
   const labelled = [...p.amounts, ...p.dates].some((c) => c.label);

@@ -911,7 +911,6 @@ console.log('page static checks ok');
   assert.equal(web.start, '사진을 받았어요. 10초쯤 걸려요.');
   assert.equal(web.elapsed(3), '3초 지났어요. 보통 10초쯤 걸려요.');
   assert.equal(web.readFail, '서버에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.');
-  assert.equal(web.loadFail, '앱을 다 불러오지 못했어요. 인터넷 연결을 확인하고 페이지를 새로 고쳐 주세요.');
   assert.equal(C.failText({ kind: 'read' }), web.readFail);
   assert.equal(phone.sendNote, '사진은 이 휴대폰 안에서만 읽어요. 밖으로 보내지 않아요.');
   assert.equal(phone.start, '사진을 받았어요. 잠시만요.');
@@ -926,7 +925,13 @@ console.log('page static checks ok');
   // the weaker scam judgement is said on the phone only: shown by the ONDEVICE branch, hidden in the page
   assert.match(C.WEAK_SCAM, /사기 판단은 서버판보다 약해요/);
   assert.match(page, /<p id="scam-weak"[^>]* hidden>/);
-  assert.match(fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8'), /if \(ONDEVICE\) \{[^}]*scam-weak'\)\.hidden = false;[^}]*data-cloud/s);
+  const appJs = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(appJs, /if \(ONDEVICE && core\) \{[^}]*scam-weak'\)\.hidden = false;[^}]*data-cloud/s);
+  // without core.js app.js still runs to its last lines and says so: nothing at the top calls core unguarded, and the
+  // load-error sentence lives in app.js itself (core.js is the file that is missing then)
+  assert.ok(!/^const \w+ = core\./m.test(appJs), 'a top-level core.x() without a core guard stops app.js when core.js is missing');
+  assert.ok(appJs.slice(appJs.lastIndexOf('if (ready) {')).includes("'앱을 다 불러오지 못했어요. 인터넷 연결을 확인하고 페이지를 새로 고쳐 주세요.'"));
+  assert.ok(!('loadFail' in web), 'the load-error sentence is not in core.js');
 
   // the camera hint on screen is the action alone; frame.js keeps the full sentence for the voice
   await import('../public/frame.js');
@@ -1027,7 +1032,9 @@ console.log('result screen rules checks ok');
   assert.match(js, /if \(history\.state\?\.onsori === 'settings' && \$\('camera'\)\.hidden && shown !== 'loading'\) \{ if \(shown !== 'consent'\) openSettings\(\); return; \}/);
   assert.ok(js.indexOf("if (history.state?.onsori === 'settings'") < js.indexOf("if (!$('camera').hidden) { cancelCamera(true); return; }"));
   assert.match(fn('render'), /\$\('preview'\)\.parentElement\.hidden = !v\.photo;\s*if \(v\.photo\) \$\('preview'\)\.src = dataUrl;/);
-  assert.match(fn('render'), /tell\(\(\) => core\.speech\(current\), \{ tone: v\.risk === 'high' \? 'scam' : v\.risk \|\| d\.status !== 'ok' \? 'retake' : 'ok' \}\);/);
+  assert.match(fn('render'), /tell\(said, \{ tone: v\.risk === 'high' \? 'scam' : v\.risk \|\| d\.status !== 'ok' \? 'retake' : 'ok' \}\);/);
+  // what is said is core.speech as it is, unless the phone's bridge marked the first reading without its model
+  assert.match(fn('render'), /const note = ONDEVICE && d\.rulesOnly === true \? T\.rulesOnly : '';\s*if \(ONDEVICE\) \$\('scam-weak'\)\.textContent = note \? `\$\{note\} \$\{core\.WEAK_SCAM\}` : core\.WEAK_SCAM;[\s\S]*const said = \(\) => \{ const s = core\.speech\(current\); return note \? \{ voice: `\$\{s\.voice\} \$\{note\}`, sr: `\$\{s\.sr\} \$\{note\}` \} : s; \};/);
   // a stream that arrives over a read in progress, or over anything else the user went on to, is switched off (by the job number)
   assert.match(fn('startCapture'), /if \(!job\.alive\(my\)\) \{ stream\?\.getTracks\(\)\.forEach\(\(t\) => t\.stop\(\)\); return; \}/);
   // a failed read has its own tab title; the waiting screen names no stages and is written to once a second
