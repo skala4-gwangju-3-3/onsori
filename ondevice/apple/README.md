@@ -63,6 +63,6 @@ xcrun devicectl device process launch --device '<기기 이름>' local.onsori.ap
 - 서류 글자를 `print`·`NSLog`·파일에 남기지 않는다. 모델 오류도 종류(`refused`, `unavailable` 등)만 돌려준다.
 - 웹뷰는 Safari 웹 속성 보기를 막는다(`isInspectable = false`). Xcode에서 그냥 실행한 Debug 빌드도 같다. 개발할 때만 Swift 플래그 `-D ONSORI_INSPECT`로 켠다.
 - Xcode를 깔았는데 약관 동의(`sudo xcodebuild -license accept`) 전이면 `swiftc`가 멈춘다. 그때는 `DEVELOPER_DIR=/Library/Developer/CommandLineTools sh …`로 돌린다.
-- 아이폰은 앱이 뒤로 갈 때 창 맨 위에 가림막을 얹는다. 결과 화면도, 그 위에 열린 일정 미리보기도 앱 전환 화면에 남지 않는다.
+- 아이폰은 앱이 뒤로 갈 때 창 맨 위에 가림막을 얹는다. 결과 화면도, 그 위에 열린 일정 미리보기도 앱 전환 화면에 남지 않도록 만들었다. 자동 시험은 없고 시뮬레이터 스크린샷으로만 확인했다(실기기 확인 전).
 - 일정 파일은 빠른 보기(Quick Look)로 열어 '캘린더에 추가'를 누를 수 있게 하고, 닫으면 지운다(공유 시트에는 캘린더가 없었다). 일정에는 요약과 할 일(금액 포함)이 들어간다. iCloud 캘린더에 넣으면 그 내용이 iCloud로 동기화된다. 사용자가 직접 누르는 일이지만 알고 쓰도록 적어 둔다.
 - 웹뷰는 안전 영역 안에 두고, 시계 옆과 홈 막대 옆 띠만 페이지 바탕색으로 칠한다. 화면 끝까지 그리면 아래 '다시 듣기·멈추기'가 홈 막대 위로 내려간다(시험으로 확인).

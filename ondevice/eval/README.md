@@ -13,8 +13,11 @@ EVAL_OUT=/path/to/results python3 ondevice/eval/selftest_score.py   # 채점 문
 | `ocr_corners.swift`, `doc_ocr.swift` | 글자 인식(줄 + 네 귀퉁이)과 표의 행. 안드로이드 흉내는 표의 행을 빼고 귀퉁이만 쓴다 |
 | `fm/main.swift` | 앱이 쓰는 `Shared/Model.swift`의 `Model.ask`를 그대로 불러 모델에 묻는다(WebView 없이) |
 | `eval_choice.mjs <52\|hard\|smish> [--android]` | 한 세트를 `prepare → 모델 → toX → assemble`로 돌려 `preds_*.json`을 만든다 |
-| `score_choice.py [--android]` | 계획서 3.2절 기준으로 채점. 출하 조건('규칙만', '모델 있음') 중 하나라도 기준 미달이면 종료 코드 1 |
+| `score_choice.py [--android]` | `ondevice/README.md` 측정 표의 '기준'으로 채점. 출하 조건('규칙만', '모델 있음') 중 하나라도 기준 미달이면 종료 코드 1 |
 | `hard_cases.mjs` | 손으로 쓴 고지서 6종(증명 때부터 있던 것) |
+| `results/score.txt`, `results/score_android.txt` | `ondevice/README.md` 측정 표의 숫자를 옮겨 온 채점 결과(애플, 안드로이드 흉내). 다시 재면 `EVAL_OUT` 폴더에 같은 이름으로 생긴다 |
+
+**평가 자료는 모두 가상 자료다.** 스미싱 세트의 회사 이름·주소·전화번호는 사기 예시로 지어낸 것이니 그 주소에 접속하거나 번호로 연락하지 말 것.
 
 52장의 원본 사진·정답은 저장소 밖에 있다. 그 폴더를 `ONSORI_52_SRC`로 알려 주고, 없으면 "52장 건너뜀"을 찍고 새 두 세트만 잰다.
 `run_eval.sh`는 출하 조건 중 하나라도 기준에 못 미치면 종료 코드 1로 끝난다.

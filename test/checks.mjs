@@ -913,7 +913,7 @@ console.log('page static checks ok');
   assert.equal(web.elapsed(3), '3초 지났어요. 보통 10초쯤 걸려요.');
   assert.equal(web.readFail, '서버에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.');
   assert.equal(C.failText({ kind: 'read' }), web.readFail);
-  assert.equal(phone.sendNote, '사진은 이 휴대폰 안에서만 읽어요. 밖으로 보내지 않아요.');
+  assert.equal(phone.sendNote, '사진은 이 기기 안에서만 읽어요. 밖으로 보내지 않아요.');
   assert.equal(phone.start, '사진을 받았어요. 잠시만요.');
   assert.equal(C.failText({ kind: 'read', ondevice: true }), '서류를 읽지 못했어요. 다시 해 주세요.');
   assert.equal(C.failText({ kind: 'read', offline: true, ondevice: true }), '서류를 읽지 못했어요. 다시 해 주세요.');
@@ -922,16 +922,22 @@ console.log('page static checks ok');
   // also the words the phone shares with the web: the long-wait nudges and the scam warning's reason lines
   const said = [...Object.values(phone).map((v) => (typeof v === 'function' ? v(7) : v)), phone.elapsed(25), C.failText({ ondevice: true, timedOut: true }), C.failText({ kind: 'sample', ondevice: true }),
     ...[8, 20, 40].map((s) => C.nudge(s - 1, s)), ...Object.values(C.WHY)];
-  for (const t of said) assert.ok(!/Anthropic|미국|서버|인터넷|10초/.test(t), `on-device text speaks of sending: ${t}`);
+  // and never of a phone (the Mac app shows the same words), a browser, a page to reload, or sending a document
+  for (const t of said) assert.ok(!/Anthropic|미국|서버|인터넷|10초|휴대폰|브라우저|페이지|보내기/.test(t), `on-device text speaks of sending or of the web: ${t}`);
   // index.html carries the web words as they are, so nothing was reworded for the web
   const fs = await import('node:fs');
   const page = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-  assert.ok(page.includes(web.sendNote) && page.includes(web.footNote), 'index.html words = texts(false)');
+  assert.ok([web.sendNote, web.footNote, web.samplesNote, web.prefsError].every((t) => page.includes(t)), 'index.html words = texts(false)');
   // the weaker scam judgement is said on the phone only: shown by the ONDEVICE branch, hidden in the page
   assert.match(C.WEAK_SCAM, /사기 판단은 서버판보다 약해요/);
   assert.match(page, /<p id="scam-weak"[^>]* hidden>/);
   const appJs = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
   assert.match(appJs, /if \(ONDEVICE && core\) \{[^}]*scam-weak'\)\.hidden = false;[^}]*data-cloud/s);
+  assert.match(appJs, /if \(ONDEVICE && core\) \{[^}]*'samples-note'\)\.textContent = T\.samplesNote;[^}]*'prefs-error'\)\.textContent = T\.prefsError;/s);
+  // the two app.js lines that cannot wait for core.js: the loading line (set before anything can throw) and the no-voice note
+  const loading = appJs.match(/^if \(ONDEVICE\) \$\('load-error'\)\.textContent = '([^']+)';$/m);
+  assert.ok(loading && !/인터넷|페이지|새로 고/.test(loading[1]) && loading.index < appJs.indexOf('// Speech'), 'the phone loading line, early');
+  assert.match(appJs, /const where = ONDEVICE \? '이 기기에서는' : '이 브라우저에서는';/);
   // a failure on the phone is named in the phone's words, and a refused request (429, web) still skips the retry line
   assert.match(appJs, /loadingError\(core\.failText\(\{[^}]*ondevice: ONDEVICE[^}]*\}\), !!e\.later\);/);
   // without core.js app.js still runs to its last lines and says so: nothing at the top calls core unguarded, and the

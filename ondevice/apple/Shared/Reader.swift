@@ -42,7 +42,7 @@ final class Reader: NSObject, WKScriptMessageHandlerWithReply {
     }
   }
 
-  // Table rows "name cell | value cell": a tilted or upside-down table still pairs the right cells (measured in proof/).
+  // Table rows "name cell | value cell": a tilted or upside-down table still pairs the right cells (measured on tilted and upside-down test pictures).
   nonisolated static func tableRows(in image: CGImage) async -> [String] {
     guard let docs = try? await RecognizeDocumentsRequest().perform(on: image) else { return [] }
     return docs.flatMap { $0.document.tables.flatMap { $0.rows.map { $0.map { $0.content.text.transcript }.joined(separator: " | ") } } }

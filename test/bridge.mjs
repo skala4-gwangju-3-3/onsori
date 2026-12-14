@@ -68,4 +68,7 @@ for (const { key, value } of web) {
   const android = key === 'Content-Security-Policy' ? value.replace("connect-src 'self'", "connect-src 'self' blob:") : value;
   assert.ok(kotlin.includes(`"${key}" to "${android}"`), `MainActivity.kt ${key}`);
 }
+// WebView debugging stays off on Android, set before the page loads (a debug APK turns it on; Apple's isInspectable is checked by check.sh)
+const debugOff = kotlin.indexOf('WebView.setWebContentsDebuggingEnabled(false)');
+assert.ok(debugOff > 0 && debugOff < kotlin.indexOf('web.loadUrl('), 'MainActivity.kt turns WebView debugging off before loading the page');
 console.log('bridge checks passed');

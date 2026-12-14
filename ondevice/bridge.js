@@ -39,7 +39,7 @@ try { localStorage.setItem('onsori.send', 'agreed'); } catch {} // the consent s
   // absolute URLs: an injected script has no base address for import()
   const brain = () => Promise.all(['/_od/api/analyze.js', '/_od/pipeline.js'].map((p) => import(new URL(p, location.href).href)));
   window.__od = { ms: {} }; // timings only, for the shell's self-check
-  let toldRulesOnly = false; // a phone without its model says so with the first reading only (plan 2.4, #5)
+  let toldRulesOnly = false; // a phone without its model says so with the first reading only, not on every result
   window.fetch = async (input, init = {}) => {
     const url = new URL(typeof input === 'string' ? input : input.url, location.href);
     if (url.pathname !== '/api/analyze') return net(input, init);

@@ -17,7 +17,7 @@ final class OnsoriUITests: XCTestCase {
   func testHome() {
     XCTAssertTrue(web.buttons["앨범에서 고르기"].isEnabled)
     XCTAssertTrue(web.buttons["설정: 글자 크기, 화면 색, 소리"].exists)
-    XCTAssertTrue(web.staticTexts["사진은 이 휴대폰 안에서만 읽어요. 밖으로 보내지 않아요."].firstMatch.exists)
+    XCTAssertTrue(web.staticTexts["사진은 이 기기 안에서만 읽어요. 밖으로 보내지 않아요."].firstMatch.exists)
     XCTAssertEqual(texts(containing: "Anthropic").count, 0, "the web version's words about sending the photo are shown")
     assertEverythingNamed()
     keep("1-home")

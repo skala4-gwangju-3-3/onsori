@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Score the three sets (52 pictures, hard bills, smishing) against the pass criteria of REPORT.md 3.2.
-The 52-picture case table and scoring are copied unchanged from the proof (so the numbers stay comparable); the two new sets
+"""Score the three sets (52 pictures, hard bills, smishing) against the pass criteria (the '기준' column of the table in ondevice/README.md).
+The 52-picture case table and scoring are copied unchanged from the earlier proof of concept, kept outside this repository (so the numbers stay comparable); the two new sets
 are scored against answers.json, which was written when the pictures were drawn and is never edited after a measurement.
 Usage: ONSORI_52_SRC=/path/to/onsori-work python3 score_choice.py [--android]   (ONSORI_52_SRC unset: the 52 are skipped)
 Exit code 1 when a criterion is missed by 'rules only' or 'model + rules' (the two conditions we ship).
@@ -19,7 +19,7 @@ ANS = j(f'{HERE}/answers.json')
 METHODS = ['rules', 'choice', 'twokey']
 NAME = dict(rules='규칙만', choice='모델 고르기(열쇠 없음)', twokey='모델 있음(고르기+규칙 열쇠)')
 
-# ---- 52 pictures (unchanged from the proof) ----
+# ---- 52 pictures (unchanged from the proof of concept) ----
 cases = []
 for c, x in ({x['case']: x for x in j(os.path.join(S, 'real_ai_v2/e2e_lead.json'))} if HAS52 else {}).items():
     t = x['truth']; k = t['kind']
@@ -137,7 +137,7 @@ for m in METHODS:
     print('| 항목 | 기준 | 52장 | 어려운 세트 | 스미싱 세트 | 통과? |\n|---|---|---|---|---|---|')
     for r in rows: print('| ' + ' | '.join(str(x) for x in r[:5]) + f" | {'통과' if r[5] else '**실패**'} |")
     print('| 속도(맥에서 글자 인식+모델, 장당 초) | 기기 5초 이하 | ' + ' | '.join(f'{v:.1f}' for v in speed().values()) + ' | 기기 측정 필요 |')
-    print('| 네트워크 | 비행기 모드 전 기능 | — | — | — | 이 측정의 범위 밖(b2·b6) |')
+    print('| 네트워크 | 비행기 모드 전 기능 | — | — | — | 이 측정의 범위 밖(기기 검사 check.sh·ShellTest) |')
     if ship and not all(r[5] for r in rows): failed = True
     for k, label in (('bad52', '52장'), ('hard', '어려운 세트'), ('smish', '스미싱 세트')):
         if bad[k]:

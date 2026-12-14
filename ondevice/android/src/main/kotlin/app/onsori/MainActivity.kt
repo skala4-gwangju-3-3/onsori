@@ -84,6 +84,8 @@ class MainActivity : ComponentActivity() {
         speech = Speech(this) { voice?.invoke(it) } // started now: the engine takes a moment before the first sentence
         enableEdgeToEdge()
         web = WebView(this)
+        // why: debug APKs enable chrome://inspect by default, and the page shows the document text
+        WebView.setWebContentsDebuggingEnabled(false)
         setContentView(FrameLayout(this).apply { addView(web) }.also(::keepClearOfSystemBars))
         onBackPressedDispatcher.addCallback(this, back)
         start()

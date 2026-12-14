@@ -328,19 +328,24 @@
     start: '사진을 받았어요. 10초쯤 걸려요.',
     readFail: '서버에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.',
     offline: '인터넷에 연결되어 있지 않아요. 연결을 확인해 주세요.',
+    samplesNote: '만들어 낸 가상 서류예요. 실제 서류를 보내기 전에 먼저 해 볼 수 있어요.',
+    prefsError: '글자 크기와 화면 색 설정을 불러오지 못했어요. 페이지를 새로 고쳐 주세요.',
   };
+  // why "이 기기", not "이 휴대폰": the same words show in the Mac app
   const LOCAL = {
-    sendNote: '사진은 이 휴대폰 안에서만 읽어요. 밖으로 보내지 않아요.',
-    footNote: '사진은 이 휴대폰 안에서만 읽어요. 밖으로 보내지 않아요.',
+    sendNote: '사진은 이 기기 안에서만 읽어요. 밖으로 보내지 않아요.',
+    footNote: '사진은 이 기기 안에서만 읽어요. 밖으로 보내지 않아요.',
+    samplesNote: '만들어 낸 가상 서류예요. 실제 서류를 읽히기 전에 먼저 해 볼 수 있어요.',
+    prefsError: '글자 크기와 화면 색 설정을 불러오지 못했어요. 앱을 닫았다가 다시 열어 주세요.', // an app has no page to reload
     // why: a phone reads in about 5 s, so 20 s is long here too, but there is no "usual 10 s" to promise
     elapsed: (sec) => `${sec}초 지났어요.${sec < 20 ? '' : ' 평소보다 오래 걸리고 있어요.'}`,
     start: '사진을 받았어요. 잠시만요.',
     readFail: '서류를 읽지 못했어요. 다시 해 주세요.',
     offline: '서류를 읽지 못했어요. 다시 해 주세요.', // reading needs no connection, so being offline is not the reason
-    rulesOnly: '지금은 휴대폰의 AI를 쓸 수 없어 정해진 규칙만으로 읽어요.', // ondevice/bridge.js marks the first such reading
+    rulesOnly: '지금은 이 기기의 AI를 쓸 수 없어 정해진 규칙만으로 읽어요.', // ondevice/bridge.js marks the first such reading
   };
   const texts = (ondevice) => (ondevice ? LOCAL : SERVED);
-  // Shown with the result on the phone only (plan 3.3). Kept out of texts() on purpose: it names the server version.
+  // Shown with the result on the phone only. Kept out of texts() on purpose: it names the server version.
   const WEAK_SCAM = '사기 판단은 서버판보다 약해요. 링크가 없는 문자는 특히 기관에 한 번 더 확인하세요.';
 
   // A failure in the user's words. kind: 'sample' while the demo image downloads, 'read' from then on.

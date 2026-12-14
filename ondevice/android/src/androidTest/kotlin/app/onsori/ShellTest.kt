@@ -23,6 +23,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -293,6 +294,16 @@ class ShellTest {
         tap("[data-sample=\"$sample\"]")
         if (!until("${SHOWN.format("result")} || ${SHOWN.format("loading-error")}", 60)) return "timeout"
         return if (js(SHOWN.format("result")) == "true") "result" else "error"
+    }
+
+    @Test
+    fun webViewDebuggingIsOffEvenInTheDebugBuild() {
+        // a debug build opens chrome://inspect by default: its socket would be listed here as @webview_devtools_remote_<pid>
+        // an emulator image with ro.debuggable=1 (userdebug) keeps WebView debugging on whatever the app asks, so only a user build can tell
+        assumeTrue("userdebug 이미지는 WebView 디버깅이 늘 켜짐", String(shell("getprop ro.debuggable")).trim() == "0")
+        val sockets = String(shell("cat /proc/net/unix"))
+        assertTrue("/proc/net/unix 읽힘", sockets.lines().size > 5)
+        assertFalse("WebView 원격 디버깅 소켓 없음", "webview_devtools_remote_${android.os.Process.myPid()}" in sockets)
     }
 
     // A finger on the screen, not a script's click(): the page's history steps and the download need a real tap

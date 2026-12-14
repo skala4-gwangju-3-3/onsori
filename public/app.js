@@ -7,6 +7,8 @@ const $ = (id) => document.getElementById(id);
 const core = globalThis.onsoriCore; // what a reading shows and says, and the other rules shared with npm test (core.js)
 const ONDEVICE = window.onsoriOnDevice === true; // set by ondevice/bridge.js before this file runs: the photo is read on the phone
 const T = core ? core.texts(ONDEVICE) : null; // why: without core.js the page must still reach its last lines and say so
+// why first: if a later line throws, this loading line stays up, and an app has no connection or page to reload
+if (ONDEVICE) $('load-error').textContent = '앱을 불러오고 있어요. 버튼이 계속 눌리지 않으면 앱을 닫았다가 다시 열어 주세요.';
 const result = $('result'), status = $('status');
 let current = null;
 let busy = false;
@@ -165,8 +167,10 @@ function pickVoice() { koVoice = core ? core.pickVoice(speechSynthesis.getVoices
 if ('speechSynthesis' in window) {
   pickVoice();
   speechSynthesis.addEventListener?.('voiceschanged', pickVoice); // Safari 15 and older: no addEventListener here
-} else { // in-app browsers: no voice, so results go to the screen and the status line
-  document.querySelectorAll('#autoread-note, #autoread-s-note, #autoread-c-note').forEach((n) => { n.textContent = '이 브라우저에서는 소리로 읽어 드릴 수 없어요. 결과는 화면 글자로 보여 드려요.'; });
+} else { // in-app browsers, and an Android app without an offline Korean voice: results go to the screen and the status line
+  // why not in core.js: this runs before the check that core.js loaded
+  const where = ONDEVICE ? '이 기기에서는' : '이 브라우저에서는';
+  document.querySelectorAll('#autoread-note, #autoread-s-note, #autoread-c-note').forEach((n) => { n.textContent = `${where} 소리로 읽어 드릴 수 없어요. 결과는 화면 글자로 보여 드려요.`; });
 }
 
 // Nothing is said, announced, chimed, buzzed or written to a status line while the page is not in front (lock screen,
@@ -1211,6 +1215,8 @@ $('b-clear').addEventListener('click', () => goHome('결과를 지웠어요.'));
 if (ONDEVICE && core) {
   $('send-note').lastElementChild.textContent = T.sendNote;
   $('foot-note').textContent = T.footNote;
+  $('samples-note').textContent = T.samplesNote;
+  $('prefs-error').textContent = T.prefsError;
   $('scam-weak').textContent = core.WEAK_SCAM;
   $('scam-weak').hidden = false;
   document.querySelectorAll('[data-cloud]').forEach((el) => { el.hidden = true; });

@@ -69,7 +69,7 @@ export function prepare(lines, today, tableRows = []) {
   const inTable = flat(table.map((r) => r.text).join(''));
   const rows = [...table, ...rowsOf(deskew(lines).filter((l) => !inTable.includes(flat(l.text))))];
   // 이름표는 후보마다 본다: 그 후보 앞에서 마지막 숫자 뒤의 글자. 두 칸이 한 행으로 묶이면('당월요금 30,000원 청구금액 42,000원')
-  // 행 전체에는 이름표가 있어도 30,000원 앞에는 없다(검토 필수 1). 패턴이 못 읽은 값('42.000원')을 넘어서도 닿지 않게 숫자에서 끊는다.
+  // 행 전체에는 이름표가 있어도 30,000원 앞에는 없다. 패턴이 못 읽은 값('42.000원')을 넘어서도 닿지 않게 숫자에서 끊는다.
   // 표 밖에서는 짧은 '이름 값' 줄만(문장 속 낱말은 이름표가 아니다).
   const lead = (r, at) => r.text.slice(0, at).replace(/^[^]*\d/, '');
   const labelled = (r, at, yes, no) => (r.name !== undefined || r.text.length <= 40) && yes.test(lead(r, at)) && !no.test(lead(r, at));
@@ -141,7 +141,7 @@ export function toX(p, choice, { twoKey = true } = {}) {
   const docType = DOC_TYPES.includes(c.doc_type) ? c.doc_type : bill ? (/보험료|세금|국세|지방세|과태료/.test(p.all) ? '세금·보험료' : '공과금 고지서') : /채용|모집/.test(p.all) ? '채용공고' : /등기|택배|배송/.test(p.all) ? '등기·택배 안내' : '기타';
   let amt = chosen(p.amounts, c.amount);
   let due = chosen(p.dates, c.due);
-  // 전화: '문의·고객센터' 이름표가 붙은 번호만. 모델이 고객번호("01-2345-6789")를 문의 전화로 고른 일이 있었다(껍데기 실험, 1-electric).
+  // 전화: '문의·고객센터' 이름표가 붙은 번호만. 모델이 고객번호("01-2345-6789")를 문의 전화로 고른 일이 있었다(전기요금 견본 1-electric.png).
   const picked = chosen(p.phones, c.phone), tel = picked && picked.label ? picked : only(p.phones);
   if (amt && PAID.test(p.rows[amt.row].text)) amt = null; // 이미 낸 돈·받은 돈·잔액은 '내야 할 금액'이 아니다
   // 모델 답이 없고 이름표도 못 찾은 고지서: 값은 두되 근거를 비워 assemble 이 '확실하지 않음'으로 돌리게 한다(조용히 '금액 없음'이 되지 않게)
@@ -150,7 +150,7 @@ export function toX(p, choice, { twoKey = true } = {}) {
   if (!choice && !due && BILLS.includes(docType) && p.dates.length) due = { ...p.dates[0], label: false };
   const vouch = (cand) => (cand && (!twoKey || cand.label) ? p.rows[cand.row].text : null);
   // 사기 신호: 문자면 낱말만으로 인정(놓치지 않는 쪽), 종이면 모델도 짚고 낱말도 있을 때만(고지서의 계좌·홈페이지 주소로 거짓 경보를 내지 않게)
-  // 문자에서 모델이 답했어도 낱말을 버리지 않는다: 모델은 문자마다 링크 하나만 짚고 사칭·송금 요구를 빠뜨렸다(b4 측정 5.1)
+  // 문자에서 모델이 답했어도 낱말을 버리지 않는다: 모델은 문자마다 링크 하나만 짚고 사칭·송금 요구를 빠뜨렸다(eval/ 스미싱 세트 측정)
   const said = Array.isArray(c.signals) ? c.signals : [];
   const signals = p.cues.filter((s) => s === 'intl_sender' || (s === 'message_link' ? message : message || said.includes(s)));
   const link = p.cues.includes('message_link');
@@ -174,8 +174,8 @@ export function toX(p, choice, { twoKey = true } = {}) {
   };
 }
 
-// 금액·기한 줄을 다른 크기로 다시 읽은 글자(again 이 돌려준다)에 같은 값이 있는가(지적 6). 같을 때만 확정하는 데 쓴다.
-// again(candidate) -> 그 줄을 다시 인식한 글자: 네이티브 read 에 영역 인자를 더하는 일은 묶음 2. 지금 toX 는 이것을 부르지 않는다.
+// 금액·기한 줄을 다른 크기로 다시 읽은 글자(again 이 돌려준다)에 같은 값이 있는가. 숫자 한 자리 오독을 잡으려는 것으로, 같을 때만 확정하는 데 쓴다.
+// again(candidate) -> 그 줄을 다시 인식한 글자: 애플 read 의 region 인자가 그 자리다(안드로이드는 아직 없음). 지금 toX 는 이것을 부르지 않는다.
 export async function reread(candidate, again) {
   const text = await again(candidate);
   if (typeof candidate.value === 'number') return [...text.matchAll(AMOUNT)].some((m) => Number(m[1].replace(/,/g, '')) === candidate.value);
