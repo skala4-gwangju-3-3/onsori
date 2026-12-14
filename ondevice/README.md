@@ -13,6 +13,7 @@
 | `bridge.js` | 껍데기가 페이지보다 먼저 넣는 다리. 페이지의 `POST /api/analyze`를 가로채 네이티브 `read`·`llm` → 두뇌 → `assemble`. 플랫폼 차이는 `native(name, payload)` 한 함수에만 있다 |
 | `fixtures/electric_lines.json` | 전기요금 견본을 Vision이 읽은 줄(네 귀퉁이 포함). `../test/bridge.mjs`의 고정 자료 |
 | `apple/` | 맥·아이폰 껍데기(`apple/README.md`) |
+| `android/` | 갤럭시 껍데기(`android/README.md`). ML Kit 한국어 글자 인식 + Gemini Nano, 인터넷 권한 없음 |
 
 ## 네이티브 부르기 (`bridge.js`의 `native`)
 
