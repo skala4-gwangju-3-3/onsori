@@ -2154,7 +2154,7 @@ console.log('final review checks ok');
   }
   for (const quote of ['납기일 20270115', '납부기한 20270115', '납부기한: 20270115', '납부기한 2027 01 15', '납부기일 20270115', '만기일 20270115', '기일 20270115',
     '납부기한 20270115까지', '납부기한 ２０２７０１１５', '납기일 20270115 (고객번호 20270115)', '납부기한 2027.01.15', '2027년 1월 15일까지', '마감 27.01.15', '1/15 18시까지',
-    '납부기한 20270115원본', '납부기한 20270115 원주시청', '결제기일 20270115', '납입기일 20270115', '상환기일 20270115', '보험만기일 20270115']) {
+    '납부기한 20270115 원주시청', '결제기일 20270115', '납입기일 20270115', '상환기일 20270115', '보험만기일 20270115']) {
     assert.ok(dateMatches('2027-01-15', quote, T), quote);
   }
 
@@ -2162,3 +2162,44 @@ console.log('final review checks ok');
   assert.match(fn('cameraTimedOut'), /const refused = !\$\('cam-denied'\)\.hidden;[^\n]*\n\s*cancelCamera\(\);\s*confirmMsg\(refused \? '카메라를 열 수 없다는 안내를 2분 동안 띄워 두어서 닫았어요\. 다시 눌러 주세요\.' :/);
 }
 console.log('second final review checks ok');
+
+// ---- after the third review: a run after a due label counts only when what follows closes it, more labels that
+// name the addressee, the institution's person named by job title ----
+{
+  const T = '2026-12-15';
+  const P = '010-2345-6789';
+  const fast = (what, run) => { const t0 = performance.now(); run(); const ms = performance.now() - t0; assert.ok(ms < 1000, `${what} took ${Math.round(ms)} ms`); };
+
+  // T1. a run that goes on as a number, an amount or a counter is no date, nor a 기한 that only says how long something
+  // is kept or valid; "20270115원본" (closed up to the digits) is no longer read as a date either
+  for (const quote of ['납부기한 20270115호', '납기 20270115번', '납부기한 20270115 - 1234', '납부기한 20270115/0001', '납부기한 20270115,000원',
+    '납부기한 20270115 원', '보관기한 20270115', '유효기한 20270115', '유효 기한 20270115', '소멸시효 기한 20270115개월', '납부기한 20270115원본',
+    '납부기한 20270115 (0001)', '납부기한 20270115 1234']) {
+    assert.ok(!dateMatches('2027-01-15', quote, T), quote);
+  }
+  // a run closed by the end, a stop, a line break, a bracket without a number, a time or a separate word still counts
+  for (const quote of ['납부기한 20270115', '마감일 20270115', '납부 기한 20270115 입니다', '납부기한:20270115.', '납부기한 20270115(금)',
+    '납부기한 20270115 18시까지', '납부기한 20270115 18:00', '납부기한 20270115\n고객번호 1234', '납부기한 20270115, 금액 50,000원',
+    '납부기한 20270115 / 고객번호 1234', '제출기한 20270115', '납부기한 20270115 까지', '납부기한: 2027.01.15', '납기일 2027. 1. 15.',
+    '납부기한 2027-01-15(금)', '1월 15일까지 납부', '납기일 1/15', '납부기한 27.01.15']) {
+    assert.ok(dateMatches('2027-01-15', quote, T), quote);
+  }
+  // a long run of spaces in a quote stays fast (it took seconds: every position looked back over all of them)
+  fast('spaces after a run', () => dateMatches('2027-01-15', `납부기한 20270115${' '.repeat(3000)}x`, T));
+  fast('spaces before 기한', () => dateMatches('2027-01-15', `유효${' '.repeat(3000)}기한 20270115`, T));
+
+  // T2. 고객명·성명·주문자·보호자 name the addressee too: a mobile after them is the addressee's
+  for (const q of ['고객명 홍길동 고객 연락처 010-2345-6789', '성명 홍길동 휴대폰 010-2345-6789', '주문자 홍길동 010-2345-6789', '보호자 김영희 010-2345-6789',
+    '성    명 : 홍길동 연락처 010-2345-6789', '고객 성명 홍길동 010-2345-6789', '환자 홍길동 담당 간호사 호출 후 보호자 010-2345-6789']) {
+    assert.equal(verifiedPhone(P, q), null, q);
+  }
+  // the institution's person keeps the line: by job title, with the name in brackets, 상담문의, 담당자 성명; and 예금주
+  // is no addressee label (on a bill it names the payee)
+  for (const q of ['가입자 홍길동 담당 설계사 김철수 010-2345-6789', '받는 분 홍길동 / 담당자(김철수) 010-2345-6789', '수취인 홍길동 / 상담문의 010-2345-6789',
+    '고객명 홍길동 / 담당 설계사 김철수 010-2345-6789', '고객명 홍길동 / 설계사 김철수 010-2345-6789', '성명 홍길동 / 담당 김철수 주무관 010-2345-6789',
+    '담당자 성명 김철수 010-2345-6789', '보호자 김영희 / 담당 간호사 010-2345-6789', '납부 계좌 가상은행 123-456 (예금주 새빛상회) 문의 010-2345-6789']) {
+    assert.equal(verifiedPhone(P, q), P, q);
+  }
+  for (const word of ['설계사', '담당자 (', '보호자']) fast(word, () => verifiedPhone(P, `수취인 홍길동 ${word}${' '.repeat(20000)}x ${P}`));
+}
+console.log('third review checks ok');

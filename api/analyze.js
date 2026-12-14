@@ -140,7 +140,9 @@ const half = (s) => s.replace(/[０-９，．／－]/g, (c) => String.fromCharCo
 
 // every date printed in the quote (whole numbers only: "105일" is not "10일"); "26.12.10" and "12/10" count too
 const YEARLESS = new RegExp(String.raw`(?<![\d/.])(\d{1,2})\s*(?:월\s*(\d{1,2})\s*일|[/.]\s*(\d{1,2})(?!\d)(?=\.?\s*(?:까지|마감|\(|[월화수목금토일]요일|납부|기한|\d{1,2}\s*시)))`
-  + String.raw`|(?<=(?:기한|납기일?|마감일?|납부기한)\s*:?\s*)(\d{1,2})\s*[/.]\s*(\d{1,2})(?!\d)`, 'g');
+  // Why: (?=\d) first, so the look back over spaces runs only where a digit starts (a long run of spaces in a quote
+  // made every position look back over all of them: seconds per quote); one way to split ": " keeps it linear
+  + String.raw`|(?=\d)(?<=(?:기한|납기일?|마감일?|납부기한)\s*(?::\s*)?)(\d{1,2})\s*[/.]\s*(\d{1,2})(?!\d)`, 'g');
 // a date with its year and its marks: "2026.12.10", "26년 12월 10일", "2027年1月25日"; in English "January 30, 2027",
 // "10 Feb 2027" (real month names only: "Market 10, 2027" is not March)
 const FULL_DATE = /(?<!\d)(?:20)?(\d{2})\s*[.\-/년年]\s*(\d{1,2})\s*[.\-/월月]\s*(\d{1,2})(?!\d)/g;
@@ -154,12 +156,17 @@ function fullDates(q) {
 }
 // "20270115", "2027 01 20": only when the quote has no other date, since beside a real date a run like this is more
 // often a bill or customer number; and only right after a due label, so "고객번호 20270115" or "20270115원" is no date
-// Why: "등기일" (the registration date) ends in 기일 but is no due label; 결제기일, 만기일 and the like still are
-const DUE_LABEL = /(?:기한|납기일?|마감일?|(?<!등)기일)\s*:?\s*$/;
+// Why: "등기일" (the registration date) ends in 기일 but is no due label; 결제기일, 만기일 and the like still are.
+// A 기한 that only says how long something is kept or valid (보관·유효·유통·소비·보존기한) is no deadline to act by.
+const DUE_LABEL = /(?:(?<!(?:보관|유효|유통|소비|보존)\s*)기한|납기일?|마감일?|(?<!등)기일)\s*(?::\s*)?$/;
 const BARE_DATE = /(?<!\d)20(\d{2})( ?)(0[1-9]|1[0-2])\2(0[1-9]|[12]\d|3[01])(?!\d)/g;
-// Why: a run that goes on as a longer number or an amount is no date even after a due label ("20270115-1234",
-// "20270115원"); 원 only closed up, since after a space it may start a word ("20270115 원주시청")
-const NUMBER_TAIL = /^(?:[-.]\d|원(?![본하래천금서리장]))/;
+// Why: refusing non-date tails one by one (-1234, 원, then 호, 번, /0001, ,000원, " 원" …) never ends, so a run after a
+// due label counts only when what follows plainly closes it: the end of the quote or line (a full stop or comma may
+// come first), 까지, a bracket that does not hold a number ("(금)", "(고객번호 …)"), a time ("18시", "18:00"), or
+// after a space a word of two or more syllables ("입니다", "원주시청"); a lone syllable after a space (" 원") or any
+// letter closed up to the digits ("호", "번", "원본", "개월") reads as part of the number.
+// Known limit: a two-syllable counter after a space ("20270115 회차") still passes; add it here if one turns up.
+const DATE_END = /^(?:까지|[.,]?[ \t]*(?:$|[\r\n)])|[ \t]*\((?![ \t]*\d)|[ \t]+\d{1,2}(?::\d{2}|[ \t]*시)|[.,]?(?:[ \t]*[/·|-])?[ \t]+[가-힣]{2})/;
 export function quoteDates(quote) {
   if (!quote) return [];
   const q = half(quote);
@@ -174,7 +181,7 @@ export function quoteDates(quote) {
   const runs = [...q.matchAll(BARE_DATE)];
   const bare = runs.map((m) => ({ y: 2000 + +m[1], mo: +m[3], d: +m[4] }));
   if (new Set(bare.map((x) => `${x.y}-${x.mo}-${x.d}`)).size !== 1) return [];
-  const dated = (m) => DUE_LABEL.test(q.slice(0, m.index)) && !NUMBER_TAIL.test(q.slice(m.index + m[0].length));
+  const dated = (m) => DUE_LABEL.test(q.slice(0, m.index)) && DATE_END.test(q.slice(m.index + m[0].length));
   return bare.filter((_, i) => dated(runs[i]));
 }
 
@@ -308,17 +315,23 @@ const PAID_LINE = /^(?:0(?:60|0)|8260)/;
 // a recipient's own phone (a parcel label's "받는 분 … 연락처 010-…") is never an inquiry line. Only a mobile number is
 // dropped, when a recipient label comes before it in the quote (recipientsPhone): an institution's line (02-…, 15xx)
 // printed near such a word ("수취인 부재 시 문의 1588-…", "가입자 지원센터 1577-…") keeps its call button
-const RECIPIENT = /받\s*(?:으\s*시\s*)?는\s*(?:분|사람|이(?![가-힣]))|수\s*[취령신]\s*인|수\s*신\s*자(?!\s*(?:요\s*금\s*)?부\s*담)|환\s*자|가\s*입\s*자|납\s*세\s*자/;
+// Why: order slips, customer records and patient papers name the addressee 주문자, 고객명, 성명 or 보호자 too. 성명 after
+// 담당·대표 is the institution's person, and 예금주 stays out: on a bill it names the payee ("예금주 새빛에너지").
+const RECIPIENT = /받\s*(?:으\s*시\s*)?는\s*(?:분|사람|이(?![가-힣]))|수\s*[취령신]\s*인|수\s*신\s*자(?!\s*(?:요\s*금\s*)?부\s*담)|환\s*자|가\s*입\s*자|납\s*세\s*자|고\s*객\s*명|주\s*문\s*자|보\s*호\s*자|(?<![가-힣])성(?<!(?:담당자?|대표자?)\s*성)\s*명(?![가-힣])/;
 // a mobile number also when printed with the country code ("+82 10 1234 5678" -> 821012345678); by its length, so
 // a 15xx-18xx line written with +82 (8218001234) is not taken for one
 const MOBILE = /^(?:0|82)1[016-9]\d{7,8}$/;
 // The label nearest the number decides: after the recipient label, a whole staff word (not the tail of 부담) labelling
-// the number itself, with at most a name and a contact word between ("가입자 지원 담당자 010-…", "환자 상담 010-…",
-// "집배원 김철수 010-…", "택배기사 연락처 010-…"), is the institution's own person and keeps the line. A recipient's
-// phone offered for calling is the worse mistake, so everything else after such a label is still the recipient's.
+// the number itself, with at most a job title, a name and a contact word between ("가입자 지원 담당자 010-…",
+// "환자 상담 010-…", "집배원 김철수 010-…", "택배기사 연락처 010-…"), is the institution's own person and keeps the line.
+// A recipient's phone offered for calling is the worse mistake, so everything else after such a label is still theirs.
 // Why: a staff word anywhere after the label let "담당의", "배상담보", "상담일" or an earlier field pass as staff
 // (each \s* follows a required mark, so a long run of spaces has one way to split: linear time)
-const STAFF_LABEL = /(?:(?<!부)담당(?:자|관)?|상담(?:원|실|센터)?|집배원|배송기사|택배기사)(?![가-힣])\s*(?::\s*)?(?:[가-힣*]{2,4}\s*)?(?:(?:연락처|휴대폰|휴대전화|전화)\s*)?(?:[:(]\s*)?$/;
+// Why: staff are also named by job title ("담당 설계사 김철수", "담당 김철수 주무관") or with the name in brackets
+// ("담당자(김철수)"), and 상담문의 is the desk's own line; 설계사 and 주무관 never name the addressee, so they count alone
+const TITLE = '(?:설계사|주무관|간호사|상담사|매니저|기사|팀장|과장|대리|주임|직원)';
+const STAFF_LABEL = new RegExp(String.raw`(?:(?<!부)담당(?:자|관)?|상담(?:원|실|센터|사|문의)?|집배원|배송기사|택배기사|설계사|주무관)(?![가-힣])`
+  + String.raw`\s*(?::\s*)?(?:${TITLE}\s*)?(?:\(\s*[가-힣*]{2,4}\s*\)\s*|[가-힣*]{2,4}\s*)?(?:${TITLE}\s*)?(?:(?:연락처|휴대폰|휴대전화|전화)\s*)?(?:[:(]\s*)?$`);
 function recipientsPhone(before) {
   const label = [...before.matchAll(new RegExp(RECIPIENT, 'g'))].pop();
   return !!label && !STAFF_LABEL.test(before.slice(label.index + label[0].length));
