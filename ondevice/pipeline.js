@@ -140,12 +140,14 @@ export function toX(p, choice, { twoKey = true } = {}) {
   const bill = /고지서|청구서|요금|보험료|납부|과태료/.test(p.all);
   const docType = DOC_TYPES.includes(c.doc_type) ? c.doc_type : bill ? (/보험료|세금|국세|지방세|과태료/.test(p.all) ? '세금·보험료' : '공과금 고지서') : /채용|모집/.test(p.all) ? '채용공고' : /등기|택배|배송/.test(p.all) ? '등기·택배 안내' : '기타';
   let amt = chosen(p.amounts, c.amount);
-  const due = chosen(p.dates, c.due);
+  let due = chosen(p.dates, c.due);
   // 전화: '문의·고객센터' 이름표가 붙은 번호만. 모델이 고객번호("01-2345-6789")를 문의 전화로 고른 일이 있었다(껍데기 실험, 1-electric).
   const picked = chosen(p.phones, c.phone), tel = picked && picked.label ? picked : only(p.phones);
   if (amt && PAID.test(p.rows[amt.row].text)) amt = null; // 이미 낸 돈·받은 돈·잔액은 '내야 할 금액'이 아니다
   // 모델 답이 없고 이름표도 못 찾은 고지서: 값은 두되 근거를 비워 assemble 이 '확실하지 않음'으로 돌리게 한다(조용히 '금액 없음'이 되지 않게)
   if (!choice && !amt && BILLS.includes(docType) && p.amounts.length) amt = { ...p.amounts[0], label: false };
+  // same for the due date: a bill with date candidates but no labelled one must not silently lose its deadline
+  if (!choice && !due && BILLS.includes(docType) && p.dates.length) due = { ...p.dates[0], label: false };
   const vouch = (cand) => (cand && (!twoKey || cand.label) ? p.rows[cand.row].text : null);
   // 사기 신호: 문자면 낱말만으로 인정(놓치지 않는 쪽), 종이면 모델도 짚고 낱말도 있을 때만(고지서의 계좌·홈페이지 주소로 거짓 경보를 내지 않게)
   // 문자에서 모델이 답했어도 낱말을 버리지 않는다: 모델은 문자마다 링크 하나만 짚고 사칭·송금 요구를 빠뜨렸다(b4 측정 5.1)

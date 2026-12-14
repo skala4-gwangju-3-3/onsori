@@ -54,6 +54,10 @@ assert.equal(assemble(toX(acct, { signals: [] }), null, T).scam.level, 'high');
 const unlabelled = prepare(L(['가람가스 요금 고지서', '이번 달 요금 42,000원', '납부 2026.12.25 까지']), T);
 const u = assemble(toX(unlabelled, null), null, T);
 assert.equal(u.status, 'check'); assert.equal(u.amount.value, null);
+// 14b) Same for the due date: a bill whose only dates are unlabelled is "check", never a silent "no deadline"
+const noDue = prepare(L(['가람가스 요금 고지서', '청구금액 811,450원', '결제일 2026.12.15 이용기간 2026.11.01 ~ 2026.11.30']), T);
+const nd = assemble(toX(noDue, null), null, T);
+assert.equal(nd.status, 'check'); assert.equal(nd.due.date, null);
 // 15) The scam word list carries its version and date
 assert.ok(Number.isInteger(RULES.version) && /^\d{4}-\d{2}-\d{2}$/.test(RULES.date));
 // 16) reread: the same number read again at another scale confirms; a different one does not
