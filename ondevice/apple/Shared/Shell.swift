@@ -4,6 +4,7 @@
 import Foundation
 import WebKit
 #if os(iOS)
+import QuickLook
 import UIKit
 #else
 import AppKit
@@ -64,6 +65,7 @@ final class Shell: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDeleg
   private let reader = Reader()
   private let model = Model()
   private let downloads = FileManager.default.temporaryDirectory.appendingPathComponent("onsori-calendar", isDirectory: true)
+  private var calendarFile: URL { downloads.appendingPathComponent("reminder.ics") } // the page's only download
   private weak var web: WKWebView?
   private var guarded = false // the block rules are in place
   #if os(macOS)
@@ -118,7 +120,8 @@ final class Shell: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDeleg
     if guarded { webView.load(URLRequest(url: Shell.home)) }
   }
 
-  /// The calendar file holds the deadline and amount: removed when the app quits.
+  /// The calendar file holds the deadline and amount: removed when the app quits (Mac) or its preview closes (iPhone).
+  /// A file left by an app that was killed is removed at the next start (init).
   func clearDownloads() {
     try? FileManager.default.removeItem(at: downloads)
   }
@@ -147,7 +150,7 @@ final class Shell: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDeleg
                 completionHandler: @escaping @MainActor (URL?) -> Void) {
     try? FileManager.default.removeItem(at: downloads)
     try? FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
-    completionHandler(downloads.appendingPathComponent("reminder.ics")) // the page's only download
+    completionHandler(calendarFile)
   }
 
   func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
@@ -155,18 +158,19 @@ final class Shell: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDeleg
   }
 
   func downloadDidFinish(_ download: WKDownload) {
-    let file = downloads.appendingPathComponent("reminder.ics")
     #if os(iOS)
-    let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
-    sheet.popoverPresentationController?.sourceView = web
-    sheet.completionWithItemsHandler = { _, _, _, _ in try? FileManager.default.removeItem(at: file) }
+    // why: the share sheet offers no Calendar for an .ics file; Quick Look shows the event with 캘린더에 추가
     var top = web?.window?.rootViewController
     while let shown = top?.presentedViewController { top = shown }
+    if let open = top as? QLPreviewController { return open.reloadData() } // a second tap before the first one showed
     guard let top else { return clearDownloads() }
-    top.present(sheet, animated: true)
+    let preview = QLPreviewController()
+    preview.dataSource = self
+    preview.delegate = self
+    top.present(preview, animated: true)
     #else
     // Calendar imports it from the file, so it stays until the next download or until the app quits
-    NSWorkspace.shared.open(file)
+    NSWorkspace.shared.open(calendarFile)
     #endif
   }
 
@@ -202,3 +206,14 @@ final class Shell: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDeleg
   }
   #endif
 }
+
+#if os(iOS)
+/// The calendar file in Quick Look; removed when the preview closes.
+extension Shell: QLPreviewControllerDataSource, QLPreviewControllerDelegate {
+  func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
+  func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
+    calendarFile as NSURL
+  }
+  func previewControllerDidDismiss(_ controller: QLPreviewController) { clearDownloads() }
+}
+#endif

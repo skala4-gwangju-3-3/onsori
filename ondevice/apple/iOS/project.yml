@@ -28,3 +28,18 @@ targets:
       - name: Stage web files
         script: sh "$SRCROOT/../stage_web.sh" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/web"
         basedOnDependencyAnalysis: false
+    scheme:
+      testTargets:
+        - OnsoriUITests
+  # Taps by accessibility name through the web view, the way a screen reader user reaches each button
+  OnsoriUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: Onsori
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: local.onsori.uitests
