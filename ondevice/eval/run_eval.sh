@@ -1,23 +1,26 @@
 #!/bin/sh
 # Measure everything on this Mac: Apple Vision OCR + on-device Foundation Models (cost 0, no network, no real AI call).
 # Usage: EVAL_OUT=/path/to/results ONSORI_52_SRC=/path/to/onsori-work sh run_eval.sh [--reuse]   (--reuse: keep OCR and model answers, only re-score)
-# ONSORI_52_SRC: the folder holding the 52 earlier pictures and their answers (outside this repository). Unset: the 52 are skipped.
+# The 52 earlier pictures and their answers live outside this repository, in three places: EVAL52_V1_PICS (22 pictures), EVAL52_V1_ANSWERS
+# (their answers, e2e_lead.json), EVAL52_V2_DIR (30 pictures + manifest.json). ONSORI_52_SRC fills all three from the original layout. None: the 52 are skipped.
 # Needs: macOS 26 + Apple Intelligence on, swiftc (Command Line Tools), Node 22, python3. Exit code != 0 when a pass criterion is missed.
 set -u
 cd "$(dirname "$0")"
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Library/Developer/CommandLineTools}" # Xcode's license gate blocks swiftc until accepted
 export EVAL_OUT="${EVAL_OUT:-$PWD/out}"; export EVAL_BIN="${EVAL_BIN:-$EVAL_OUT/bin}"
 R=${1:-}; S=${ONSORI_52_SRC:-}; SETS="52 hard smish"
-[ -n "$S" ] || { SETS="hard smish"; echo "52장 건너뜀 (ONSORI_52_SRC 없음)"; }
+export EVAL52_V1_PICS="${EVAL52_V1_PICS:-${S:+$S/track-v2/spike_ondevice/src_v1}}" EVAL52_V1_ANSWERS="${EVAL52_V1_ANSWERS:-${S:+$S/real_ai_v2/e2e_lead.json}}" \
+  EVAL52_V2_DIR="${EVAL52_V2_DIR:-${S:+$S/track-uiux/audit/robust/testset}}"
+[ -n "$EVAL52_V1_PICS" ] && [ -n "$EVAL52_V1_ANSWERS" ] && [ -n "$EVAL52_V2_DIR" ] || { SETS="hard smish"; EVAL52_V1_ANSWERS=; EVAL52_V2_DIR=; echo "52장 건너뜀 (EVAL52_* / ONSORI_52_SRC 없음)"; } # blanked so score_choice.py skips them too
 mkdir -p "$EVAL_OUT" "$EVAL_BIN"
 if [ "$R" != "--reuse" ]; then
   swiftc -O fm/main.swift ../apple/Shared/Model.swift -o "$EVAL_BIN/fm" || exit 1
   swiftc -O ocr_corners.swift -o "$EVAL_BIN/ocr_corners" || exit 1
   swiftc -O doc_ocr.swift -o "$EVAL_BIN/doc_ocr" || exit 1
   # OCR once per set; both conditions read it (Android = same lines without the table rows)
-  if [ -n "$S" ]; then
-    SRC52="$S/track-v2/spike_ondevice/src_v1/* $S/track-uiux/audit/robust/testset/*.png $S/track-uiux/audit/robust/testset/*.jpg"
-    "$EVAL_BIN/ocr_corners" "$EVAL_OUT/ocr_52.json" $SRC52 && "$EVAL_BIN/doc_ocr" "$EVAL_OUT/rows_52.json" $SRC52
+  if [ "$SETS" != "hard smish" ]; then
+    set -- "$EVAL52_V1_PICS"/* "$EVAL52_V2_DIR"/*.png "$EVAL52_V2_DIR"/*.jpg # quoted: a folder name may hold spaces
+    "$EVAL_BIN/ocr_corners" "$EVAL_OUT/ocr_52.json" "$@" && "$EVAL_BIN/doc_ocr" "$EVAL_OUT/rows_52.json" "$@"
   fi
   "$EVAL_BIN/ocr_corners" "$EVAL_OUT/ocr_hard.json" sets/hard/*.png && "$EVAL_BIN/doc_ocr" "$EVAL_OUT/rows_hard.json" sets/hard/*.png
   "$EVAL_BIN/ocr_corners" "$EVAL_OUT/ocr_smish.json" sets/smish/*.png && "$EVAL_BIN/doc_ocr" "$EVAL_OUT/rows_smish.json" sets/smish/*.png

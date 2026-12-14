@@ -3,8 +3,8 @@
 //                -> [모델] 후보 중에서 고르기만 한다(숫자를 직접 쓰지 못한다) + 종류·사기 신호
 //                -> [규칙] 사기 신호는 원문에 그 낱말이 있을 때만 인정 -> x (api/analyze.js SCHEMA 모양) -> assemble()
 // 모델이 거절하거나 없으면 choose 없이 규칙만으로 x 를 만든다(같은 함수).
-// ponytail: 문장(요약·할 일)은 모델이 쓰지 않고 틀로 만든다. 작은 모델이 숫자를 지어낼 길을 없애려고. 풍부한 문장이 필요하면
-//           '문장 속 숫자가 전부 원문에 있을 때만 통과' 검사를 붙여 모델 문장을 받는다.
+// why: 문장(요약·할 일)은 모델이 쓰지 않고 틀로 만든다. 작은 모델이 숫자를 지어낼 길을 없애려고. 풍부한 문장이 필요하면
+//      '문장 속 숫자가 전부 원문에 있을 때만 통과' 검사를 붙여 모델 문장을 받는다.
 
 import rules from './scam_rules.json' with { type: 'json' };
 
@@ -22,6 +22,8 @@ const TEL_NOT = /(?:고객|납부자|계약|관리|카드|주민|사업자)\s*�
 // 금액·기한 이름표는 값 바로 앞에 붙어 있어야 한다. 사이에는 괄호·쌍점·물결·칸 나눔과, 이름표를 받는 꼬리 이름씨 하나('납기 내 기한')만
 const rightBefore = (re) => new RegExp(`(?:${re.source})(?:\\s*(?:기한|금액|일자))?[\\s:：()~|]*$`);
 const AMOUNT_AT = rightBefore(AMOUNT_LABEL), DUE_AT = rightBefore(DUE_LABEL);
+// why: a date right after an issue/reading/usage word ('발행일 …') or a start date ('… 오전 10시부터') is no deadline; only the word right before counts
+const DUE_NOT_AT = new RegExp(`(?:${DUE_NOT.source})\\s*(?:일자?|일시)?[\\s:：()~|]*$`), FROM = /^[\s\d:오전후시분]*부터/;
 // 사기 낱말은 scam_rules.json 에 둔다(버전·날짜 포함): 코드를 안 건드리고 낱말만 다듬을 수 있게.
 // 신호는 원문에 이 낱말이 있어야 인정한다(서버 지시문의 정의를 낱말로 옮긴 것).
 const toRegExp = ({ source, flags }) => new RegExp(source, flags);
@@ -73,6 +75,7 @@ export function prepare(lines, today, tableRows = []) {
   // 표 밖에서는 짧은 '이름 값' 줄만(문장 속 낱말은 이름표가 아니다).
   const lead = (r, at) => r.text.slice(0, at).replace(/^[^]*\d/, '');
   const labelled = (r, at, yes, no) => (r.name !== undefined || r.text.length <= 40) && yes.test(lead(r, at)) && !no.test(lead(r, at));
+  const notDue = (r, m) => DUE_NOT_AT.test(lead(r, m.index)) || FROM.test(r.text.slice(m.index + m[0].length));
   const all = rows.map((r) => r.text).join('\n');
   const count = (t) => flat(t).length;
   const chars = lines.reduce((n, l) => n + count(l.text), 0);
@@ -86,12 +89,12 @@ export function prepare(lines, today, tableRows = []) {
     }
     for (const m of r.text.matchAll(DATE_FULL)) {
       const [y, mo, d] = [2000 + +m[1], +m[2], +m[3]];
-      if (realDay(y, mo, d)) dates.push({ id: `D${dates.length + 1}`, value: `${y}-${pad(mo)}-${pad(d)}`, row: i, label: labelled(r, m.index, DUE_AT, DUE_NOT) });
+      if (realDay(y, mo, d)) dates.push({ id: `D${dates.length + 1}`, value: `${y}-${pad(mo)}-${pad(d)}`, row: i, label: labelled(r, m.index, DUE_AT, DUE_NOT), notDue: notDue(r, m) });
     }
     if (!r.text.match(DATE_FULL)) for (const m of r.text.matchAll(DATE_NOYEAR)) { // 연도 없는 날짜: 60일 전~180일 뒤에 드는 해만(서버 dateMatches 와 같은 창)
       const y0 = +today.slice(0, 4);
       const hit = [y0 - 1, y0, y0 + 1].map((y) => `${y}-${pad(+m[1])}-${pad(+m[2])}`).find((iso) => realDay(...iso.split('-').map(Number)) && (utc(iso) - utc(today)) / 864e5 >= -60 && (utc(iso) - utc(today)) / 864e5 <= 180);
-      if (hit) dates.push({ id: `D${dates.length + 1}`, value: hit, row: i, label: labelled(r, m.index, DUE_AT, DUE_NOT) });
+      if (hit) dates.push({ id: `D${dates.length + 1}`, value: hit, row: i, label: labelled(r, m.index, DUE_AT, DUE_NOT), notDue: notDue(r, m) });
     }
     for (const m of r.text.matchAll(PHONE)) phones.push({ id: `P${phones.length + 1}`, value: m[0], row: i, label: TEL_LABEL.test(lead(r, m.index)) && !TEL_NOT.test(lead(r, m.index)) }); // 전화 이름표는 문장 속이어도 된다
   });
@@ -121,7 +124,7 @@ export const INSTRUCTIONS = '사진에서 읽은 글자(OCR)를 정리하는 도
 // twoKey: 모델이 고른 값에 규칙의 열쇠도 맞아야 확정한다. 고른 행에 '납부 기한·청구 금액' 같은 이름표가 없으면 값은 두되 근거를 비워
 //         assemble 이 '확실하지 않음(기관에 확인)'으로 돌리게 하고, 이미 낸 돈(입금·승인·영수) 행의 금액은 버린다.
 const BILLS = ['공과금 고지서', '세금·보험료'];
-const PAID = /입금|승인|영수|출금|잔액|결제\s*완료|수납|환불/;
+const PAID = /입금|승인|영수|출금|잔액|결제\s*완료|수납|환불|납부\s*(?:되었|됐|완료)/;
 export function toX(p, choice, { twoKey = true } = {}) {
   const f = (value, quote, confidence = 'high') => ({ value, evidence_quote: quote, confidence });
   const empty = { kind: 'none', doc_type: '기타', sender: null, summary: '', actions: [], due_date: f(null, null), amount_krw: f(null, null), contact_phone: f(null, null),
@@ -134,7 +137,9 @@ export function toX(p, choice, { twoKey = true } = {}) {
   const only = (cs) => { const l = cs.filter((x) => x.label); return l.length > 0 && l.every((x) => x.value === l[0].value) ? l[0] : null; };
   // 모델이 이름표 없는 행을 골랐어도 같은 값이 이름표 아래에도 있으면 그 행이 근거다(두 번째 열쇠는 '그 값'에 대한 것)
   const vouched = (cs, x) => (x && !x.label && cs.find((y) => y.label && y.value === x.value)) || x;
-  const chosen = (cs, id) => (choice ? vouched(cs, cs.find((x) => x.id === id) || null) : only(cs));
+  // why: a field the model left out (no key, or an id outside the list) must not silently drop the value; it falls back to the rules like a refusal. An explicit '없음' stands.
+  const ruled = (cs, id) => !choice || (id !== '없음' && !cs.some((x) => x.id === id));
+  const chosen = (cs, id) => (ruled(cs, id) ? only(cs) : vouched(cs, cs.find((x) => x.id === id) || null));
   // 문자 화면인지는 모델에 묻지 않는다: 52장 중 41장을 'message'라고 답했다(측정). 낱말 단서로 정한다. p.screenshot 은 앨범의 '스크린샷' 표시를 받을 자리: 아직 어느 껍데기도 넣지 않는다(웹 파일 입력에는 그 표시가 없다).
   const message = MESSAGE_CUE.test(p.all) || p.screenshot === true;
   const bill = /고지서|청구서|요금|보험료|납부|과태료|명세서|이용대금|청구\s*금액|결제일|관리비/.test(p.all);
@@ -144,10 +149,13 @@ export function toX(p, choice, { twoKey = true } = {}) {
   // 전화: '문의·고객센터' 이름표가 붙은 번호만. 모델이 고객번호("01-2345-6789")를 문의 전화로 고른 일이 있었다(전기요금 견본 1-electric.png).
   const picked = chosen(p.phones, c.phone), tel = picked && picked.label ? picked : only(p.phones);
   if (amt && PAID.test(p.rows[amt.row].text)) amt = null; // 이미 낸 돈·받은 돈·잔액은 '내야 할 금액'이 아니다
-  // 모델 답이 없고 이름표도 못 찾은 고지서: 값은 두되 근거를 비워 assemble 이 '확실하지 않음'으로 돌리게 한다(조용히 '금액 없음'이 되지 않게)
-  if (!choice && !amt && BILLS.includes(docType) && p.amounts.length) amt = { ...p.amounts[0], label: false };
+  // 모델 답이 없거나 그 칸을 비웠고 이름표도 못 찾은 고지서: 값은 두되 근거를 비워 assemble 이 '확실하지 않음'으로 돌리게 한다(조용히 '금액 없음'이 되지 않게)
+  if (!amt && ruled(p.amounts, c.amount) && BILLS.includes(docType) && p.amounts.length) amt = { ...p.amounts[0], label: false };
   // same for the due date: a bill with date candidates but no labelled one must not silently lose its deadline
-  if (!choice && !due && BILLS.includes(docType) && p.dates.length) due = { ...p.dates[0], label: false };
+  // why: but not from an issue/usage/start date, or from a paid-money row ('수납일', '정상 납부되었습니다') unless that row names a deadline ('입금기한')
+  const paidRow = (d) => PAID.test(p.rows[d.row].text) && !/기한|마감|까지/.test(p.rows[d.row].text);
+  const dueLike = p.dates.filter((d) => !d.notDue && !paidRow(d));
+  if (!due && ruled(p.dates, c.due) && BILLS.includes(docType) && dueLike.length) due = { ...dueLike[0], label: false };
   const vouch = (cand) => (cand && (!twoKey || cand.label) ? p.rows[cand.row].text : null);
   // 사기 신호: 문자면 낱말만으로 인정(놓치지 않는 쪽), 종이면 모델도 짚고 낱말도 있을 때만(고지서의 계좌·홈페이지 주소로 거짓 경보를 내지 않게)
   // 문자에서 모델이 답했어도 낱말을 버리지 않는다: 모델은 문자마다 링크 하나만 짚고 사칭·송금 요구를 빠뜨렸다(eval/ 스미싱 세트 측정)

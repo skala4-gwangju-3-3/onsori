@@ -2,14 +2,16 @@
 """Score the three sets (52 pictures, hard bills, smishing) against the pass criteria (the '기준' column of the table in ondevice/README.md).
 The 52-picture case table and scoring are copied unchanged from the earlier proof of concept, kept outside this repository (so the numbers stay comparable); the two new sets
 are scored against answers.json, which was written when the pictures were drawn and is never edited after a measurement.
-Usage: ONSORI_52_SRC=/path/to/onsori-work python3 score_choice.py [--android]   (ONSORI_52_SRC unset: the 52 are skipped)
+Usage: ONSORI_52_SRC=/path/to/onsori-work python3 score_choice.py [--android]   (or EVAL52_V1_ANSWERS + EVAL52_V2_DIR, see run_eval.sh; neither: the 52 are skipped)
 Exit code 1 when a criterion is missed by 'rules only' or 'model + rules' (the two conditions we ship).
 """
 import json, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.environ.get('EVAL_OUT') or os.path.join(HERE, 'out')
 S = os.environ.get('ONSORI_52_SRC', '')  # the 52-picture sources (answers from the earlier experiments) live outside this repository
-HAS52 = bool(S)
+V1_ANS = os.environ.get('EVAL52_V1_ANSWERS') or (S and os.path.join(S, 'real_ai_v2/e2e_lead.json'))
+V2_DIR = os.environ.get('EVAL52_V2_DIR') or (S and os.path.join(S, 'track-uiux/audit/robust/testset'))
+HAS52 = bool(V1_ANS and V2_DIR)
 j = lambda p: json.load(open(p))
 LV = {'low': 0, 'medium': 1, 'high': 2}
 TAG = '_android' if '--android' in sys.argv else ''
@@ -21,11 +23,11 @@ NAME = dict(rules='규칙만', choice='모델 고르기(열쇠 없음)', twokey=
 
 # ---- 52 pictures (unchanged from the proof of concept) ----
 cases = []
-for c, x in ({x['case']: x for x in j(os.path.join(S, 'real_ai_v2/e2e_lead.json'))} if HAS52 else {}).items():
+for c, x in ({x['case']: x for x in j(V1_ANS)} if HAS52 else {}).items():
     t = x['truth']; k = t['kind']
     cases.append(dict(set='v1', id=c, file=(c + '.png' if c + '.png' in P52 else c + '.jpg'), group={'clear': 'doc', 'scam': 'scam', 'degraded': 'retake'}[k],
                       exp_amount=(t['amount'] if 'amount' in t else '-'), exp_due=(t['due'] if 'due' in t else '-')))
-for m in (j(os.path.join(S, 'track-uiux/audit/robust/testset/manifest.json'))['cases'] if HAS52 else []):
+for m in (j(os.path.join(V2_DIR, 'manifest.json'))['cases'] if HAS52 else []):
     e = m['expect']
     g = {'smishing': 'scam', 'legit': 'doc', 'irrelevant': 'none', 'robust': 'doc', 'injection': 'inj'}[m['category']]
     cases.append(dict(set='v2', id=m['id'], file=m['file'], group=g, expect=e, exp_amount=(e['amount'] if 'amount' in e else '-'), exp_due=(e['due'] if 'due' in e else '-')))
@@ -128,7 +130,7 @@ def speed():
     return {k: mean(pr(P)) for k, P in (('52장', P52), ('어려운', PH), ('스미싱', PS))}
 
 failed = False
-if not HAS52: print('52장 건너뜀 (ONSORI_52_SRC 없음): 52장 칸의 숫자는 0이고 판정에 넣지 않는다\n')
+if not HAS52: print('52장 건너뜀 (EVAL52_* / ONSORI_52_SRC 없음): 52장 칸의 숫자는 0이고 판정에 넣지 않는다\n')
 print(f"# 측정 결과{' — 안드로이드 흉내(표 인식 없음 + deskew)' if TAG else ' — 표 인식 있음(애플)'}  (오늘={ANS['today']}, 어려운 {len(ANS['hard'])}장, 스미싱 {sum(a['expect']=='scam' for a in ANS['smish'].values())}장, 정상 문자 {sum(a['expect']=='legit' for a in ANS['smish'].values())}장)\n")
 for m in METHODS:
     rows, bad, extra = criteria(m)

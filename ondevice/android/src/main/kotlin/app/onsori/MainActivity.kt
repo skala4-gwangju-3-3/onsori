@@ -215,7 +215,7 @@ class MainActivity : ComponentActivity() {
         // nothing the page prints reaches the system log (logcat), whatever a later version of it prints
         override fun onConsoleMessage(message: ConsoleMessage) = true
 
-        // ponytail: a capture input (사진 찍기 when the in-page camera is refused) opens the photo picker too. The system
+        // why: a capture input (사진 찍기 when the in-page camera is refused) opens the photo picker too. The system
         // camera intent throws while CAMERA is declared but denied, which is exactly when the page falls back to it.
         override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
             chosen?.onReceiveValue(null)

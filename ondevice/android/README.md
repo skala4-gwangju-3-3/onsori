@@ -28,6 +28,8 @@ $ANDROID_HOME/build-tools/36.0.0/aapt dump permissions build/outputs/apk/debug/o
 에뮬레이터나 USB로 연결한 휴대폰 하나에서 돈다. 30초~1분 30초.
 
 ```sh
+# 에뮬레이터가 없으면 한 번만 만든다(API 36, Google APIs, Pixel 7 모양. 인텔 맥은 arm64-v8a 대신 x86_64)
+$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "system-images;android-36;google_apis;arm64-v8a" && echo no | $ANDROID_HOME/cmdline-tools/latest/bin/avdmanager create avd -n onsori36 -k "system-images;android-36;google_apis;arm64-v8a" -d pixel_7
 $ANDROID_HOME/emulator/emulator -avd onsori36 -no-window -no-audio -gpu swiftshader_indirect -camera-back emulated &
 ./gradlew connectedDebugAndroidTest
 ```

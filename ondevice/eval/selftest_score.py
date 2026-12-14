@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Does the gate in score_choice.py really bite? Build a perfect result from answers.json (must exit 0), then break one thing at a time (must exit 1).
-Usage: EVAL_OUT=<a finished results folder> [ONSORI_52_SRC=…] python3 selftest_score.py   (reads preds_52.json for the 52-picture sets; writes only to a temp folder)"""
+Usage: EVAL_OUT=<a finished results folder> [ONSORI_52_SRC=… or EVAL52_*] python3 selftest_score.py   (reads preds_52.json for the 52-picture sets; writes only to a temp folder)"""
 import json, os, shutil, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.environ.get('EVAL_OUT') or os.path.join(HERE, 'out')
 ans = json.load(open(f'{HERE}/answers.json'))
+HAS52 = bool(os.environ.get('ONSORI_52_SRC') or (os.environ.get('EVAL52_V1_ANSWERS') and os.environ.get('EVAL52_V2_DIR')))  # the same switch as score_choice.py
 
 def build(tmp):
-    p52 = json.load(open(f'{SRC}/preds_52.json')) if os.environ.get('ONSORI_52_SRC') else {}  # run_eval.sh writes no preds_52 without it
+    p52 = json.load(open(f'{SRC}/preds_52.json')) if HAS52 else {}  # run_eval.sh writes no preds_52 without it
     for f, p in p52.items(): p['choice'] = p['twokey'] = p['rules']  # 'rules' meets every 52-picture criterion in the real run: a known-good base
     hard = {i + '.png': {m: {'amount': a['amount'], 'due': a['due'], 'level': 'low', 'kind': 'paper', 'signals': []} for m in ('rules', 'choice', 'twokey')} | {'cands': {'amounts': [], 'dates': []}, 'fm': None, 'fm_sec': 0, 'ocr_sec': 0} for i, a in ans['hard'].items()}
     smish = {i + '.png': {m: {'amount': None, 'due': None, 'level': 'high' if a['expect'] == 'scam' else 'low', 'kind': 'message', 'signals': []} for m in ('rules', 'choice', 'twokey')} | {'fm': None, 'fm_sec': 0, 'ocr_sec': 0} for i, a in ans['smish'].items()}
@@ -28,7 +29,7 @@ def wrong_52(d): [d['p10.jpg'][m].update(amount=1) for m in ('rules', 'twokey')]
 
 TESTS = [('hard: 틀리게 확정 1건', 'hard', wrong_amount), ('hard: 맞게 확정 58%', 'hard', hold_many), ('smish: 스미싱 93.75%', 'smish', two_scams_missed),
          ('smish: 정상 문자 오경보 2건', 'smish', two_false_alarms), ('52장: 틀리게 확정 1건', '52', wrong_52)]
-if not os.environ.get('ONSORI_52_SRC'): TESTS = [t for t in TESTS if t[1] != '52']; print('52장 건너뜀 (ONSORI_52_SRC 없음)')  # score_choice.py skips them too
+if not HAS52: TESTS = [t for t in TESTS if t[1] != '52']; print('52장 건너뜀 (EVAL52_* / ONSORI_52_SRC 없음)')  # score_choice.py skips them too
 ok = True
 tmp = tempfile.mkdtemp()
 try:
