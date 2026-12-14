@@ -2099,7 +2099,7 @@ console.log('real-AI QA checks ok');
   // and says so on the status line and in the voice; any closing clears the count, so a closed camera never fires it
   assert.match(js, /const CAMERA_MAX_MS = 120000;/);
   assert.match(fn('setCamera'), /clearTimeout\(cam\.limit\);\s*if \(open\) cam\.limit = setTimeout\(cameraTimedOut, CAMERA_MAX_MS\);\s*wake\(\);/);
-  assert.match(fn('cameraTimedOut'), /cancelCamera\(\);\s*confirmMsg\('카메라를 2분 동안 열어 두어서 닫았어요\. 다시 눌러 주세요\.'\);/);
+  assert.match(fn('cameraTimedOut'), /cancelCamera\(\);\s*confirmMsg\(refused \? '[^']+' : '카메라를 2분 동안 열어 두어서 닫았어요\. 다시 눌러 주세요\.'\);/);
   assert.match(fn('closeCamera'), /setCamera\(false\);/);
   assert.match(fn('takeShot'), /clearInterval\(cam\.timer\);\s*cam\.timer = null;\s*clearTimeout\(cam\.limit\);/); // a shot being encoded is kept
 
@@ -2119,3 +2119,46 @@ console.log('real-AI QA checks ok');
   }
 }
 console.log('final review checks ok');
+
+// ---- after the second final review: staff words that are not the number's own label, numbers that only look like
+// a due date, the notice after a camera refusal ----
+{
+  const { readFileSync } = await import('node:fs');
+  const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  const fn = (name) => { const at = js.indexOf(`function ${name}(`); assert.ok(at >= 0, name); return js.slice(at, js.indexOf('\n}\n', at)); };
+  const T = '2026-12-15';
+
+  // S1. 담당·상담 inside another word, or in an earlier field, does not make a recipient's mobile the institution's
+  for (const q of ['환자 홍길동 담당의 김철수 / 보호자 연락처 010-2345-6789', '가입자 홍길동 대인배상담보 가입 연락처 010-2345-6789',
+    '환자 홍길동 상담일 2026.12.01 연락처 010-2345-6789', '가입자 홍길동 일상생활배상담보 010-2345-6789',
+    '납세자 홍길동 (담당 세무서: 새빛세무서) 휴대전화 010-2345-6789', '받는 분 홍길동 (상담 후 배송) 010-2345-6789',
+    '수취인 홍길동\n담당: 김철수 02-123-4567\n휴대폰 010-2345-6789']) {
+    assert.equal(verifiedPhone('010-2345-6789', q), null, q);
+  }
+  // S2. the postman's or the courier's mobile after a recipient label is the institution's side: it keeps its button
+  for (const q of ['수취인 홍길동 / 집배원 김철수 010-1234-5678', '받는 분 홍길동 배송기사 010-1234-5678', '받는 분 홍길동 / 택배기사 연락처 010-1234-5678',
+    '수취인 부재로 보관 중. 집배원 연락처 010-1234-5678', '수취인 홍길동 / 담당: 김철수 010-1234-5678', '가입자 홍길동 / 상담센터 010-1234-5678']) {
+    assert.equal(verifiedPhone('010-1234-5678', q), '010-1234-5678', q);
+  }
+  // a long run of spaces or line breaks after a staff word (the quote is model output) stays fast: no backtracking blow-up
+  for (const gap of [' ', '\n']) {
+    const t0 = performance.now();
+    assert.equal(verifiedPhone('010-1234-5678', `수취인 홍길동 담당${gap.repeat(5000)}x 010-1234-5678`), null);
+    assert.ok(performance.now() - t0 < 1000, `staff label took ${Math.round(performance.now() - t0)} ms`);
+  }
+
+  // S3. a run right after a due label is no date when it goes on as an amount or a longer number, or when the label is
+  // another word ending in 기일 (등기일); dates read the same as before (main reads none of the bare runs)
+  for (const quote of ['납부기한 20270115원', '납기일 20270115-1234', '등기일 20270115', '마감 20270115-01-123456', '납부기한 20270115.50']) {
+    assert.ok(!dateMatches('2027-01-15', quote, T), quote);
+  }
+  for (const quote of ['납기일 20270115', '납부기한 20270115', '납부기한: 20270115', '납부기한 2027 01 15', '납부기일 20270115', '만기일 20270115', '기일 20270115',
+    '납부기한 20270115까지', '납부기한 ２０２７０１１５', '납기일 20270115 (고객번호 20270115)', '납부기한 2027.01.15', '2027년 1월 15일까지', '마감 27.01.15', '1/15 18시까지',
+    '납부기한 20270115원본', '납부기한 20270115 원주시청', '결제기일 20270115', '납입기일 20270115', '상환기일 20270115', '보험만기일 20270115']) {
+    assert.ok(dateMatches('2027-01-15', quote, T), quote);
+  }
+
+  // S4. the two-minute close after a refusal names the notice, not a camera that never opened; read before closing
+  assert.match(fn('cameraTimedOut'), /const refused = !\$\('cam-denied'\)\.hidden;[^\n]*\n\s*cancelCamera\(\);\s*confirmMsg\(refused \? '카메라를 열 수 없다는 안내를 2분 동안 띄워 두어서 닫았어요\. 다시 눌러 주세요\.' :/);
+}
+console.log('second final review checks ok');
