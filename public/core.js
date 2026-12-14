@@ -6,22 +6,40 @@
 (() => {
   const DOC_TYPES = ['공과금 고지서', '세금·보험료', '등기·택배 안내', '채용공고', '기타'];
 
-  // Scam risk (high or medium): every word on the screen and in the voice comes from this table. Nothing the model
+  // Scam risk (high or medium): every word on the screen and in the voice comes from these tables. Nothing the model
   // wrote (summary, to-dos, reasons, quotes, sender, the inquiry draft) is shown or spoken, so an amount or a rushed
   // deadline from the paper cannot come back through free text. The server leaves them out of its answer too
   // (withhold in api/analyze.js): only whether there was an inquiry draft is kept.
   const SAFE = {
     high: {
       title: '사기일 수 있어요',
-      lead: '사기에서 자주 쓰는 방식과 닮았어요. 금액과 기한은 알려 드리지 않아요.',
+      like: '사기에서 자주 쓰는 방식과 닮았어요.',
       actions: ['적힌 링크를 누르지 마세요.', '적힌 번호로 전화하지 마세요.', '돈을 보내거나 결제하지 마세요.', '기관의 공식 번호를 직접 찾아 확인하세요.'],
     },
     medium: {
       title: '주의가 필요해요',
-      lead: '확실하지 않지만 사기와 닮은 점이 있어요. 금액과 기한은 알려 드리지 않아요.',
+      like: '확실하지 않지만 사기와 닮은 점이 있어요.',
       actions: ['링크를 누르거나 전화하기 전에 기관의 공식 번호를 직접 찾아 확인하세요.', '확인하기 전에는 돈을 보내거나 결제하지 마세요.'],
     },
   };
+  const NOT_SHOWN = '금액과 기한은 알려 드리지 않아요.';
+  // A warning without a reason leaves a real notice flagged by mistake unexplained: one fixed line of ours for each
+  // signal name the server sends (api/analyze.js SIGNAL_FLOOR), in this order. No known signal: the level's own line.
+  const WHY = {
+    message_link: '문자 안에 링크가 있어요.',
+    short_url: '줄인 주소나 보낸 곳과 맞지 않는 주소가 있어요.',
+    intl_sender: '국제발신 표시가 있어요.',
+    app_install: '앱을 설치하거나 원격 조종을 허락하라고 해요.',
+    secret_request: '인증번호, 비밀번호나 신분증 사진을 달라고 해요.',
+    money_request: '돈을 보내거나 상품권을 사라고 해요.',
+    impersonation: '가족이 새 번호로 연락했거나 검찰·경찰 같은 기관 이름을 써요.',
+    ai_instruction: '서류 안에 AI에게 지시하는 글이 있어요.',
+  };
+  function why(scam, risk) {
+    const seen = Array.isArray(scam.signals) ? scam.signals : [];
+    const lines = Object.keys(WHY).filter((s) => seen.includes(s)).map((s) => WHY[s]);
+    return lines.length ? lines : [SAFE[risk].like];
+  }
   const RISK_RETAKE = { title: '사진이 또렷하지 않아요', hint: '다시 찍으면 더 정확하게 살펴볼 수 있어요.', shoot: true };
   const RISK_CHECK = '사기 위험이 있어 금액과 기한은 보여 드리지 않아요.';
   const RISK_CLOSING = '금액과 기한은 읽어 드리지 않아요.';
@@ -58,8 +76,9 @@
     const none = d.status === 'none'; // not a document: fixed words only (the server sends nothing the model wrote)
     const base = { risk, title: none ? '서류가 아닌 사진' : type === '기타' ? '읽은 서류' : type, job: type === '채용공고' };
     if (risk) {
+      const reasons = why(d.scam, risk);
       return {
-        ...base, first: 'scam', scam: { title: SAFE[risk].title, lead: SAFE[risk].lead },
+        ...base, first: 'scam', scam: { title: SAFE[risk].title, why: reasons, lead: `${reasons.join(' ')} ${NOT_SHOWN}` },
         notice: d.status === 'retake' ? RISK_RETAKE : null,
         actions: SAFE[risk].actions, summary: '', sender: '', how: '', disability: '', phone: '',
         glance: false, photo: false, canIcs: false, inquiry: d.inquiry_message ? RISK_INQUIRY : '', checks: [RISK_CHECK],
@@ -78,11 +97,12 @@
   }
 
   // What is read aloud. voice: the app's own voice. sr: the same for a screen reader, minus the heading that focus
-  // already reads. The order follows the screen: scam warning, then retake / check, then the reading itself.
+  // already reads. The order follows the screen: scam warning, then retake / check, then the reading itself; under
+  // scam risk the report numbers come after the to-dos (on screen they sit right under the warning).
   function speech(d) {
     const v = view(d);
     if (v.risk) {
-      const rest = [...v.actions, v.notice ? `${v.notice.title}. ${v.notice.hint}` : '', HELP_VOICE, RISK_CLOSING].filter(Boolean).join(' ');
+      const rest = [...v.scam.why, ...v.actions, v.notice ?`${v.notice.title}. ${v.notice.hint}` : '', HELP_VOICE, RISK_CLOSING].filter(Boolean).join(' ');
       return { voice: `${v.risk === 'high' ? '주의하세요. ' : ''}${v.scam.title}. ${rest}`, sr: rest };
     }
     if (d.status === 'none') return { voice: `${v.notice.title}. ${v.notice.hint}`, sr: v.notice.hint }; // why, then what to do
@@ -284,6 +304,21 @@
   // ("너무 어두워요. 밝은 곳으로 옮겨 주세요" -> "밝은 곳으로 옮겨 주세요"). The whole sentence is still spoken.
   const shortHint = (hint) => hint.split('. ').pop().replace(/^휴대폰을 /, '');
 
+  // The waiting screen at `sec` seconds: the time that has really passed and, from 20 s on, that this is longer than usual.
+  const waitText = (sec) => `${sec}초 지났어요. ${sec < 20 ? '보통 10초쯤 걸려요.' : '평소보다 오래 걸리고 있어요.'}`;
+  // A long wait is never a long silence (the page gives up at 55 s): a few words at set times. from, to: the seconds
+  // shown before and now; when the page was held back and skipped some, only the last mark passed is said.
+  const NUDGES = [[8, '조금만 더 기다려 주세요.'], [20, '아직 읽고 있어요.'], [40, '아직 읽고 있어요.']];
+  const nudge = (from, to) => NUDGES.filter(([at]) => from < at && at <= to).map(([, say]) => say).pop() || '';
+
+  // Size of the photo sent: short side at most 1200 px and long side at most 4000 px, never enlarged. Capping the
+  // short side, not only the long one, keeps a tall screenshot (1080 × 12000) readable instead of 144 px across; an
+  // ordinary 4:3 photo still comes out 1600 × 1200.
+  function photoSize(w, h) {
+    const scale = Math.min(1, 1200 / Math.min(w, h), 4000 / Math.max(w, h));
+    return { w: Math.round(w * scale), h: Math.round(h * scale) };
+  }
+
   // A failure in the user's words. kind: 'sample' while the demo image downloads, 'read' from then on.
   // message: a line already written for the user (the server's reply or our own).
   function failText({ kind = 'read', offline = false, timedOut = false, message = '' } = {}) {
@@ -293,5 +328,5 @@
     return kind === 'sample' ? '견본 파일을 불러오지 못했어요. 다른 견본으로 해 주세요.' : '서버에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.';
   }
 
-  globalThis.onsoriCore = { DOC_TYPES, SAFE, OVERDUE, OVERDUE_BILL, won, dateKo, ddayKo, spell, view, speech, digits, dayDiff, shiftDate, dayNow, pastDue, recount, pieces, numbers, repeatTap, TAP_RADIUS, jobs, line, shortHint, failText, pickVoice, awake, HELP, HELP_VOICE };
+  globalThis.onsoriCore = { DOC_TYPES, SAFE, OVERDUE, OVERDUE_BILL, won, dateKo, ddayKo, spell, view, speech, digits, dayDiff, shiftDate, dayNow, pastDue, recount, pieces, numbers, repeatTap, TAP_RADIUS, jobs, line, shortHint, failText, pickVoice, awake, HELP, HELP_VOICE, WHY, waitText, nudge, photoSize };
 })();

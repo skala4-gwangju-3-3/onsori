@@ -197,12 +197,23 @@
 
   <p id="sr-live" class="sr-only" aria-live="polite"></p>
 
-  <!-- order: danger first (scam), then what to fix (retake / ask the institution), then when and how much, the to-dos;
+  <!-- order: danger first (scam, then where to report it), then what to fix (retake / ask the institution), then when and how much, the to-dos;
        the summary and the details come after. Under scam risk every word here is fixed text from core.js. -->
   <section id="result" aria-labelledby="result-title" hidden>
     <section id="scam" class="alert" aria-labelledby="scam-title" hidden>
       <div class="alert-head"><span id="scam-icon" class="ico-slot" aria-hidden="true"></span><h2 id="scam-title" class="alert-title" tabindex="-1">사기일 수 있어요</h2></div>
       <p id="scam-advice" class="lead"></p>
+    </section>
+    <!-- under scam risk only (app.js): where to turn. Fixed official numbers written here, never taken from an answer.
+         Right under the warning, so 112 is on the first screen instead of below the fixed to-dos -->
+    <section id="scam-help" class="block" aria-labelledby="scam-help-title" hidden>
+      <h3 id="scam-help-title" class="t-label">신고·상담 전화</h3>
+      <p class="lead">이미 링크를 눌렀거나 돈을 보냈다면 바로 112에 전화해 지급정지를 요청하세요.</p>
+      <div class="stack">
+        <a class="btn btn-secondary" href="tel:112"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-phone"/></svg>112 경찰 신고·지급정지</a>
+        <a class="btn btn-secondary" href="tel:1394"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-phone"/></svg>1394 피싱 신고·상담</a>
+        <a class="btn btn-secondary" href="tel:118"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-phone"/></svg>118 스미싱 상담</a>
+      </div>
     </section>
 
     <div id="retake" class="alert" hidden>
@@ -221,16 +232,6 @@
     <section id="row-actions" class="block" aria-labelledby="actions-title">
       <h3 id="actions-title" class="t-label">해야 할 일</h3>
       <ol id="actions" class="todo" role="list"></ol>
-    </section>
-    <!-- under scam risk only (app.js): where to turn. Fixed official numbers written here, never taken from an answer -->
-    <section id="scam-help" class="block" aria-labelledby="scam-help-title" hidden>
-      <h3 id="scam-help-title" class="t-label">신고·상담 전화</h3>
-      <p class="lead">이미 링크를 눌렀거나 돈을 보냈다면 바로 112에 전화해 지급정지를 요청하세요.</p>
-      <div class="stack">
-        <a class="btn btn-secondary" href="tel:112"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-phone"/></svg>112 경찰 신고·지급정지</a>
-        <a class="btn btn-secondary" href="tel:1394"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-phone"/></svg>1394 피싱 신고·상담</a>
-        <a class="btn btn-secondary" href="tel:118"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-phone"/></svg>118 스미싱 상담</a>
-      </div>
     </section>
     <!-- shown only on a screen folded to its last step (app.js, fitBar): the marks beside the date and the amount, drawn
          once more for the eye. The ones in the tiles are still read in place, so this copy is kept from screen readers. -->

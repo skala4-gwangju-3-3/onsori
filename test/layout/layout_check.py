@@ -11,7 +11,7 @@
 끝 코드: '고칠 것' 등급이 하나라도 있거나 멈춘 조건이 있으면 1, 없으면 0. '참고' 등급(F 첫 화면, 안쪽 스크롤 상자)은 세지 않는다.
         --allow <전에 만든 findings.json> 을 주면 기준이 바뀐다: 거기 없던 (문제, 조건) 쌍이 하나라도 새로 생기면 1 (참고 등급도 넓어지면 잡힌다).
 
-필요한 것: Python 3 + playwright(Chromium·WebKit). 네트워크는 쓰지 않는다: 판독 요청은 가로채 아래 FIXTURES 를 돌려준다.
+필요한 것: Python 3 + playwright(Chromium·WebKit). 쓸 브라우저를 띄우지 못하면 시작하기 전에 까닭을 말하고 끝 코드 2로 끝난다. 네트워크는 쓰지 않는다: 판독 요청은 가로채 아래 FIXTURES 를 돌려준다.
 시각은 고정하고(오늘 = 응답의 today), 음성·카메라·클립보드는 가짜로 바꾼다. 글꼴은 그 컴퓨터의 시스템 글꼴이라
 다른 운영체제에서는 건수가 조금 다를 수 있다(같은 컴퓨터에서는 같다).
 """
@@ -509,6 +509,11 @@ class Walk:
         self.p.clock.set_fixed_time(T + 'T03:00:00Z')
         self.p.goto(base + '/')
         self.until("() => !document.getElementById('shoot').disabled", '첫 화면')
+        self.mods()
+
+    def mods(self):
+        """이 조건의 브라우저 글꼴·간격 설정을 지금 연 페이지에 건다(페이지를 새로 열 때마다)."""
+        cond = self.cond
         if cond['rootfs'] != 1:
             self.js(ROOTFS, 100 * cond['rootfs'] * STEP[cond['text']])
         if cond['spacing']:
@@ -627,6 +632,9 @@ class Walk:
                 self.click('#b-again'); self.until(cam, '돌린 채 카메라'); self.size(w, h); self.check('camera:rotated')
                 self.click('#cam-cancel'); self.settle()
             self.home()
+        if not self.cond['real']:
+            # 개인정보 처리 안내는 따로 된 페이지라 위 걸음에 없다: 같은 조건으로 열어 잰다
+            self.p.goto(self.base + '/privacy.html'); self.until("() => !!document.querySelector('h1')", '처리 안내'); self.mods(); self.check('privacy')
         self.c.close()
         return self.out, self.errors
 
@@ -674,6 +682,23 @@ def shard(args):
     return findings, problems, [c['name'] for c in conds]
 
 
+def missing_browsers(engines):
+    """띄울 수 없는 브라우저와 그 까닭 한 줄씩(없으면 빈 목록)."""
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError as ex:
+        return [f'playwright: {ex}']
+    out = []
+    with sync_playwright() as pw:
+        for e in engines:
+            kind = pw.chromium if e == 'c' else pw.webkit
+            try:
+                kind.launch().close()
+            except Exception as ex:
+                out.append(f'{kind.name}: {str(ex).splitlines()[0][:200]}')
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description='온소리 화면 잘림 검출기')
     ap.add_argument('--base', required=True); ap.add_argument('--out', default='layout_out'); ap.add_argument('--quick', action='store_true')
@@ -682,6 +707,12 @@ def main():
     a = ap.parse_args()
     out = Path(a.out).resolve(); (out / 'shots').mkdir(parents=True, exist_ok=True)
     conds = [c for c in conditions(a.quick, a.engine.split(','), a.responses) if a.only in c['name']]
+    # a missing browser (a Python whose Playwright has no WebKit) is said up front, not after the other shards finish
+    missing = missing_browsers(sorted({c['engine'] for c in conds}))
+    if missing:
+        print(f'브라우저를 띄우지 못해 검사하지 않았어요({sys.executable}).'); [print('  ', m) for m in missing]
+        print('  Playwright 의 Chromium·WebKit 이 모두 있는 Python 으로 돌리거나 `python3 -m playwright install chromium webkit` 으로 받아 주세요.')
+        sys.exit(2)
     jobs = max(1, min(a.jobs, len(conds)))
     parts = [conds[k::jobs] for k in range(jobs)]
     with concurrent.futures.ProcessPoolExecutor(jobs) as ex:

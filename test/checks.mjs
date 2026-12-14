@@ -801,8 +801,9 @@ console.log('page static checks ok');
       assert.equal(v.risk, level); assert.equal(v.first, 'scam');
       assert.equal(v.scam.title, level === 'high' ? '사기일 수 있어요' : '주의가 필요해요');
       assert.ok(s.voice.startsWith(level === 'high' ? '주의하세요. 사기일 수 있어요. ' : '주의가 필요해요. '), `${level} ${status}: ${s.voice}`);
-      // whole sentences, not fragments: the voice is the title, the fixed to-dos, the retake line if any, and the closing line
-      const fixed = [...C.SAFE[level].actions, ...(status === 'retake' ? ['사진이 또렷하지 않아요. 다시 찍으면 더 정확하게 살펴볼 수 있어요.'] : []), C.HELP_VOICE, '금액과 기한은 읽어 드리지 않아요.'].join(' ');
+      // whole sentences, not fragments: the voice is the title, why (no signal here: the level's own line), the fixed
+      // to-dos, the retake line if any, the report numbers and the closing line
+      const fixed = [C.SAFE[level].like, ...C.SAFE[level].actions,...(status === 'retake' ? ['사진이 또렷하지 않아요. 다시 찍으면 더 정확하게 살펴볼 수 있어요.'] : []), C.HELP_VOICE, '금액과 기한은 읽어 드리지 않아요.'].join(' ');
       assert.equal(s.sr, fixed);
       assert.equal(s.voice, `${level === 'high' ? '주의하세요. 사기일 수 있어요.' : '주의가 필요해요.'} ${fixed}`);
       assert.deepEqual(v.actions, C.SAFE[level].actions);
@@ -1033,13 +1034,24 @@ console.log('screen wiring checks ok');
   // the fixed scam wording, written out here: a change in core.js cannot move the expectation along with it
   assert.deepEqual(C.SAFE, {
     high: {
-      title: '사기일 수 있어요', lead: '사기에서 자주 쓰는 방식과 닮았어요. 금액과 기한은 알려 드리지 않아요.',
+      title: '사기일 수 있어요', like: '사기에서 자주 쓰는 방식과 닮았어요.',
       actions: ['적힌 링크를 누르지 마세요.', '적힌 번호로 전화하지 마세요.', '돈을 보내거나 결제하지 마세요.', '기관의 공식 번호를 직접 찾아 확인하세요.'],
     },
     medium: {
-      title: '주의가 필요해요', lead: '확실하지 않지만 사기와 닮은 점이 있어요. 금액과 기한은 알려 드리지 않아요.',
+      title: '주의가 필요해요', like: '확실하지 않지만 사기와 닮은 점이 있어요.',
       actions: ['링크를 누르거나 전화하기 전에 기관의 공식 번호를 직접 찾아 확인하세요.', '확인하기 전에는 돈을 보내거나 결제하지 마세요.'],
     },
+  });
+  // without a signal name the box reads as it always did
+  for (const [level, lead] of [['high', '사기에서 자주 쓰는 방식과 닮았어요. 금액과 기한은 알려 드리지 않아요.'], ['medium', '확실하지 않지만 사기와 닮은 점이 있어요. 금액과 기한은 알려 드리지 않아요.']]) {
+    assert.equal(C.view({ status: 'ok', doc_type: '기타', due: {}, amount: {}, scam: { level, reasons: [] } }).scam.lead, lead);
+  }
+  // why the warning: one fixed line per signal name, written out here too (no digit, no word from the paper)
+  assert.deepEqual(C.WHY, {
+    message_link: '문자 안에 링크가 있어요.', short_url: '줄인 주소나 보낸 곳과 맞지 않는 주소가 있어요.', intl_sender: '국제발신 표시가 있어요.',
+    app_install: '앱을 설치하거나 원격 조종을 허락하라고 해요.', secret_request: '인증번호, 비밀번호나 신분증 사진을 달라고 해요.',
+    money_request: '돈을 보내거나 상품권을 사라고 해요.', impersonation: '가족이 새 번호로 연락했거나 검찰·경찰 같은 기관 이름을 써요.',
+    ai_instruction: '서류 안에 AI에게 지시하는 글이 있어요.',
   });
   // no fixed line tells the user to pay, call or open a link: each forbids it or sends them to the official number
   for (const level of ['high', 'medium']) for (const t of C.SAFE[level].actions) assert.match(t, /(마세요|공식 번호를 직접 찾아 확인하세요)\.$/, t);
@@ -1887,3 +1899,132 @@ console.log('clipping checks ok');
   assert.match(js, /\$\('b-consent-reset'\)\.addEventListener\('click', \(\) => \{\s*sendAgreed = false;\s*try \{ store\.removeItem\('onsori\.send'\); \}/);
 }
 console.log('v2 review checks ok');
+
+// ---- after the real-AI QA: why a warning, scam level by demand not topic, report numbers first, date shapes,
+// photo size, a recipient's phone, a long wait and a refused request ----
+{
+  const { readFileSync } = await import('node:fs');
+  const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+  const html = read('public/index.html'), js = read('public/app.js'), src = read('api/analyze.js');
+  const fn = (name) => { const at = js.indexOf(`function ${name}(`); assert.ok(at >= 0, name); return js.slice(at, js.indexOf('\n}\n', at)); };
+  const C = globalThis.onsoriCore;
+  const T = '2026-12-14';
+  const f = (value, quote = null, confidence = 'high') => ({ value, evidence_quote: quote, confidence });
+  const model = (o = {}) => ({
+    kind: 'message', doc_type: '기타', sender: '모델글', summary: '모델글이에요.', actions: ['모델글'], due_date: f(null), amount_krw: f(null), contact_phone: f(null),
+    how_to_pay_or_apply: null, disability_accommodation_or_preference: null, scam_risk: { level: 'low', reasons: ['모델글'], signals: [] },
+    image_quality: { ok: true, problem: null, retake_hint: null }, contains_sensitive: [], inquiry_message: 'm', ...o,
+  });
+
+  // Q1. the signal names the model saw come back (known names only, once each), also under scam risk; its words do not
+  const sig = assemble(model({ scam_risk: { level: 'low', reasons: ['모델글 58,320원'], signals: ['money_request', 'message_link', 'toString', 'bogus', 'money_request'] } }), null, T);
+  assert.equal(sig.scam.level, 'high');
+  assert.deepEqual(sig.scam.signals, ['money_request', 'message_link'], 'Q1 signal names in the answer');
+  assert.deepEqual(sig.scam.reasons, []);
+  assert.ok(!/모델글|58,?320/.test(JSON.stringify(sig)), JSON.stringify(sig));
+  assert.deepEqual(assemble(model(), null, T).scam.signals, []); // a plain answer has the field too
+  assert.deepEqual(assemble(model({ scam_risk: { level: 'low', reasons: [] } }), null, T).scam.signals, []); // an older answer without signals
+  assert.deepEqual(assemble(model({ kind: 'none' }), null, T).scam.signals, []); // not a document
+
+  // Q2. the page says why in its own fixed words, in a fixed order, right after the title; nothing for an unknown name
+  const v = C.view(sig), s = C.speech(sig);
+  assert.deepEqual(v.scam.why, [C.WHY.message_link, C.WHY.money_request], 'Q2 why lines from the signal names');
+  assert.equal(v.scam.lead, `${C.WHY.message_link} ${C.WHY.money_request} 금액과 기한은 알려 드리지 않아요.`);
+  assert.ok(s.voice.startsWith(`주의하세요. 사기일 수 있어요. ${C.WHY.message_link} ${C.WHY.money_request} ${C.SAFE.high.actions[0]}`), s.voice);
+  assert.ok(s.sr.startsWith(`${C.WHY.message_link} ${C.WHY.money_request} `), s.sr);
+  assert.ok(!/\d/.test(JSON.stringify([v, s])), 'no digit in the reason either');
+  for (const name of Object.keys(C.WHY)) {
+    const d = assemble(model({ scam_risk: { level: 'low', reasons: [], signals: [name] } }), null, T);
+    assert.ok(C.speech(d).voice.includes(C.WHY[name]) && C.view(d).scam.lead.startsWith(C.WHY[name]), name);
+  }
+  const odd = C.view({ status: 'ok', doc_type: '기타', due: {}, amount: {}, scam: { level: 'medium', signals: ['bogus', 3, null], reasons: [] } });
+  assert.deepEqual(odd.scam.why, [C.SAFE.medium.like]);
+  assert.deepEqual(C.view({ status: 'ok', doc_type: '기타', due: {}, amount: {}, scam: { level: 'high', signals: 'money_request', reasons: [] } }).scam.why, [C.SAFE.high.like]);
+  assert.match(fn('draw'), /\$\('scam-advice'\)\.textContent = v\.scam\.lead;/); // shown in the warning box
+
+  // Q3. the prompt judges a scam by what a text asks the reader to do, not by its topic, and names what is not a signal
+  // (what the model makes of it is checked with the real AI: web_fix/RECHECK.md)
+  for (const w of ['주제가 아니라 사진이 무엇을 하라고 하는지로 판단합니다', '링크로 결제·개인정보·인증번호를 넣게 하면 high',
+    '이야기를 하며 링크를 누르게 하는 문자도 high', '큰 불이익이나 해외 결제 승인·카드 발급처럼 모르는 거래를 알리면서 적힌 번호로 연락하게 하면, 이유(문의·확인·취소·재배송)와 상관없이 high',
+    '이런 주제만으로는 올리지 않습니다', '종이 고지서의 납부 방법과 문의처로 인쇄된 번호는 요구가 아닙니다', '신호는 사진이 무엇을 어떤 경로로 하라고 하는지 보고 고릅니다',
+    'secret_request가 아닙니다', 'impersonation이 아닙니다', '문자·메신저가 계좌로 돈을 보내라고 하면 예금주가 기관 이름이어도 money_request입니다',
+    '개인정보를 답장이나 링크로 보내라는 요구', '받는 분·수취인, 환자, 가입자·납세자 본인처럼 서류를 받는 사람의 번호는 contact_phone이 아닙니다']) {
+    assert.ok(src.includes(w), `prompt: '${w}'`);
+  }
+  assert.ok(!src.includes('부고·청첩장·지원금 링크, 해외 결제 승인을 확인하라는 전화번호, 짧은 기한으로 재촉하는 내용도 high'), 'the topic-only rule is gone');
+
+  // Q4. the report numbers sit right under the warning, before the retake box and the to-dos (on the first screen)
+  const at = (id) => html.indexOf(`id="${id}"`);
+  assert.ok(at('scam') > 0 && at('scam') < at('scam-help') && at('scam-help') < at('retake') && at('retake') < at('actions'), `order ${[at('scam'), at('scam-help'), at('retake'), at('actions')]}`);
+
+  // Q5. dates printed spaced, run together, with 年月日 or in English are read; nothing that is not a date
+  for (const [iso, quote] of [['2027-01-20', '납부기한 2027 01 20'], ['2027-01-15', '납기일 20270115'], ['2027-02-28', '납기일 20270228'],
+    ['2027-01-25', '納期限 (납기) 2027年1月25日'], ['2027-01-31', 'お支払期限 2027年1月31日'], ['2027-01-30', 'Due date: January 30, 2027'],
+    ['2027-02-10', 'Payment due 10 February 2027'], ['2027-03-05', 'Due Mar. 5, 2027'], ['2027-09-01', '1st Sept 2027']]) {
+    assert.ok(dateMatches(iso, quote, T), `${iso} <- ${quote}`);
+  }
+  for (const [iso, quote] of [['2027-01-15', '고객번호 202701150012'], ['2027-01-20', '2027 1 20'], ['2027-01-30', 'Smarch 30, 2027'], ['2027-11-87', 'Invoice No. 2026-1187'],
+    ['2027-01-21', '납부기한 2027 01 20'], ['2027-01-15', '2027 0115'], ['2027-13-01', '20271301'], ['2027-03-10', 'Market 10, 2027'], ['2027-05-12', 'Mayor 12, 2027'],
+    ['2027-06-03', '3 Junior 2027'],
+    // a bare run beside a real date is a bill or customer number, never the date: the real one still counts
+    ['2026-12-01', '납부기한 12/20 (발행번호 20261201)'], ['2026-11-30', '납부기한 12월 20일 고지번호 2026 11 30'], ['2027-01-15', '고객번호 20270115 납부기한 2027.02.10'],
+    // two bare runs that differ: no date at all
+    ['2027-01-25', '납기일 20270115 (고객번호 20270125)'], ['2027-01-15', '납기일 20270115 (고객번호 20270125)']]) {
+    assert.ok(!dateMatches(iso, quote, T), `${iso} <- ${quote}`);
+  }
+  for (const [iso, quote] of [['2026-12-20', '납부기한 12/20 (발행번호 20261201)'], ['2026-12-20', '납부기한 12월 20일 고지번호 2026 11 30'], ['2027-02-10', '고객번호 20270115 납부기한 2027.02.10']]) {
+    assert.ok(dateMatches(iso, quote, T), `${iso} <- ${quote}`);
+  }
+  const spaced = assemble(model({ kind: 'paper', doc_type: '공과금 고지서', due_date: f('2027-01-20', '납부기한 2027 01 20'), amount_krw: f(87450, '납부 금액 87,450원'),
+    scam_risk: { level: 'low', reasons: [], signals: [] } }), null, T);
+  assert.deepEqual([spaced.status, spaced.due.date, spaced.due.dday], ['ok', '2027-01-20', 37]);
+
+  // Q6. the photo sent: short side at most 1200 px, long side at most 4000 px, never enlarged
+  for (const [w, h, out] of [[4032, 3024, [1600, 1200]], [3024, 4032, [1200, 1600]], [1080, 12000, [360, 4000]], [1080, 6000, [720, 4000]],
+    [1170, 2532, [1170, 2532]], [800, 600, [800, 600]], [5000, 5000, [1200, 1200]], [12000, 1080, [4000, 360]]]) {
+    assert.deepEqual(Object.values(C.photoSize(w, h)), out, `${w}x${h}`);
+  }
+  assert.match(fn('toJpeg'), /\(\{ w: c\.width, h: c\.height \} = core\.photoSize\(img\.naturalWidth, img\.naturalHeight\)\);\s*if \(!c\.width \|\| !c\.height\) throw new Error\('empty'\);/);
+  assert.equal(C.photoSize(0, 500).w, 0); // nothing to send: toJpeg refuses an empty side (사진을 열지 못했어요)
+  // an empty image is refused before the model is asked
+  const res = { code: 0, status(c) { this.code = c; return this; }, json() { return this; } };
+  await handler({ method: 'POST', headers: { 'content-type': 'application/json' }, socket: {}, body: { image: '', media_type: 'image/jpeg' } }, res);
+  assert.equal(res.code, 400, 'empty image');
+  assert.ok(!/1600 \/ Math\.max/.test(js), 'no other sizing rule left');
+
+  // Q7. a phone printed as the recipient's (parcel label) is never the inquiry line; a toll-free 수신자 부담 line still is
+  for (const q of ['받는 분 홍길동 / 연락처 010-2345-6789', '받는분 010-2345-6789', '수취인 연락처 010-2345-6789', '수령인: 010-2345-6789', '받는 사람 010-2345-6789',
+    '받 는 분 010-2345-6789', '수 취 인 : 홍길동 (010-2345-6789)', '환자명 홍길동 연락처 010-2345-6789', '납세자 휴대폰 010-2345-6789', '가입자명 홍길동 휴대전화 010-2345-6789',
+    '받는 분: 남궁민수 연락처 010-2345-6789', '받는 분 홍*동 TEL 010-2345-6789', '받는 분 홍길동 주소 가상시 샘물구 12 연락처 010-2345-6789', '받으시는 분 010-2345-6789',
+    '받는 분 홍길동\n연락처 010-2345-6789']) {
+    assert.equal(verifiedPhone('010-2345-6789', q), null, q);
+  }
+  // only a mobile number is a person's own: an institution's line near such a word, a toll-free line and a plain mobile contact stay
+  for (const [p, q] of [['080-123-4567', '수신자부담 080-123-4567'], ['080-123-4567', '수신자 부담 전화 080-123-4567'], ['080-123-4567', '수신자 요금부담 080-123-4567'],
+    ['1588-1234', '고객센터 1588-1234'], ['02-123-4567', '받는 이유가 궁금하면 02-123-4567'], ['1588-1300', '수취인 부재 시 문의 1588-1300'],
+    ['1588-1300', '받는 분이 안 계시면 우체국 1588-1300으로 연락'], ['1588-1255', '수령인 본인 확인 후 전달 고객센터 1588-1255'], ['1588-1300', '받는 분 부재시 1588-1300'],
+    ['02-123-4567', '받는 분 010-1111-2222 / 보내는 분 02-123-4567'], ['1577-1000', '가입자 문의 1577-1000'], ['1577-1000', '가입자 지원센터 1577-1000'],
+    ['02-123-4567', '환자지원팀 02-123-4567'], ['02-123-4567', '납세자 보호관 02-123-4567'], ['1577-1000', '환자 상담 1577-1000'], ['114', '문의 114'],
+    ['010-1234-5678', '문의 010-1234-5678'], ['010-1234-5678', '받는 이유가 궁금하면 010-1234-5678']]) {
+    assert.equal(verifiedPhone(p, q), p, q);
+  }
+  const label = assemble(model({ kind: 'paper', doc_type: '등기·택배 안내', summary: '받는 분 연락처는 010-2345-6789예요.', actions: [],
+    contact_phone: f('010-2345-6789', '받는 분 홍길동 연락처 010-2345-6789'), scam_risk: { level: 'low', reasons: [], signals: [] } }), null, T);
+  assert.equal(label.phone, null);
+  assert.ok(!JSON.stringify(label).includes('010-2345-6789') && !C.digits(label).includes('육 칠 팔 구, '), JSON.stringify(label));
+
+  // Q8. the waiting screen: words at 8, 20 and 40 s (the last mark passed, once), and "longer than usual" from 20 s
+  assert.equal(C.waitText(5), '5초 지났어요. 보통 10초쯤 걸려요.');
+  assert.equal(C.waitText(25), '25초 지났어요. 평소보다 오래 걸리고 있어요.');
+  const said = [];
+  for (let sec = 0, last = -1; sec <= 55; last = sec, sec++) { const w = C.nudge(last, sec); if (w) said.push([sec, w]); }
+  assert.deepEqual(said, [[8, '조금만 더 기다려 주세요.'], [20, '아직 읽고 있어요.'], [40, '아직 읽고 있어요.']]);
+  assert.deepEqual([C.nudge(-1, 0), C.nudge(5, 25), C.nudge(20, 21)], ['', '아직 읽고 있어요.', '']); // a held-back page skips to the last
+  assert.match(fn('showLoading'), /const say = core\.nudge\(shownSec, sec\);\s*shownSec = sec;\s*\$\('elapsed'\)\.textContent = core\.waitText\(sec\);\s*if \(say\) tell\(say\);/);
+
+  // Q9. a refused request (429) is not followed by "다시 해 보기 버튼을 누르면 ... 다시 읽어요": the server's line says when
+  assert.match(fn('analyze'), /throw told\(msg, r\.status === 429\);/);
+  assert.match(fn('loadingError'), /const next = later \? '' : lastBlob \?/);
+  assert.match(fn('analyze'), /loadingError\(core\.failText\([^\n]*\), !!e\.later\);/);
+}
+console.log('real-AI QA checks ok');

@@ -535,6 +535,10 @@
      "result:tomorrow",
      "result:unsure"
     ],
+    "c_i15_393x852_normal": [
+     "result:caution",
+     "result:danger-retake"
+    ],
     "c_i15_393x852_normal+textonly2": [
      "result:caution",
      "result:check",
@@ -644,13 +648,19 @@
      "result:ok:rotated",
      "result:tomorrow",
      "result:unsure"
+    ],
+    "c_tablet_768x1024_xlarge": [
+     "result:caution",
+     "result:danger",
+     "result:danger-retake",
+     "result:danger:open"
     ]
    },
    "detail": "아래 끝 807 > 256",
    "engine": "c",
    "first": "c_reflow_320x256_xlarge",
    "first_state": "result:caution",
-   "n_conds": 14,
+   "n_conds": 16,
    "rect": [
     16,
     609,
