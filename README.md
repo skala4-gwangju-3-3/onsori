@@ -312,6 +312,6 @@ python3 samples-src/kpi_run.py <base_url> <kpi_images_dir> <out_json>          #
 - Anthropic API: 서류 판독에 Claude Sonnet 5.5(`claude-sonnet-5-5`)를 사용합니다.
 - [Archify](https://github.com/tt-a1i/archify) 3.2.0 (Apache-2.0): `docs/diagrams/`의 구성도 3장을 그렸습니다. 각 HTML 안에 Archify와 글꼴 JetBrains Mono(SIL OFL 1.1)의 라이선스·고지가 들어 있습니다.
 - 구성도와 이 문서에 나오는 Vercel, Anthropic, Claude는 각 회사의 상표입니다. 구성도에는 회사 로고를 넣지 않고 이름을 글자로 적었습니다.
-- 이 저장소에는 라이선스 파일이 없습니다.
+- **라이선스**: 아직 개발 중이라 모든 권리를 온소리 팀이 가집니다(All rights reserved). GitHub에서 보거나 포크하는 것 말고는 허락 없이 복제·수정·배포·이용할 수 없습니다. 자세한 내용은 [LICENSE](LICENSE)에 있습니다. 위 제3자 구성 요소는 각자의 라이선스를 따릅니다.
 
 변경 내역: [본선](docs/CHANGES_FINALS.md) · [대회 후](docs/CHANGES_POST_CONTEST.md)
