@@ -319,6 +319,6 @@ python3 samples-src/kpi_run.py <base_url> <kpi_images_dir> <out_json>          #
 - [Archify](https://github.com/tt-a1i/archify) 3.2.0 (Apache-2.0): `docs/diagrams/`의 구성도 5장(웹판 3장, 온디바이스 2장)을 그렸습니다. 각 HTML 안에 Archify와 글꼴 JetBrains Mono(SIL OFL 1.1)의 라이선스·고지가 들어 있습니다.
 - 온디바이스 앱(갤럭시)이 쓰는 라이브러리: Google ML Kit 한국어 글자 인식(`com.google.mlkit:text-recognition-korean`)과 ML Kit GenAI Prompt API(`com.google.mlkit:genai-prompt`, Gemini Nano)는 [ML Kit 서비스 약관](https://developers.google.com/ml-kit/terms)을 따릅니다. AndroidX(`androidx.webkit`, `androidx.activity`와 함께 들어오는 `core`·`lifecycle`), kotlinx.coroutines, Gradle 래퍼, 빌드에만 쓰는 Android Gradle Plugin, 기기 시험에만 쓰는 AndroidX Test(`androidx.test:runner`, `androidx.test.ext:junit`)는 Apache-2.0입니다. ML Kit에 딸려 오는 Google Play services 라이브러리(`play-services-tasks` 등)는 Android SDK 라이선스를 따릅니다. 아이폰·맥 앱은 OS에 들어 있는 Apple 프레임워크(WebKit, Vision, Foundation Models)만 씁니다.
 - 구성도와 이 문서에 나오는 Vercel, Anthropic, Claude, Apple, iPhone, Google, Android, Gemini, Galaxy는 각 회사의 상표입니다. 구성도에는 회사 로고를 넣지 않고 이름을 글자로 적었습니다.
-- 이 저장소에는 라이선스 파일이 없습니다.
+- **라이선스**: 아직 개발 중이라 모든 권리를 온소리 팀이 가집니다(All rights reserved). GitHub에서 보거나 포크하는 것 말고는 허락 없이 복제·수정·배포·이용할 수 없습니다. 자세한 내용은 [LICENSE](LICENSE)에 있습니다. 위 제3자 구성 요소는 각자의 라이선스를 따릅니다.
 
 변경 내역: [본선](docs/CHANGES_FINALS.md) · [대회 후](docs/CHANGES_POST_CONTEST.md)

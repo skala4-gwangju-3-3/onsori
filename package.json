@@ -1,6 +1,7 @@
 {
   "name": "onsori",
   "private": true,
+  "license": "UNLICENSED",
   "type": "module",
   "scripts": {
     "test": "node test/checks.mjs && node test/ondevice.mjs && node --experimental-vm-modules --no-warnings test/bridge.mjs",
