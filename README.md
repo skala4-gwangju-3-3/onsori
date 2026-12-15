@@ -310,6 +310,7 @@ python3 samples-src/kpi_run.py <base_url> <kpi_images_dir> <out_json>          #
 | 이정인 | 백엔드·DB |
 | 채수아 | 클라우드·인프라 |
 | 박상명 | PM·프론트엔드 |
+| 김규진 | 백엔드(대회 후 고도화) |
 
 ## 크레딧과 라이선스
 
