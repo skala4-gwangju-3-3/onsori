@@ -1,0 +1,2 @@
+# Why: test/checks.mjs compares source text by line, so a Windows checkout with CRLF endings failed npm test
+* text=auto eol=lf
