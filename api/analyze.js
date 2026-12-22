@@ -386,6 +386,10 @@ function riskLevel(x) {
   return LEVELS[Math.max(LEVELS.indexOf(modelLevel), ...(x.scam_risk.signals || []).map((s) => LEVELS.indexOf(SIGNAL_FLOOR[s])))];
 }
 
+// A value the first reading was not sure of is read once more. UNREAD: that second reading was asked for and never came.
+const needsSecond = (f) => f.value != null && f.confidence !== 'high';
+const UNREAD = Symbol('unread');
+
 // Amount and due date: a value stays only when its printed quote vouches for it, a second reading (if any) agrees
 // and the photo is clear; an unconfirmed one is dropped with its quote. retake: a new photo would help.
 function checkNumbers(x, second, today) {
@@ -411,7 +415,11 @@ function checkNumbers(x, second, today) {
     if (x.due_date.confidence === 'low') { due.certain = false; retake = true; }
   }
 
-  if (second) {
+  if (second === UNREAD) {
+    // what the second reading was to confirm stays unconfirmed; a value the first one was sure of is kept
+    if (needsSecond(x.amount_krw)) { amount.certain = false; checks.push('금액: 한 번 더 읽지 못해 확실하지 않아요.'); }
+    if (needsSecond(x.due_date)) { due.certain = false; checks.push('기한: 한 번 더 읽지 못해 확실하지 않아요.'); }
+  } else if (second) {
     if (amount.value != null || second.amount_krw.value != null) {
       if (amount.value !== second.amount_krw.value) { amount.certain = false; retake = true; checks.push('금액: 두 번 읽은 값이 달라 확실하지 않아요.'); }
       else { verify.amount.twice = true; checks.push('금액: 두 번 읽어 같은 값이 나왔어요.'); }
@@ -542,6 +550,7 @@ export function assemble(x, second, today) {
 }
 
 // Logs carry only status, latency and an error category: never images, document text or model output.
+const failure = (e) => (e.name === 'TimeoutError' ? 'timeout' : /^(upstream \d+|stop \w+|parse)$/.test(e.message) ? e.message : 'error');
 function send(res, t0, code, body, reason) {
   console.log(JSON.stringify({ status: code, ms: Date.now() - t0, ...(reason ? { reason } : {}) }));
   return res.status(code).json(body);
@@ -564,14 +573,16 @@ export default async function handler(req, res) {
   try {
     const deadline = t0 + 45000; // shared by both reads and any retry; stays under maxDuration 60 s
     const x = await callClaude(SYSTEM, SCHEMA, image, mediaType, '이 서류를 읽어 주세요.', deadline);
-    const needSecond = (x.amount_krw.value != null && x.amount_krw.confidence !== 'high')
-      || (x.due_date.value != null && x.due_date.confidence !== 'high');
-    const second = needSecond
-      ? await callClaude(RECHECK_SYSTEM, RECHECK_SCHEMA, image, mediaType, '기한과 금액만 다시 읽어 주세요.', deadline)
-      : null;
-    return send(res, t0, 200, assemble(x, second, todaySeoul()));
+    // Under a scam warning no number is passed on, so there is nothing to confirm: the warning does not wait for it.
+    // Why: a second reading that failed used to fail the whole request, and a warning already found was lost with it.
+    let second = null, missed;
+    if (riskLevel(x) === 'low' && (needsSecond(x.amount_krw) || needsSecond(x.due_date))) {
+      try {
+        second = await callClaude(RECHECK_SYSTEM, RECHECK_SCHEMA, image, mediaType, '기한과 금액만 다시 읽어 주세요.', deadline);
+      } catch (e) { second = UNREAD; missed = `second ${failure(e)}`; }
+    }
+    return send(res, t0, 200, assemble(x, second, todaySeoul()), missed);
   } catch (e) {
-    const reason = e.name === 'TimeoutError' ? 'timeout' : /^(upstream \d+|stop \w+|parse)$/.test(e.message) ? e.message : 'error';
-    return send(res, t0, 502, { error: '서류를 읽지 못했어요. 잠시 후 다시 해 주세요.' }, reason);
+    return send(res, t0, 502, { error: '서류를 읽지 못했어요. 잠시 후 다시 해 주세요.' }, failure(e));
   }
 }

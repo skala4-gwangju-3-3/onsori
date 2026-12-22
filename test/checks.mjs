@@ -2159,3 +2159,57 @@ console.log('staff word, date-lookalike and camera refusal checks ok');
   for (const word of ['설계사', '담당자 (', '보호자']) fast(word, () => verifiedPhone(P, `수취인 홍길동 ${word}${' '.repeat(20000)}x ${P}`));
 }
 console.log('date run end, recipient label and job title checks ok');
+
+// ---- server: a second reading that never comes back (overloaded, timed out) ----
+{
+  const keptFetch = globalThis.fetch, keptKey = process.env.ANTHROPIC_API_KEY;
+  process.env.ANTHROPIC_API_KEY = 'test-placeholder';
+  const answer = (x) => new Response(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(x) }] }), { status: 200 });
+  const DUE = '2099-12-10'; // far ahead, so the real clock never makes it overdue
+  const doc = {
+    ...base, kind: 'paper', summary: '전기요금 청구서예요.', actions: [`2099년 12월 10일까지 58,320원을 내세요.`, '자동이체도 돼요.'],
+    due_date: { value: DUE, evidence_quote: '2099년 12월 10일', confidence: 'high' },
+  };
+  // first: the first reading. second: what the service answers to every later call.
+  const read = async (ip, first, second) => {
+    let calls = 0;
+    globalThis.fetch = async () => (++calls === 1 ? answer(first) : second());
+    const res = { status(c) { this.code = c; return this; }, json(b) { this.body = b; return this; } };
+    await handler({ method: 'POST', headers: { 'x-forwarded-for': ip, 'content-type': 'application/json' }, body: { image: 'AAAA', media_type: 'image/jpeg' } }, res);
+    return { code: res.code, body: res.body, calls };
+  };
+  const refused = () => new Response('{"type":"error"}', { status: 400 });
+  const timedOut = () => { throw new DOMException('deadline', 'TimeoutError'); };
+
+  // a warning found by the first reading reaches the reader, and does not wait for numbers that are never shown under it
+  for (const level of ['high', 'medium']) {
+    const r = await read(`warn-${level}`, { ...doc, kind: 'message', scam_risk: { level, reasons: [], signals: [] } }, refused);
+    assert.equal(r.code, 200, level); assert.equal(r.body.scam.level, level); assert.equal(r.body.amount.value, null); assert.equal(r.calls, 1, level);
+  }
+  // also when only a signal, not the model's own level, makes it a warning
+  const bySignal = await read('warn-signal', { ...doc, kind: 'message', scam_risk: { level: 'low', reasons: [], signals: ['short_url'] } }, refused);
+  assert.equal(bySignal.code, 200); assert.equal(bySignal.body.scam.level, 'high'); assert.equal(bySignal.calls, 1);
+
+  // a plain bill keeps what was sure; the amount the second reading was to confirm is not passed on, in no sentence either
+  for (const [name, second] of [['refused', refused], ['timeout', timedOut]]) {
+    const r = await read(`bill-${name}`, doc, second);
+    assert.equal(r.code, 200, name); assert.equal(r.body.status, 'check'); assert.match(r.body.retake_hint, /금액은 기관에 확인/);
+    assert.equal(r.body.amount.value, null); assert.equal(r.body.amount.certain, false); assert.deepEqual(r.body.verify.amount, { quote: false, twice: false });
+    assert.equal(r.body.due.date, DUE); assert.equal(r.body.due.certain, true);
+    assert.deepEqual(r.body.actions, ['자동이체도 돼요.']);
+    assert.ok(r.body.checks.includes('금액: 한 번 더 읽지 못해 확실하지 않아요.')); assert.ok(!r.body.checks.some((c) => /^기한: 한 번 더/.test(c)));
+  }
+  // the same for a due date
+  const dueOnly = await read('bill-due', { ...doc, amount_krw: { ...doc.amount_krw, confidence: 'high' }, due_date: { ...doc.due_date, confidence: 'medium' } }, refused);
+  assert.equal(dueOnly.code, 200); assert.equal(dueOnly.body.due.date, null); assert.equal(dueOnly.body.due.certain, false); assert.equal(dueOnly.body.amount.value, 58320);
+
+  // unchanged: a first reading that fails is still a failure, and a second one that comes back still confirms
+  const none = await read('first-fails', { broken: true }, refused).catch(() => ({ code: 'threw' }));
+  assert.equal(none.code, 502);
+  const agreed = await read('agrees', doc, () => answer({ due_date: doc.due_date, amount_krw: doc.amount_krw }));
+  assert.equal(agreed.code, 200); assert.equal(agreed.calls, 2); assert.equal(agreed.body.amount.value, 58320); assert.equal(agreed.body.verify.amount.twice, true);
+
+  globalThis.fetch = keptFetch;
+  if (keptKey === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = keptKey;
+}
+console.log('second reading failure checks ok');
