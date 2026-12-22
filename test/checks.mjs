@@ -337,6 +337,49 @@ console.log('server edge case checks ok');
 }
 console.log('server number edge checks ok');
 
+// ---- server: a sentence whose deadline or amount to pay is not the confirmed one is not passed on ----
+{
+  const { assemble: as } = await import('../api/analyze.js');
+  const T = '2026-11-30';
+  const OFF = '기한이나 금액과 숫자가 달라서 뺀 할 일이 있어요. 기관에 확인하세요.';
+  const b = { doc_type: '공과금 고지서', sender: 'S', summary: '전기요금 청구서예요.', actions: [],
+    due_date: { value: '2026-12-30', evidence_quote: '납부 기한 2026년 12월 30일', confidence: 'high' },
+    amount_krw: { value: 58320, evidence_quote: '청구 금액 58,320원', confidence: 'high' },
+    contact_phone: { value: null, evidence_quote: null, confidence: 'high' }, how_to_pay_or_apply: null,
+    disability_accommodation_or_preference: null, scam_risk: { level: 'low', reasons: [] },
+    image_quality: { ok: true, problem: null, retake_hint: null }, contains_sensitive: [], inquiry_message: 'm' };
+  const act = (t, x = {}) => as({ ...b, ...x, actions: [t] }, null, T).actions[0];
+
+  // another day than the confirmed deadline, or another amount to pay: the fixed line stands in, said once
+  for (const t of ['12월 20일까지 68,320원을 내세요.', '12월 20일까지 내세요.', '12월 20일(일) 오후 6시까지 내세요.', '12/20까지 내세요.', '20일까지 내세요.',
+    '2026. 12. 20.까지 내세요.', '2027년 12월 30일까지 내세요.', '12월 20일 전까지 내세요.', '１２월 ２０일까지 내세요.',
+    '전기요금 68,320원을 내세요.', '68,320원을 납부해 주세요.', '68,320원을 이 계좌로 보내세요.', '68,320원을 내셔야 해요.']) assert.equal(act(t), OFF, t);
+  assert.deepEqual(as({ ...b, actions: ['12월 20일까지 내세요.', '자동이체도 돼요.', '68,320원을 내세요.'] }, null, T).actions, [OFF, '자동이체도 돼요.']);
+  assert.ok(!/\d/.test(OFF));
+
+  // the confirmed values, and numbers that are not the deadline or the sum to pay, stay
+  for (const t of ['12월 30일까지 58,320원을 내세요.', '12월 30일(수) 18:00까지 내세요.', '30일까지 내세요.', '2026.12.30까지 내세요.', '12월 1일부터 12월 30일까지 내세요.',
+    '12월 30일까지 안 내면 1월 15일 이후 전기가 끊길 수 있어요.', '1월 15일 이후 압류될 수 있어요.', '검침일은 12월 5일이에요.',
+    '기한이 지나면 59,490원을 내야 해요.', '나눠 내면 매달 19,440원씩 내세요.', '자동이체를 신청하면 500원을 할인받을 수 있어요.', '기본요금 1,000원을 더해 모두 58,320원을 내세요.',
+    '수수료 1,200원을 결제하지 마세요.', '사진 2장을 보내세요.', '기한까지 내세요.', '전액을 내세요.']) assert.equal(act(t), t);
+
+  // the paper prints no year, so there is no date to confirm: the sentence is held to the printed month and day
+  const yearless = { due_date: { value: null, evidence_quote: '12월 30일까지 재배송 신청', confidence: 'high' }, amount_krw: { value: null, evidence_quote: null, confidence: 'high' } };
+  assert.equal(act('12월 3일까지 재배송을 신청하세요.', yearless), OFF);
+  assert.equal(act('12월 30일까지 재배송을 신청하세요.', yearless), '12월 30일까지 재배송을 신청하세요.');
+  // nothing printed to hold it to: left as it is
+  const nothing = { ...yearless, due_date: { value: null, evidence_quote: null, confidence: 'high' } };
+  for (const t of ['12월 3일까지 재배송을 신청하세요.', '수수료 1,200원을 내세요.']) assert.equal(act(t, nothing), t);
+
+  // summary and how-to just lose the sentence
+  const s1 = as({ ...b, actions: ['12월 30일까지 내세요.'], summary: '12월 전기요금 68,320원 청구서예요.', how_to_pay_or_apply: '12월 20일까지 은행에서 내세요. 자동이체도 돼요.' }, null, T);
+  assert.deepEqual([s1.summary, s1.how_to, s1.actions], ['S에서 보낸 공과금 고지서예요.', '자동이체도 돼요.', ['12월 30일까지 내세요.']]);
+  const s2 = as({ ...b, summary: '12월 30일까지 58,320원을 내는 전기요금 청구서예요.', actions: ['내세요.'] }, null, T);
+  assert.equal(s2.summary, '12월 30일까지 58,320원을 내는 전기요금 청구서예요.');
+  { const t = Date.now(); for (const x of [`${' '.repeat(20000)}까지`, '까지'.repeat(10000), `${'1'.repeat(20000)}일까지`, `${'('.repeat(20000)}까지`, `5${' '.repeat(20000)}x 내세요`]) act(x); assert.ok(Date.now() - t < 500, 'sentence checks must stay fast'); }
+}
+console.log('server sentence number checks ok');
+
 // ---- server: the check hint names only what is unconfirmed; stale sentences after the deadline ----
 {
   const { assemble: as } = await import('../api/analyze.js');

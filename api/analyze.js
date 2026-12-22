@@ -447,9 +447,44 @@ function checkNumbers(x, second, today) {
   return { amount, due, verify, checks, retake };
 }
 
+// The dates a sentence gives as a deadline: the one right before each 까지, with a weekday or a time between them
+// ("12월 10일(목) 오후 6시까지"). A date without 까지 ("12월 20일 이후 압류") is some other date and is not looked at.
+// Only the last 40 characters before 까지 are read, so a long sentence stays fast.
+function deadlines(t) {
+  const q = half(t).replace(/\s+/g, ' ');
+  return [...q.matchAll(/(?: ?전)?까지/g)].flatMap((m) => {
+    const before = q.slice(Math.max(0, m.index - 40), m.index)
+      .replace(/ ?(?:오전|오후|낮|밤|저녁)? ?(?:\d{1,2}:\d{2}|\d{1,2} ?시(?: ?\d{1,2} ?분| ?반)?) ?$/, '')
+      .replace(/\.? ?(?:\([^()]*\)|[월화수목금토일]요일)? ?$/, '');
+    const d = before.match(/(?:(?<!\d)(?:20)?(\d{2}) ?[.\-/년] ?)?(?<!\d)(\d{1,2}) ?[.\-/월] ?(\d{1,2}) ?일?$/);
+    if (d) return [{ y: d[1] ? 2000 + +d[1] : null, mo: +d[2], d: +d[3] }];
+    const day = before.match(/(?<!\d)(\d{1,2}) ?일$/);
+    return day ? [{ y: null, mo: null, d: +day[1] }] : [];
+  });
+}
+
+// Does a sentence name a deadline, and none of its deadlines is the paper's? The paper's is the confirmed date or,
+// when no year is printed (then there is no date to confirm), the printed month and day. With neither, nothing to hold it to.
+function offDeadline(t, due) {
+  const known = due.date ? quoteDates(due.date) : quoteDates(due.quote);
+  const said = deadlines(t);
+  const same = (a, b) => a.d === b.d && (a.mo === null || a.mo === b.mo) && (a.y === null || b.y === null || a.y === b.y);
+  return known.length > 0 && said.length > 0 && !said.some((a) => known.some((b) => same(a, b)));
+}
+
+// Does a sentence name amounts in 원, and none of them is the confirmed one? A sum for another case (late, in parts)
+// is not the amount to pay now, so it is no contradiction.
+const OTHER_SUM = /지나|넘기|늦|연체|가산|분할|나눠|나누어|씩/;
+const offAmount = (t, amount) => amount.value != null && /\d\s*원(?![본하래천금서리장])/.test(half(t))
+  && !amountMatches(amount.value, t) && !OTHER_SUM.test(t);
+// "…원을 내세요": tells the reader to pay it ("보내세요" too; not "결제하지 마세요" or "할인받을 수 있어요")
+const PAY = /(?<![가-힣])보?내(?:세요|십시오|시면|셔야|야|\s?주세요)|(?:납부|이체|입금|송금|결제|지불)(?:하세요|하십시오|하시면|하셔야|해야|해\s?주세요)/;
+const OFF_NUMBER = '기한이나 금액과 숫자가 달라서 뺀 할 일이 있어요. 기관에 확인하세요.';
+
 // The model's sentences, cut to what may be passed on: after the deadline nothing about that date, for a text
-// message or scam risk no sentence that names a phone number, and with an unconfirmed number no digit at all.
-function scrubText(x, { due, noCall, uncertain, retake, what }) {
+// message or scam risk no sentence that names a phone number, with an unconfirmed number no digit at all, and
+// otherwise no deadline or amount to pay other than the confirmed one.
+function scrubText(x, { due, amount, noCall, uncertain, retake, what }) {
   let { actions, summary, how_to_pay_or_apply: howTo } = x;
   const plainSummary = `${x.sender ? `${x.sender}에서 보낸 ` : ''}${x.doc_type === '기타' ? '서류' : x.doc_type}예요.`;
   if (!summary.trim()) summary = plainSummary; // never a silent result
@@ -474,6 +509,12 @@ function scrubText(x, { due, noCall, uncertain, retake, what }) {
     if (!actions.length) actions = [retake ? `다시 찍은 뒤 ${what}을 확인하세요.` : `기관에 ${what}을 확인하세요.`];
     summary = sentences(summary).filter(noDigit).join(' ') || plainSummary;
     if (howTo) howTo = sentences(howTo).filter(noDigit).join(' ') || null;
+  } else {
+    // a sentence must not say another deadline or amount than the ones shown; the to-do list says one was left out
+    const off = (t) => offDeadline(t, due) || (PAY.test(t) && offAmount(t, amount));
+    actions = [...new Set(actions.map((t) => (off(t) ? OFF_NUMBER : t)))];
+    summary = sentences(summary).filter((t) => !offDeadline(t, due) && !offAmount(t, amount)).join(' ') || plainSummary;
+    if (howTo) howTo = sentences(howTo).filter((t) => !off(t)).join(' ') || null;
   }
   return { actions, summary, howTo };
 }
@@ -508,7 +549,7 @@ export function assemble(x, second, today) {
   const uncertain = !amount.certain || !due.certain;
   const status = retake ? 'retake' : uncertain ? 'check' : 'ok';
   const what = checkWhat(amount.certain, due.certain);
-  const { actions, summary, howTo } = scrubText(x, { due, noCall, uncertain, retake, what });
+  const { actions, summary, howTo } = scrubText(x, { due, amount, noCall, uncertain, retake, what });
 
   const out = {
     status,
