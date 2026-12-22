@@ -221,17 +221,28 @@ export function mentionsDate(t, iso) {
   return mentionedDates(t).some((m) => (m.y === null || m.y === y) && (m.mo === null || m.mo === mo) && m.d === d);
 }
 
-// exact match against one whole number in the quote ("126,540원" does not vouch for 26540); "12만 3,000원" reads as 123000
+// an amount in 원 with its units: "1억 2,000만원", "5만2천원", "3백만 원", or no unit at all ("58,320원"). Never the tail of
+// a decimal ("3.5만원"), and 원 has to follow, so "12 만료일" and "12.10 만기" are not 120000.
+// Spaces are closed up to one first (in amountMatches), so every " ?" has one way to match: linear time
+const BELOW_MAN = String.raw`(?:\d[\d,]* ?천 ?)?(?:\d[\d,]* ?백 ?)?(?:\d[\d,]* ?십 ?)?(?:\d[\d,]*)?`;
+const WON = new RegExp(String.raw`(?<![\d,]|\d\.)(?=\d)(?:(${BELOW_MAN}) ?억 ?)?(?:(${BELOW_MAN}) ?만 ?)?(${BELOW_MAN}) ?원`, 'g');
+const UNIT = { 천: 1000, 백: 100, 십: 10 };
+const toNumber = (s) => Number(s.replace(/,/g, ''));
+const belowMan = (s = '') => [...s.matchAll(/(\d[\d,]*) ?([천백십])?/g)].reduce((sum, m) => sum + toNumber(m[1]) * (UNIT[m[2]] || 1), 0);
+
+// exact match against one whole amount in the quote: "126,540원" does not vouch for 26540, nor "1억 2,000만원" for 2000
 export function amountMatches(value, quote) {
   if (value == null || !quote) return false;
-  const q = half(quote);
-  const num = (s) => Number(s.replace(/,/g, ''));
+  const q = half(quote).replace(/\s+/g, ' ');
   if (/[$€£¥]|USD|달러/.test(q)) return false; // a foreign amount is not an amount in won
-  const plain = (q.match(/(?<![\d.])\d[\d,]*(?![\d,]*\.\d)/g) || []).map(num); // "12.50" vouches for neither 12 nor 50
-  // 만 counts only as part of an amount in 원 ("12 만료일", "12.10 만기" are not 120000)
-  const man = [...q.matchAll(/(?<![\d,])(\d[\d,]*)\s*만(?:\s*(\d[\d,]*)\s*(천)?)?\s*원/g)]
-    .map((m) => num(m[1]) * 10000 + (m[2] ? num(m[2]) * (m[3] ? 1000 : 1) : 0)); // "5만2천원" = 52000
-  return [...plain, ...man].includes(Number(value));
+  const won = [...q.matchAll(WON)].map((m) => belowMan(m[1]) * 1e8 + belowMan(m[2]) * 1e4 + belowMan(m[3]));
+  // numbers with no 원 after them ("청구 금액 58,320"): "12.50" vouches for neither 12 nor 50, and "120만" not for 120.
+  // Each run of digits is taken whole and only its neighbours are looked at: linear time
+  const rest = q.replace(WON, ' ');
+  const plain = [...rest.matchAll(/\d[\d,]*/g)]
+    .filter((m) => rest[m.index - 1] !== '.' && !/^(?:\.\d|[억만천백])/.test(rest.slice(m.index + m[0].length, m.index + m[0].length + 2)))
+    .map((m) => toNumber(m[0]));
+  return [...won, ...plain].includes(Number(value));
 }
 
 // "2026-11-2" -> "2026-11-02"; anything that is not a real calendar date -> null

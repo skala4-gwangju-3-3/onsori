@@ -58,6 +58,23 @@ assert.ok(amountMatches(120000, '납부금액 12만원'));
 assert.ok(amountMatches(123000, '12만 3,000원'));
 assert.ok(amountMatches(52340, '５２，３４０원'));
 assert.ok(!amountMatches(12000, '12만원'));
+// 억, 만, 천 and 백 are read together, and a number standing before a unit vouches for nothing by itself
+for (const [value, quote] of [
+  [120000000, '보증금 1억 2,000만원'], [120000000, '1억2천만원'], [100000000, '1억원'], [100005000, '1억 5천원'],
+  [20000000, '2천만 원'], [12000000, '1천2백만원'], [5000, '수수료 5천원'], [52000, '5만2천원'], [52300, '5만 2천3백원'],
+  [350000, '35만원'], [58320, '5만 8,320원'], [1200000, '금 1,200,000원(일백이십만원)'], [100000, '10만원 또는 20만원'], [200000, '10만원 또는 20만원'],
+]) assert.ok(amountMatches(value, quote), `${quote} is ${value}`);
+for (const [value, quote] of [
+  [20000000, '보증금 1억 2,000만원'], [2000, '보증금 1억 2,000만원'], [1, '1억원'], [5, '수수료 5천원'], [35, '35만원'], [3000, '12만 3,000원'],
+  [2, '2천만원'], [10000000, '2천만원'], [120, '보증금 120만'], [12, '보증금 120만'], [50000, '3.5만원'], [35000, '3.5만원'],
+  [120000, '12 만료일 2026.12.10'], [120000, '12.10 만기'], [120000, '체납액 5,000원, 12 만료일'],
+]) assert.ok(!amountMatches(value, quote), `${quote} is not ${value}`);
+assert.ok(amountMatches(58320, '58,320 천안시청')); // a unit letter that starts the next word is no unit
+{
+  const t = Date.now();
+  for (const q of [`5천${' '.repeat(20000)}x`, `${'5천 '.repeat(10000)}x`, `1억${' '.repeat(20000)}2만${' '.repeat(20000)}x`, `${'9'.repeat(40000)}만`, `${'1,'.repeat(20000)}천`, `${'1,'.repeat(20000)}.5`]) amountMatches(5, q);
+  assert.ok(Date.now() - t < 300, 'amount regex must stay fast on long runs');
+}
 assert.ok(dateMatches('2026-12-10', '납기일 26.12.10'));
 assert.ok(dateMatches('2026-12-10', '12/10까지'));
 assert.ok(dateMatches('2026-12-10', '２０２６．１２．１０'));
