@@ -7,3 +7,6 @@ node_modules
 
 # layout check output (npm run test:layout)
 .layout_out/
+
+# Python cache (test/layout, test/flow)
+__pycache__/
