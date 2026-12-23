@@ -2273,3 +2273,137 @@ console.log('date run end, recipient label and job title checks ok');
   if (keptKey === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = keptKey;
 }
 console.log('second reading failure checks ok');
+
+// ---- the shared request limit: a fake store stands in for Redis (its script is not run here), no network ----
+{
+  const names = ['KV_REST_API_URL', 'KV_REST_API_TOKEN', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'RATE_LIMIT_SECRET', 'DAILY_LIMIT', 'ANTHROPIC_API_KEY'];
+  const keptEnv = Object.fromEntries(names.map((n) => [n, process.env[n]]));
+  const keptFetch = globalThis.fetch, keptLog = console.log;
+  const MIN = 60 * 1000, T0 = Date.parse('2026-12-24T03:00:00Z');
+  const STORE = 'https://store.test', SECRET = 'test-secret-'.repeat(4);
+  // two servers: the same file loaded twice, so each has its own memory
+  const [one, two] = await Promise.all(['one', 'two'].map((n) => import(`../api/analyze.js?server=${n}`)));
+
+  // does what the script in analyze.js asks for, one command at a time
+  const fakeStore = () => {
+    const sets = new Map(), days = new Map(), seen = [];
+    const answer = (url, opt) => {
+      const cmd = JSON.parse(opt.body);
+      seen.push({ url, cmd, auth: opt.headers.authorization, signal: opt.signal });
+      const [name, , keys, ipKey, dayKey, now, since, , limit, cap, member] = cmd;
+      assert.equal(name, 'EVAL'); assert.equal(keys, 2);
+      const live = (sets.get(ipKey) || []).filter((h) => h.at > since);
+      sets.set(ipKey, live);
+      if (live.length >= limit) return 1;
+      if (cap > 0 && (days.get(dayKey) || 0) >= cap) return 2;
+      assert.ok(!live.some((h) => h.member === member), 'two requests in the same millisecond are two entries');
+      live.push({ at: now, member });
+      if (cap > 0) days.set(dayKey, (days.get(dayKey) || 0) + 1);
+      return 0;
+    };
+    return { seen, days, fetch: async (url, opt) => Response.json({ result: answer(url, opt) }) };
+  };
+  const logged = [];
+  try {
+    for (const n of names) delete process.env[n];
+    console.log = (...a) => logged.push(a.join(' '));
+
+    // no store set: as before, each server counts on its own and nothing is sent
+    globalThis.fetch = async () => { throw new Error('no store is set'); };
+    for (let i = 0; i < 10; i++) assert.equal(await one.overLimit('192.0.2.1', T0 + i), null);
+    assert.equal(await one.overLimit('192.0.2.1', T0 + 10), 'address');
+    assert.equal(await two.overLimit('192.0.2.1', T0 + 10), null);
+    assert.deepEqual(logged, []);
+
+    // a store: both servers see one count, also when the requests arrive together
+    Object.assign(process.env, { KV_REST_API_URL: STORE, KV_REST_API_TOKEN: 'test-token', RATE_LIMIT_SECRET: SECRET });
+    let store = fakeStore();
+    globalThis.fetch = store.fetch;
+    const together = await Promise.all(Array.from({ length: 16 }, (_, i) => (i % 2 ? one : two).overLimit('192.0.2.2', T0)));
+    assert.equal(together.filter((r) => r === null).length, 10);
+    assert.equal(together.filter((r) => r === 'address').length, 6);
+    assert.equal(store.seen.length, 16, 'one command a request: reading and adding are never two steps');
+    assert.equal(await two.overLimit('192.0.2.3', T0), null, 'another address has its own count');
+    // free again ten minutes after the counted ones; the refused ones did not push that back
+    assert.equal(await one.overLimit('192.0.2.2', T0 + 10 * MIN - 1), 'address');
+    assert.equal(await one.overLimit('192.0.2.2', T0 + 10 * MIN), null);
+
+    // the address never leaves the server: a keyed hash, not a plain one, and another secret gives another key
+    const { createHash } = await import('node:crypto');
+    const sent = JSON.stringify(store.seen.map((s) => [s.url, s.cmd]));
+    assert.ok(!sent.includes('192.0.2.'));
+    assert.ok(!sent.includes(createHash('sha256').update('192.0.2.2').digest('hex')));
+    assert.ok(!sent.includes(SECRET));
+    const keyOf = (s) => s.seen.at(-1).cmd[3];
+    assert.match(keyOf(store), /^onsori:ip:[0-9a-f]{64}$/);
+    process.env.RATE_LIMIT_SECRET = 'other-secret'.repeat(4);
+    const before = keyOf(store);
+    await one.overLimit('192.0.2.2', T0 + 10 * MIN);
+    assert.notEqual(keyOf(store), before);
+    process.env.RATE_LIMIT_SECRET = SECRET;
+    assert.ok(store.seen.every((s) => s.url === STORE && s.auth === 'Bearer test-token' && s.signal instanceof AbortSignal));
+    // the entries go by themselves: the script sets an expiry on both keys
+    const [, script, , , , now, since, windowMs] = store.seen[0].cmd;
+    assert.deepEqual([now, since, windowMs], [T0, T0 - 10 * MIN, 10 * MIN]);
+    assert.match(script, /'PEXPIRE', KEYS\[1\], ARGV\[3\]/); assert.match(script, /'EXPIRE', KEYS\[2\]/);
+
+    // the whole service's daily limit: over every address, on Seoul's day, and a refused request does not use it up
+    process.env.DAILY_LIMIT = '3';
+    store = fakeStore(); globalThis.fetch = store.fetch;
+    for (let i = 0; i < 3; i++) assert.equal(await (i % 2 ? one : two).overLimit(`198.51.100.${i}`, T0), null);
+    assert.equal(await one.overLimit('198.51.100.9', T0), 'day');
+    assert.deepEqual([...store.days], [['onsori:day:2026-12-24', 3]]);
+    assert.equal(await one.overLimit('198.51.100.9', Date.parse('2026-12-24T14:59:59Z')), 'day');
+    assert.equal(await one.overLimit('198.51.100.9', Date.parse('2026-12-24T15:00:00Z')), null); // 00:00 in Seoul
+    delete process.env.DAILY_LIMIT;
+
+    // a store that is down, slow, refusing or answering oddly: counted in memory for now, and the log says only what kind
+    const down = {
+      'limit store error': async () => { throw new TypeError(`fetch failed ${STORE} test-token`); },
+      'limit store timeout': async () => { throw new DOMException('t', 'TimeoutError'); },
+      'limit store 401': async () => Response.json({ error: 'WRONGPASS' }, { status: 401 }),
+      'limit store answer': async () => Response.json({ result: 'OK' }),
+    };
+    for (const [n, [reason, f]] of Object.entries(down).entries()) {
+      globalThis.fetch = f; logged.length = 0;
+      const ip = `203.0.113.${n}`;
+      for (let i = 0; i < 10; i++) assert.equal(await one.overLimit(ip, T0 + i), null, reason);
+      assert.equal(await one.overLimit(ip, T0 + 10), 'address', reason);
+      assert.deepEqual([...new Set(logged)], [JSON.stringify({ reason })]);
+    }
+    // a store that never answers does not hold the reader up
+    globalThis.fetch = (_, { signal }) => new Promise((_ok, no) => { signal.addEventListener('abort', () => no(signal.reason)); });
+    const t = Date.now(), alive = setTimeout(() => {}, 5000); // AbortSignal.timeout alone does not keep Node running
+    assert.equal(await one.overLimit('203.0.113.50', T0), null);
+    clearTimeout(alive);
+    assert.ok(Date.now() - t < 3000);
+
+    // without a long secret nothing is sent: a short or missing one could be guessed, and the address with it
+    let calls = 0;
+    globalThis.fetch = async () => { calls++; return Response.json({ result: 0 }); };
+    for (const secret of [undefined, '', 'short']) {
+      if (secret === undefined) delete process.env.RATE_LIMIT_SECRET; else process.env.RATE_LIMIT_SECRET = secret;
+      logged.length = 0;
+      assert.equal(await one.overLimit('203.0.113.60', T0), null);
+      assert.deepEqual(logged, ['{"reason":"limit secret"}']);
+    }
+    assert.equal(calls, 0);
+
+    // the request itself: refused before the AI is called, with a line that says when to come back
+    Object.assign(process.env, { RATE_LIMIT_SECRET: SECRET, ANTHROPIC_API_KEY: 'test-placeholder' });
+    for (const [result, line] of [[1, '요청이 많아요. 10분 뒤에 다시 해 주세요.'], [2, '오늘 읽을 수 있는 양을 다 썼어요. 내일 다시 해 주세요.']]) {
+      const urls = [];
+      globalThis.fetch = async (url) => { urls.push(url); return Response.json({ result }); };
+      const res = { status(c) { this.code = c; return this; }, json(b) { this.body = b; return this; } };
+      await one.default({ method: 'POST', headers: { 'x-forwarded-for': '203.0.113.70', 'content-type': 'application/json' }, body: { image: 'AAAA', media_type: 'image/jpeg' } }, res);
+      assert.deepEqual([res.code, res.body.error, urls], [429, line, [STORE]]);
+    }
+    // the app copies this one file: no import at the top of it
+    const { readFileSync } = await import('node:fs');
+    assert.ok(!/^\s*import\b/m.test(readFileSync(new URL('../api/analyze.js', import.meta.url), 'utf8')));
+  } finally {
+    globalThis.fetch = keptFetch; console.log = keptLog;
+    for (const n of names) if (keptEnv[n] === undefined) delete process.env[n]; else process.env[n] = keptEnv[n];
+  }
+}
+console.log('shared limit checks ok');

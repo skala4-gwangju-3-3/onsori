@@ -299,8 +299,7 @@ export function maskDeep(v, keepPhone = null, strictLinks = false) {
   return v;
 }
 
-// Known limit: per-instance, in memory; each Vercel instance counts on its own and resets on cold start.
-// Move to a shared store (e.g. Upstash/KV) if abuse becomes real.
+// Counting in memory: each Vercel instance on its own, gone on cold start. Used when no shared store is set or it fails.
 const hits = new Map();
 const LIMIT = Number(process.env.RATE_LIMIT_MAX || 10);
 const WINDOW_MS = 10 * 60 * 1000;
@@ -311,6 +310,67 @@ export function rateLimited(ip, now = Date.now()) {
   if (!over) recent.push(now);
   hits.set(ip, recent);
   return over;
+}
+
+// The same count in a store every instance shares (Redis over HTTP, as Upstash serves it): 0 allowed, 1 over the
+// address's limit, 2 over the whole service's limit for the day.
+// Why a script: the store runs it as one step, so requests arriving together cannot all read "9" and all pass.
+// As in memory, a refused request is not counted. Both keys expire by themselves.
+const COUNT_SCRIPT = `
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[2])
+if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[4]) then return 1 end
+local cap = tonumber(ARGV[5])
+if cap > 0 and tonumber(redis.call('GET', KEYS[2]) or '0') >= cap then return 2 end
+redis.call('ZADD', KEYS[1], ARGV[1], ARGV[6])
+redis.call('PEXPIRE', KEYS[1], ARGV[3])
+if cap > 0 then
+  redis.call('INCR', KEYS[2])
+  redis.call('EXPIRE', KEYS[2], 172800)
+end
+return 0`;
+const STORE_VERDICT = [null, 'address', 'day'];
+const STORE_TIMEOUT_MS = 1000;
+const MIN_SECRET = 32;
+
+// Why a keyed hash: there are few enough IPv4 addresses to try them all against a plain one.
+// Web Crypto, not node:crypto: the app copies this file alone into a web view, where a top-level import breaks it.
+async function addressKey(ip, secret) {
+  const bytes = (text) => new TextEncoder().encode(text);
+  const key = await crypto.subtle.importKey('raw', bytes(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, bytes(ip)));
+  return `onsori:ip:${Array.from(mac, (b) => b.toString(16).padStart(2, '0')).join('')}`;
+}
+
+// null when the request may go on, else which limit it met: 'address' or 'day'.
+// A store that fails must not stop the reading: this instance's memory counts instead (no daily limit there).
+export async function overLimit(ip, now = Date.now()) {
+  const { env } = process;
+  // Vercel's Upstash integration sets the KV_ names; a database made at Upstash itself comes with the others
+  const url = env.KV_REST_API_URL || env.UPSTASH_REDIS_REST_URL;
+  const token = env.KV_REST_API_TOKEN || env.UPSTASH_REDIS_REST_TOKEN;
+  if (url && token) {
+    try {
+      const secret = env.RATE_LIMIT_SECRET || '';
+      if (secret.length < MIN_SECRET) throw new Error('secret');
+      const command = ['EVAL', COUNT_SCRIPT, 2, await addressKey(ip, secret), `onsori:day:${todaySeoul(new Date(now))}`,
+        now, now - WINDOW_MS, WINDOW_MS, LIMIT, Number(env.DAILY_LIMIT) || 0, crypto.randomUUID()];
+      const r = await fetch(url, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify(command),
+        signal: AbortSignal.timeout(STORE_TIMEOUT_MS),
+      });
+      if (!r.ok) throw new Error(`store ${r.status}`);
+      const verdict = STORE_VERDICT[(await r.json()).result];
+      if (verdict === undefined) throw new Error('store answer');
+      return verdict;
+    } catch (e) {
+      // the kind only: any other error's text can carry the store's address
+      const kind = e.name === 'TimeoutError' ? 'store timeout' : /^(secret|store (\d+|answer))$/.test(e.message) ? e.message : 'store error';
+      console.log(JSON.stringify({ reason: `limit ${kind}` }));
+    }
+  }
+  return rateLimited(ip, now) ? 'address' : null;
 }
 
 // Korean phone shapes: +82, 0502-0508, area/mobile, 15xx/16xx/18xx-xxxx. Short public numbers (126, 1355) are
@@ -614,7 +674,9 @@ export default async function handler(req, res) {
   // JSON only, checked before the rate limit: another site's <form> cannot send it, so it cannot spend a visitor's quota
   if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) return send(res, t0, 415, { error: '잘못된 요청이에요.' });
   const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim();
-  if (rateLimited(ip)) return send(res, t0, 429, { error: '요청이 많아요. 10분 뒤에 다시 해 주세요.' });
+  const over = await overLimit(ip);
+  if (over === 'day') return send(res, t0, 429, { error: '오늘 읽을 수 있는 양을 다 썼어요. 내일 다시 해 주세요.' }, 'daily limit');
+  if (over) return send(res, t0, 429, { error: '요청이 많아요. 10분 뒤에 다시 해 주세요.' });
   let body = null;
   try { body = req.body; } catch { /* malformed JSON (Vercel throws on read): refused below like any unreadable request */ }
   const { image, media_type: mediaType } = body || {};
