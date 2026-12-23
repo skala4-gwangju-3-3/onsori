@@ -20,8 +20,8 @@ sys.path.insert(0, str(ROOT / 'test' / 'layout'))
 from layout_check import FIXTURES, INIT, T, missing_browsers, serve  # noqa: E402
 
 HOTLINES = ['tel:112', 'tel:1394', 'tel:118']  # index.html 에 적어 둔 신고·상담 전화
-# 가상 응답에 든 금액·기한·문의처·보낸 곳. 위험·주의일 때는 페이지 어디에도(숨은 글에도) 있으면 안 된다
-PAPER_WORDS = ['58,320', '58320', '3월 10일', '2027', 'D-86', '1588', '한빛전력공사']
+# 가상 응답에 든 금액·기한·문의처·보낸 곳과, 숫자가 없는 글(납부 방법, 할 일). 위험·주의일 때는 페이지 어디에도(숨은 글에도) 있으면 안 된다
+PAPER_WORDS = ['58,320', '58320', '3월 10일', '2027', 'D-86', '1588', '한빛전력공사', FIXTURES['ok']['how_to'], FIXTURES['ok']['actions'][1]]
 # 취소는 요청도 끊는다. 끊기 직전에 이미 도착한 응답까지 시험하려고, 끊으라는 신호를 듣지 않는 fetch 로 바꾼다
 DEAF_FETCH = "(() => { const real = window.fetch; window.fetch = (url, opt = {}) => real(url, { ...opt, signal: undefined }); })();"
 
@@ -159,6 +159,7 @@ FLOWS = [
 
 
 def main():
+    sys.stdout.reconfigure(encoding='utf-8')  # 영어 윈도우에서 출력을 파일이나 CI 로 넘기면 한글을 못 써서 멈춘다
     missing = missing_browsers(['c'])
     if missing:
         print(f'브라우저를 띄우지 못해 시험하지 않았어요({sys.executable}).\n   {missing[0]}')
