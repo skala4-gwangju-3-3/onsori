@@ -1,5 +1,5 @@
 """Run the KPI set against an analyze endpoint and write kpi.json.
-Usage: python3 kpi_run.py <base_url> <kpi_images_dir> <out_json>"""
+Usage: python3 kpi_run.py <base_url> <kpi_images_dir> <out_json> [commit]   (commit: which one the endpoint runs)"""
 import base64, io, json, statistics, sys, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -53,6 +53,7 @@ scams = [r for r in rows if r["kind"] == "scam"]; non_scam = [r for r in rows if
 lat_sorted = sorted(lat)
 kpi = {
   "run_at": time.strftime("%Y-%m-%d %H:%M:%S KST"), "endpoint": base, "model": "claude-sonnet-5-5",
+  "commit": sys.argv[4] if len(sys.argv) > 4 else None,
   "n_images": len(rows), "note": "All images are synthetic (가상 견본). Latency = client POST of resized JPEG to response, 3 requests in parallel.",
   "field_accuracy_clear": {**fields["clear"], "accuracy_pct": pct(fields["clear"]["correct"], fields["clear"]["total"])},
   "confident_wrong": {"count": len(confident_wrong), "of_values_shown_as_certain": shown_total,
@@ -64,6 +65,6 @@ kpi = {
   "latency_s": {"p50": round(statistics.median(lat), 2), "p95": round(lat_sorted[min(len(lat_sorted) - 1, int(0.95 * len(lat_sorted) + 0.5) - 1)], 2), "max": round(max(lat), 2)},
   "rows": rows,
 }
-out.write_text(json.dumps(kpi, ensure_ascii=False, indent=2))
+out.write_text(json.dumps(kpi, ensure_ascii=False, indent=2), encoding="utf-8")
 print(json.dumps({k: v for k, v in kpi.items() if k != "rows"}, ensure_ascii=False, indent=1))
 for r in rows: print(r)
