@@ -1,0 +1,89 @@
+name: uptime
+
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: "확인할 주소(알림 테스트용으로 없는 주소를 넣을 수 있음)"
+        default: "https://onsori.vercel.app"
+      force_notify:
+        description: "상태와 관계없이 테스트 알림 1회"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BASE_URL: ${{ inputs.base_url || 'https://onsori.vercel.app' }}
+      FORCE_NOTIFY: ${{ inputs.force_notify || 'false' }}
+      STATE_DIR: .uptime-state
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: 직전 상태 복원
+        uses: actions/cache/restore@v6
+        with:
+          path: .uptime-state
+          key: uptime-state-${{ github.run_id }}
+          restore-keys: uptime-state-
+
+      - name: 첫 화면과 서버 함수 확인
+        id: check
+        run: .github/scripts/uptime.sh check
+        env:
+          OUT_FILE: ${{ runner.temp }}/check.env
+
+      - name: 알림 여부 판단
+        id: decide
+        if: always()
+        run: |
+          # 확인 단계가 결과를 남기지 못하고 끝나면 실패로 본다.
+          touch "$RUNNER_TEMP/check.env"
+          grep -q '^RESULT=' "$RUNNER_TEMP/check.env" || echo 'RESULT=fail' >>"$RUNNER_TEMP/check.env"
+          grep -q '^HOME_TEXT=' "$RUNNER_TEMP/check.env" || echo 'HOME_TEXT=확인하지 못함' >>"$RUNNER_TEMP/check.env"
+          grep -q '^API_TEXT=' "$RUNNER_TEMP/check.env" || echo 'API_TEXT=확인하지 못함' >>"$RUNNER_TEMP/check.env"
+          RESULT="$(sed -n 's/^RESULT=//p' "$RUNNER_TEMP/check.env" | tail -n 1)" \
+          OUT_FILE="$RUNNER_TEMP/decide.env" .github/scripts/uptime.sh decide
+          cat "$RUNNER_TEMP/check.env" "$RUNNER_TEMP/decide.env" >>"$GITHUB_OUTPUT"
+
+      - name: 디스코드 알림
+        if: always() && steps.decide.outputs.NOTIFY != 'none' && steps.decide.outputs.NOTIFY != ''
+        env:
+          ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+          NOTIFY: ${{ steps.decide.outputs.NOTIFY }}
+          HOME_TEXT: ${{ steps.decide.outputs.HOME_TEXT }}
+          API_TEXT: ${{ steps.decide.outputs.API_TEXT }}
+          FAILS: ${{ steps.decide.outputs.FAILS }}
+          FIRST_FAIL: ${{ steps.decide.outputs.FIRST_FAIL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$ALERT_WEBHOOK_URL" ]; then
+            echo "::warning::ALERT_WEBHOOK_URL 비밀값이 없어 알림을 보내지 않았습니다."
+            exit 0
+          fi
+          msg="$(.github/scripts/uptime.sh message)"
+          payload="$(jq -n --arg content "$msg" '{content: $content}')"
+          # 주소가 로그에 남지 않도록 -s로 출력을 숨긴다. 전송 실패는 경고만 남긴다.
+          if ! curl -s -o /dev/null --max-time 15 --fail -H 'Content-Type: application/json' --data-binary "$payload" "$ALERT_WEBHOOK_URL"; then
+            echo "::warning::디스코드 알림 전송에 실패했습니다."
+          fi
+
+      - name: 상태 저장(상태나 연속 실패 횟수가 바뀔 때만)
+        if: always() && steps.decide.outputs.CHANGED == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .uptime-state
+          key: uptime-state-${{ github.run_id }}
