@@ -494,7 +494,10 @@ function offDeadline(t, due) {
 // Does a sentence name amounts in 원, and none of them is the confirmed one? A sum for another case (late, in parts)
 // is not the amount to pay now, so it is no contradiction.
 const OTHER_SUM = /지나|넘기|늦|연체|가산|분할|나눠|나누어|씩/;
-const offAmount = (t, amount) => amount.value != null && /\d\s*원(?![본하래천금서리장])/.test(half(t))
+// 원 right after a digit, or after the unit of one ("7만원", "2천만 원"). Only amounts that amountMatches can read: it would
+// call a right "3.5만원" or "2만 천원" wrong, so those are not looked at
+const SAYS_WON = /(?:\d\s*|(?<![\d,]|\d\.)\d[\d,]*\s*(?:[천백십]\s*(?:[억만]\s*)?|[억만]\s*))원(?![본하래천금서리장])/;
+const offAmount = (t, amount) => amount.value != null && SAYS_WON.test(half(t))
   && !amountMatches(amount.value, t) && !OTHER_SUM.test(t);
 // "…원을 내세요": tells the reader to pay it ("보내세요" too; not "결제하지 마세요" or "할인받을 수 있어요")
 const PAY = /(?<![가-힣])보?내(?:세요|십시오|시면|셔야|야|\s?주세요)|(?:납부|이체|입금|송금|결제|지불)(?:하세요|하십시오|하시면|하셔야|해야|해\s?주세요)/;
