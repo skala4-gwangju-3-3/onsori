@@ -39,7 +39,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: .uptime-state
-          key: ${{ env.STATE_PREFIX }}-${{ github.run_id }}
+          key: ${{ env.STATE_PREFIX }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: ${{ env.STATE_PREFIX }}-
 
       - name: 첫 화면과 서버 함수 확인
@@ -75,8 +75,10 @@ jobs:
           END_EPOCH: ${{ steps.decide.outputs.END_EPOCH }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          # 전송 결과를 sent|failed|nosecret|none으로 모아 finish에 넘긴다. failed일 때만 미전송이 남아 다음 실행이 다시 보낸다.
+          # 전송 결과를 sent|failed|nosecret|none|skip으로 모아 finish에 넘긴다. failed일 때만 미전송이 남아 다음 실행이 다시 보낸다.
+          # 판정 단계가 결과를 남기지 못했으면(NOTIFY 없음) skip으로 두어 미전송을 지우지 않는다.
           result=none
+          [ -z "$NOTIFY" ] && result=skip
           if [ -n "$NOTIFY" ] && [ "$NOTIFY" != none ]; then
             if [ -z "$ALERT_WEBHOOK_URL" ]; then
               echo "::warning::ALERT_WEBHOOK_URL 비밀값이 없어 알림을 보내지 않았습니다."
@@ -98,4 +100,4 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: .uptime-state
-          key: ${{ env.STATE_PREFIX }}-${{ github.run_id }}
+          key: ${{ env.STATE_PREFIX }}-${{ github.run_id }}-${{ github.run_attempt }}

@@ -4,7 +4,7 @@
 # decide : STATE_DIR/state(상태, 연속 실패 횟수, 처음 실패 시각, 미전송 알림)와 RESULT, FORCE_NOTIFY로 알림 종류를 정하고 상태를 갱신한다.
 #          미전송 알림(pending)이 있으면 이번 판정과 합쳐 다시 보낸다. 장애 중 정상으로 돌아오면 복구 하나만 보낸다.
 #          NOTIFY=down|up|test|none, STATUS, FAILS, BEFORE(실행 전 상태), FIRST_FAIL(처음 실패 epoch 초), END_EPOCH(복구 시각)를 OUT_FILE에 쓴다.
-# finish : 알림 단계 뒤에 SEND_RESULT=sent|failed|nosecret|none으로 미전송 표시를 정리하고 CHANGED를 OUT_FILE에 쓴다.
+# finish : 알림 단계 뒤에 SEND_RESULT=sent|failed|nosecret|none|skip으로 미전송 표시를 정리하고(failed·skip이면 남김) CHANGED를 OUT_FILE에 쓴다.
 # message: NOTIFY와 확인 결과로 디스코드 알림 본문을 출력한다.
 set -uo pipefail
 
@@ -111,15 +111,15 @@ cmd_decide() {
   printf 'NOTIFY=%s\nSTATUS=%s\nFAILS=%s\nBEFORE=%s\nFIRST_FAIL=%s\nEND_EPOCH=%s\n' "$notify" "$prev" "$fails" "$before" "$first_out" "$end_out" >>"$OUT_FILE"
 }
 
-# 알림 단계가 끝난 뒤 호출한다. SEND_RESULT=sent|failed|nosecret|none.
-# 전송에 실패(failed)했을 때만 미전송 알림을 남겨 다음 실행이 다시 보내게 한다.
+# 알림 단계가 끝난 뒤 호출한다. SEND_RESULT=sent|failed|nosecret|none|skip.
+# 전송에 실패(failed)했거나 판정 결과가 없을 때(skip)만 미전송 알림을 남겨 다음 실행이 다시 보내게 한다.
 # 비밀값이 없으면(nosecret) 남기지 않는다. 최종 상태가 실행 전(BEFORE)과 다를 때만 CHANGED=true.
 cmd_finish() {
   local prev fails first pending pstart pend now
   if [ ! -f "$STATE_DIR/state" ]; then printf 'CHANGED=false\n' >>"$OUT_FILE"; return 0; fi
   read_state
   case "${SEND_RESULT:-none}" in
-    failed) ;;
+    failed | skip) ;;
     *) pending=none; pstart=0; pend=0 ;;
   esac
   now="$prev $fails $first $pending $pstart $pend"
@@ -141,7 +141,10 @@ cmd_message() {
       start="$(kst "$first" '%m-%d %H:%M')"
       if [ "$(kst "$first" '%m-%d')" = "$(kst "$end_epoch" '%m-%d')" ]; then end="$(kst "$end_epoch" '%H:%M')"; else end="$(kst "$end_epoch" '%m-%d %H:%M')"; fi
       mins=$(((end_epoch - first + 30) / 60))
-      printf '🟢 **온소리 운영 사이트 복구**\n- 첫 화면·서버 함수 모두 정상\n- 장애 시간: %s ~ %s (약 %s분)\n- 실행 기록: %s\n' "$start" "$end" "$mins" "$run"
+      state_line='첫 화면·서버 함수 모두 정상'
+      # 복구 알림을 다시 보내는 실행에서 이번 확인이 실패면 지금은 정상이 아니라고 밝힌다.
+      [ "${FAILS:-0}" != "0" ] && state_line="이전 복구 알림을 다시 보냅니다(이번 확인은 실패 ${FAILS}회째)"
+      printf '🟢 **온소리 운영 사이트 복구**\n- %s\n- 장애 시간: %s ~ %s (약 %s분)\n- 실행 기록: %s\n' "$state_line" "$start" "$end" "$mins" "$run"
       ;;
     test)
       printf '🧪 **온소리 감시 테스트 알림** (수동 실행, 실제 장애 아님)\n- 첫 화면: %s\n- 서버 함수: %s\n- 확인 주소: %s\n' "$home" "$api" "$base"

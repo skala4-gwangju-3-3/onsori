@@ -87,6 +87,14 @@ expect "복구 알림 미전송 중 실패 1회 → 복구 재시도" "$NOTIFY" 
 run e fail sent; expect "미전송 복구 뒤 새 장애 2회째 → 장애만" "$NOTIFY" "down"
 expect "장애 전송 성공 뒤 미전송 없음" "$(echo "$STATE" | cut -d' ' -f4)" "none"
 
+# 7b. 판정 결과가 없으면(skip) 미전송을 지우지 않고, 재전송 복구 문구는 이번 확인이 실패임을 밝힌다
+run s fail; run s fail failed
+STATE_DIR="$work/s" SEND_RESULT=skip BEFORE="" OUT_FILE="$work/o" "$script" finish
+expect "판정 결과 없음(skip)이면 미전송 유지" "$(cut -d' ' -f4 "$work/s/state")" "down"
+m="$(NOTIFY=up FAILS=1 FIRST_FAIL=100 END_EPOCH=1000 NOW_EPOCH=5000 "$script" message)"
+case "$m" in *"모두 정상"*) ok=정상문구 ;; *"실패 1회째"*) ok=재전송문구 ;; *) ok=기타 ;; esac
+expect "복구 재전송 중 이번 확인 실패면 정상이라 쓰지 않음" "$ok" "재전송문구"
+
 # 8. 테스트 알림은 실제 알림이 없을 때만, 미전송으로 남지 않음
 run t ok failed true; expect "force_notify 테스트 알림" "$NOTIFY" "test"
 expect "테스트 알림은 미전송으로 남지 않음" "$(echo "$STATE" | cut -d' ' -f4)" "none"
