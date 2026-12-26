@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # 운영 사이트 확인과 알림 판단. 사용법: uptime.sh check | decide | message
 # check  : BASE_URL의 첫 화면과 /api/analyze를 확인한다. 결과를 OUT_FILE에 RESULT=ok|fail, HOME_TEXT=..., API_TEXT=... 로 쓴다.
-# decide : STATE_DIR/state(상태, 연속 실패 횟수, 처음 실패 시각)와 RESULT, FORCE_NOTIFY로 알림 종류를 정하고 상태를 갱신한다.
-#          NOTIFY=down|up|test|none, STATUS, FAILS, CHANGED, FIRST_FAIL(처음 실패 epoch 초)을 OUT_FILE에 쓴다.
+# decide : STATE_DIR/state(상태, 연속 실패 횟수, 처음 실패 시각, 미전송 알림)와 RESULT, FORCE_NOTIFY로 알림 종류를 정하고 상태를 갱신한다.
+#          미전송 알림(pending)이 있으면 이번 판정과 합쳐 다시 보낸다. 장애 중 정상으로 돌아오면 복구 하나만 보낸다.
+#          NOTIFY=down|up|test|none, STATUS, FAILS, BEFORE(실행 전 상태), FIRST_FAIL(처음 실패 epoch 초), END_EPOCH(복구 시각)를 OUT_FILE에 쓴다.
+# finish : 알림 단계 뒤에 SEND_RESULT=sent|failed|nosecret|none으로 미전송 표시를 정리하고 CHANGED를 OUT_FILE에 쓴다.
 # message: NOTIFY와 확인 결과로 디스코드 알림 본문을 출력한다.
 set -uo pipefail
 
@@ -56,19 +58,36 @@ cmd_check() {
   fi
 }
 
-cmd_decide() {
-  local file="$STATE_DIR/state" prev="up" fails=0 first=0 notify="none" changed="false" before
-  mkdir -p "$STATE_DIR"
+# 상태 파일 한 줄: 상태(up|down) 연속실패횟수 처음실패epoch 미전송알림(none|down|up) 미전송복구의장애시작 미전송복구의끝
+read_state() {
+  local file="$STATE_DIR/state"
+  prev=up fails=0 first=0 pending=none pstart=0 pend=0
   if [ -f "$file" ]; then
-    read -r prev fails first <"$file" || true
+    read -r prev fails first pending pstart pend <"$file" || true
     case "$prev" in up | down) ;; *) prev=up ;; esac
+    case "$pending" in down | up) ;; *) pending=none ;; esac
     case "$fails" in '' | *[!0-9]*) fails=0 ;; esac
     case "$first" in '' | *[!0-9]*) first=0 ;; esac
+    case "$pstart" in '' | *[!0-9]*) pstart=0 ;; esac
+    case "$pend" in '' | *[!0-9]*) pend=0 ;; esac
   fi
-  before="$prev $fails $first"
-  local first_out="$first"
+}
+
+cmd_decide() {
+  local prev fails first pending pstart pend notify="none" before first_out end_out
+  mkdir -p "$STATE_DIR"
+  read_state
+  before="$prev $fails $first $pending $pstart $pend"
+  first_out="$first"
+  end_out="$NOW_EPOCH"
   if [ "${RESULT:-}" = "ok" ]; then
-    [ "$prev" = "down" ] && notify="up"
+    if [ "$prev" = "down" ]; then
+      # 장애 알림이 못 갔더라도 복구 알림 하나에 장애 시간을 담아 보낸다.
+      notify="up"; pending="up"; pstart="$first"; pend="$NOW_EPOCH"
+    elif [ "$pending" = "up" ]; then
+      notify="up"
+    fi
+    [ "$notify" = "up" ] && { first_out="$pstart"; end_out="$pend"; }
     prev="up"
     fails=0
     first=0
@@ -77,21 +96,42 @@ cmd_decide() {
     [ "$fails" -eq 1 ] && first="$NOW_EPOCH"
     first_out="$first"
     if [ "$fails" -ge 2 ]; then prev="down"; fi
-    [ "$fails" -eq 2 ] && notify="down"
+    if [ "$fails" -eq 2 ]; then
+      # 새 장애가 이전의 미전송 복구보다 최신이므로 장애만 보낸다.
+      notify="down"; pending="down"; pstart=0; pend=0
+    elif [ "$pending" = "down" ]; then
+      notify="down"
+    elif [ "$pending" = "up" ]; then
+      notify="up"; first_out="$pstart"; end_out="$pend"
+    fi
   fi
-  # 테스트 알림은 실제 알림이 없을 때만 대신 보낸다.
+  # 테스트 알림은 실제 알림이 없을 때만 대신 보낸다. 다시 보내지 않으므로 미전송으로 남기지 않는다.
   if [ "${FORCE_NOTIFY:-false}" = "true" ] && [ "$notify" = "none" ]; then notify="test"; fi
-  # 상태가 바뀔 때만 저장한다(워크플로가 CHANGED=true일 때만 캐시에 올린다). 복원이 안 되면 "up 0 0"으로 시작한다.
-  [ "$prev $fails $first" != "$before" ] && changed="true"
-  echo "$prev $fails $first" >"$file"
-  printf 'NOTIFY=%s\nSTATUS=%s\nFAILS=%s\nCHANGED=%s\nFIRST_FAIL=%s\n' "$notify" "$prev" "$fails" "$changed" "$first_out" >>"$OUT_FILE"
+  echo "$prev $fails $first $pending $pstart $pend" >"$STATE_DIR/state"
+  printf 'NOTIFY=%s\nSTATUS=%s\nFAILS=%s\nBEFORE=%s\nFIRST_FAIL=%s\nEND_EPOCH=%s\n' "$notify" "$prev" "$fails" "$before" "$first_out" "$end_out" >>"$OUT_FILE"
+}
+
+# 알림 단계가 끝난 뒤 호출한다. SEND_RESULT=sent|failed|nosecret|none.
+# 전송에 실패(failed)했을 때만 미전송 알림을 남겨 다음 실행이 다시 보내게 한다.
+# 비밀값이 없으면(nosecret) 남기지 않는다. 최종 상태가 실행 전(BEFORE)과 다를 때만 CHANGED=true.
+cmd_finish() {
+  local prev fails first pending pstart pend now
+  if [ ! -f "$STATE_DIR/state" ]; then printf 'CHANGED=false\n' >>"$OUT_FILE"; return 0; fi
+  read_state
+  case "${SEND_RESULT:-none}" in
+    failed) ;;
+    *) pending=none; pstart=0; pend=0 ;;
+  esac
+  now="$prev $fails $first $pending $pstart $pend"
+  echo "$now" >"$STATE_DIR/state"
+  if [ "$now" != "${BEFORE:-}" ]; then printf 'CHANGED=true\n' >>"$OUT_FILE"; else printf 'CHANGED=false\n' >>"$OUT_FILE"; fi
 }
 
 kst() { TZ=Asia/Seoul date -d "@$1" "+$2"; }
 
 cmd_message() {
   local home="${HOME_TEXT:-?}" api="${API_TEXT:-?}" run="${RUN_URL:-}" first="${FIRST_FAIL:-0}" base="${BASE_URL:-}"; base="${base%/}"
-  local start end mins
+  local end_epoch="${END_EPOCH:-$NOW_EPOCH}" start end mins
   case "${NOTIFY:-}" in
     down)
       printf '🔴 **온소리 운영 사이트 응답 없음**\n- 첫 화면: %s\n- 서버 함수: %s\n- 처음 실패: %s · 연속 %s회\n- 확인 주소: %s\n- 실행 기록: %s\n' \
@@ -99,8 +139,8 @@ cmd_message() {
       ;;
     up)
       start="$(kst "$first" '%m-%d %H:%M')"
-      if [ "$(kst "$first" '%m-%d')" = "$(kst "$NOW_EPOCH" '%m-%d')" ]; then end="$(kst "$NOW_EPOCH" '%H:%M')"; else end="$(kst "$NOW_EPOCH" '%m-%d %H:%M')"; fi
-      mins=$(((NOW_EPOCH - first + 30) / 60))
+      if [ "$(kst "$first" '%m-%d')" = "$(kst "$end_epoch" '%m-%d')" ]; then end="$(kst "$end_epoch" '%H:%M')"; else end="$(kst "$end_epoch" '%m-%d %H:%M')"; fi
+      mins=$(((end_epoch - first + 30) / 60))
       printf '🟢 **온소리 운영 사이트 복구**\n- 첫 화면·서버 함수 모두 정상\n- 장애 시간: %s ~ %s (약 %s분)\n- 실행 기록: %s\n' "$start" "$end" "$mins" "$run"
       ;;
     test)
@@ -113,6 +153,7 @@ cmd_message() {
 case "${1:-}" in
   check) cmd_check ;;
   decide) cmd_decide ;;
+  finish) cmd_finish ;;
   message) cmd_message ;;
-  *) echo "usage: uptime.sh check|decide|message" >&2; exit 2 ;;
+  *) echo "usage: uptime.sh check|decide|finish|message" >&2; exit 2 ;;
 esac
