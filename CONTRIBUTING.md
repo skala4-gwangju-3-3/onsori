@@ -16,7 +16,7 @@ npm test
 
 ## 2. 이슈에서 PR까지
 
-1. **이슈 고르기.** [열린 이슈](https://github.com/skala4-gwangju-3-3/onsori/issues)에서 담당자와 맡겠다는 댓글이 없는 것을 골라 댓글로 알립니다. 처음이면 `good first issue`가 좋습니다.
+1. **이슈 고르기.** 팀원은 [열린 이슈](https://github.com/skala4-gwangju-3-3/onsori/issues)에서 담당자와 참여 댓글이 없는 것을 골라 맡겠다는 댓글을 남깁니다.
 2. **브랜치 만들기.** 최신 `main`에서 `종류/짧은-영어-이름`으로 만듭니다. 고침은 `fix/amount-units`, 새 기능은 `feat/lowvision-ux` 같은 모양입니다.
 
    ```bash
@@ -27,7 +27,7 @@ npm test
 
 3. **고치고 시험하기.** PR 전에 반드시 `npm test`를 돌립니다. 버그를 고쳤으면 고치기 전 코드에서 실패하는 검사를 `test/checks.mjs`에 더합니다. 화면(`public/`)을 고쳤으면 `npm run test:flow`(버튼을 눌러 보는 시험)와 `npm run test:layout`(글자 잘림)도 돌립니다. 준비물은 README의 [실행 방법](README.md#실행-방법)과 [화면 검증](README.md#화면-검증)에 있습니다. 윈도우에서 `python3`가 없다고 나오면 `package.json`에 적힌 명령을 `python3` 대신 `py`로 직접 돌립니다.
 4. **문서 맞추기.** 동작이 바뀌면 README, 구조 문서, [변경 내역](docs/CHANGES_POST_CONTEST.md)도 같이 고칩니다. 구조 문서의 [확장할 때 주의](docs/ARCHITECTURE.md#확장할-때-주의)를 먼저 읽어 두면 안전합니다.
-5. **PR 올리기.** `main`으로 보내고 양식을 채웁니다. 본문에 `Closes #이슈번호`를 적으면 합칠 때 이슈가 닫힙니다. **`main`에 합치면 운영 사이트에 바로 배포되니**, 로컬에서 돌려 확인한 뒤에 합칩니다.
+5. **PR 올리기.** `main`으로 보내고 양식을 채웁니다. 본문에 `Closes #이슈번호`를 적으면 합칠 때 이슈가 닫힙니다. PR을 올리면 GitHub Actions가 우분투와 윈도우에서 `npm test`를 다시 돌립니다. **`main`에 합치면 운영 사이트에 바로 배포되니**, 로컬에서 돌려 확인한 뒤에 합칩니다.
 
 ## 3. 실제 AI 시험은 먼저 정하고 돌리기
 

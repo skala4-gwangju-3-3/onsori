@@ -269,9 +269,11 @@ npm test             # node test/checks.mjs, 네트워크 없이 끝까지 통�
 
 **브라우저로 핵심 흐름까지** (Python 3 필요, 네트워크와 AI를 쓰지 않아 비용 없음)
 
-처음 한 번은 Playwright와 브라우저를 받습니다.
+처음 한 번은 Playwright와 브라우저를 받습니다. 맥·리눅스에서는 가상 환경(`.venv`)을 먼저 만들고 켭니다. Homebrew 같은 곳에서 받은 Python은 가상 환경 밖에서 설치하면 `externally-managed-environment` 오류로 거절합니다.
 
 ```bash
+python3 -m venv .venv
+source .venv/bin/activate
 python3 -m pip install playwright
 python3 -m playwright install chromium
 ```
@@ -280,7 +282,9 @@ python3 -m playwright install chromium
 npm run test:flow    # 견본 결과, 사기 경고, 읽는 중 취소. 모두 통과하면 끝 코드 0
 ```
 
-윈도우에서 `python3`가 없다고 나오면 받을 때도 `python3` 대신 `py`를 쓰고, 시험은 `npm run test:flow` 대신 `py test/flow/flow_check.py`로 돌립니다.
+맥·리눅스에서 새 터미널을 열었으면 `source .venv/bin/activate`로 가상 환경을 다시 켠 뒤 `npm run test:flow`를 돌립니다.
+
+윈도우에서는 가상 환경을 만드는 두 줄을 건너뜁니다. `python3`가 없다고 나오면 받을 때도 `python3` 대신 `py`를 쓰고, 시험은 `npm run test:flow` 대신 `py test/flow/flow_check.py`로 돌립니다.
 
 **서버 함수까지 로컬에서** (Vercel CLI 필요, 실제 판독은 Anthropic API 비용이 듭니다)
 
