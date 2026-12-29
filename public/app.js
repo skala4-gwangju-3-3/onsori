@@ -199,6 +199,7 @@ function tell(make, { tone = '', pause = 0, slower = 0, always = false } = {}) {
     return typeof made === 'string' ? { voice: made, sr: made } : made;
   };
   const toReader = () => { if (words().sr) announce(() => words().sr); }; // made again at the moment they are written
+  let said = []; // the sentences as last handed to the voice
   const speak = (from = 0) => seen(() => { // from: the sentence to go on from after a lock screen cut it off
     if (mine !== turn) return;
     if (!(always || autoread.checked) || !('speechSynthesis' in window)) { toReader(); return; }
@@ -206,7 +207,9 @@ function tell(make, { tone = '', pause = 0, slower = 0, always = false } = {}) {
     unheard = speak;
     // one utterance per sentence, queued in order: desktop Chrome cuts a long one off after about 15 s
     const parts = words().voice.replace(/([가-힣][.!?])\s+/g, '$1\n').split('\n');
-    const first = from < parts.length ? from : 0, me = { speak, at: first };
+    const at = from && core.resumeIn(said, parts, from); // the day may have changed since
+    const first = at < parts.length ? at : 0, me = { speak, at: first };
+    said = parts;
     saying = me;
     wake();
     // a voice that never reports its end must not keep the screen on for good: the slowest these lines could take
@@ -1189,7 +1192,7 @@ $('b-ics').addEventListener('click', () => {
   });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  confirmMsg('일정 파일을 만들었어요. 파일을 열어 캘린더에 추가해야 알림이 와요.');
+  confirmMsg(`일정 파일을 만들었어요. ${core.alarmLeft(current.due.date, Date.now()) ? '파일을 열어 캘린더에 추가해야 알림이 와요.' : '알림 시각은 모두 지났어요.'}`);
 });
 let copyTaps = 0; // taps on 복사: only the answer to the last one is shown
 $('b-copy').addEventListener('click', async () => {
