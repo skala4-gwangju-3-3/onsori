@@ -223,26 +223,27 @@ export function mentionsDate(t, iso) {
 
 // an amount in 원 with its units: "1억 2,000만원", "5만2천원", "3백만 원", or no unit at all ("58,320원"). Never the tail of
 // a decimal ("3.5만원"), and 원 has to follow, so "12 만료일" and "12.10 만기" are not 120000.
-// Spaces are closed up to one first (in amountMatches), so every " ?" has one way to match: linear time
+// Spaces are closed up to one first (in closeUp), so every " ?" has one way to match: linear time
 const BELOW_MAN = String.raw`(?:\d[\d,]* ?천 ?)?(?:\d[\d,]* ?백 ?)?(?:\d[\d,]* ?십 ?)?(?:\d[\d,]*)?`;
 const WON = new RegExp(String.raw`(?<![\d,]|\d\.)(?=\d)(?:(${BELOW_MAN}) ?억 ?)?(?:(${BELOW_MAN}) ?만 ?)?(${BELOW_MAN}) ?원`, 'g');
 const UNIT = { 천: 1000, 백: 100, 십: 10 };
 const toNumber = (s) => Number(s.replace(/,/g, ''));
 const belowMan = (s = '') => [...s.matchAll(/(\d[\d,]*) ?([천백십])?/g)].reduce((sum, m) => sum + toNumber(m[1]) * (UNIT[m[2]] || 1), 0);
+const closeUp = (t) => half(t).replace(/\s+/g, ' ');
+const wonIn = (q) => [...q.matchAll(WON)].map((m) => belowMan(m[1]) * 1e8 + belowMan(m[2]) * 1e4 + belowMan(m[3]));
 
 // exact match against one whole amount in the quote: "126,540원" does not vouch for 26540, nor "1억 2,000만원" for 2000
 export function amountMatches(value, quote) {
   if (value == null || !quote) return false;
-  const q = half(quote).replace(/\s+/g, ' ');
+  const q = closeUp(quote);
   if (/[$€£¥]|USD|달러/.test(q)) return false; // a foreign amount is not an amount in won
-  const won = [...q.matchAll(WON)].map((m) => belowMan(m[1]) * 1e8 + belowMan(m[2]) * 1e4 + belowMan(m[3]));
   // numbers with no 원 after them ("청구 금액 58,320"): "12.50" vouches for neither 12 nor 50, and "120만" not for 120.
   // Each run of digits is taken whole and only its neighbours are looked at: linear time
   const rest = q.replace(WON, ' ');
   const plain = [...rest.matchAll(/\d[\d,]*/g)]
     .filter((m) => rest[m.index - 1] !== '.' && !/^(?:\.\d|[억만천백])/.test(rest.slice(m.index + m[0].length, m.index + m[0].length + 2)))
     .map((m) => toNumber(m[0]));
-  return [...won, ...plain].includes(Number(value));
+  return [...wonIn(q), ...plain].includes(Number(value));
 }
 
 // "2026-11-2" -> "2026-11-02"; anything that is not a real calendar date -> null
@@ -497,8 +498,11 @@ const OTHER_SUM = /지나|넘기|늦|연체|가산|분할|나눠|나누어|씩/;
 // 원 right after a digit, or after the unit of one ("7만원", "2천만 원"). Only amounts that amountMatches can read: it would
 // call a right "3.5만원" or "2만 천원" wrong, so those are not looked at
 const SAYS_WON = /(?:\d\s*|(?<![\d,]|\d\.)\d[\d,]*\s*(?:[천백십]\s*(?:[억만]\s*)?|[억만]\s*))원(?![본하래천금서리장])/;
+// amountMatches turns down a whole text with a foreign amount in it. That is for evidence: in a sentence
+// "35,000원을 내세요(약 25달러)" still says the confirmed amount, so its amounts in 원 are looked at on their own as well
+const saysAmount = (t, value) => amountMatches(value, t) || wonIn(closeUp(t)).includes(Number(value));
 const offAmount = (t, amount) => amount.value != null && SAYS_WON.test(half(t))
-  && !amountMatches(amount.value, t) && !OTHER_SUM.test(t);
+  && !saysAmount(t, amount.value) && !OTHER_SUM.test(t);
 // "…원을 내세요": tells the reader to pay it ("보내세요" too; not "결제하지 마세요" or "할인받을 수 있어요")
 const PAY = /(?<![가-힣])보?내(?:세요|십시오|시면|셔야|야|\s?주세요)|(?:납부|이체|입금|송금|결제|지불)(?:하세요|하십시오|하시면|하셔야|해야|해\s?주세요)/;
 const OFF_NUMBER = '기한이나 금액과 숫자가 달라서 뺀 할 일이 있어요. 기관에 확인하세요.';

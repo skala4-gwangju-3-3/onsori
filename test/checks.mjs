@@ -390,6 +390,12 @@ console.log('server number edge checks ok');
     [120000000, '120,000,000원', '1억 2천만원을 내세요.'], [35000, '35,000원', '3.5만원을 내세요.'],
     [21000, '21,000원', '2만 천원을 내세요.'], [110000000, '110,000,000원', '1억 천만원을 내세요.']]) assert.equal(act(t, sum(v, q)), t);
   assert.equal(act('7만원을 내세요.', sum(80000, '80,000원')), OFF);
+  // a foreign amount beside it does not hide the amount in 원: the right one stays, another one is still replaced
+  for (const f of ['약 25달러', '$25', '25 USD', '약 €22', '22유로', '3,700엔', '¥3,700']) {
+    for (const t of [`3만 5천 원을 내세요(${f}).`, `35,000원을 내세요(${f}).`, `${f}(3만 5천 원)를 내세요.`]) assert.equal(act(t, sum(35000, '35,000원')), t);
+    for (const t of [`7만 원을 내세요(${f}).`, `70,000원을 내세요(${f}).`, `${f}(7만 원)를 내세요.`]) assert.equal(act(t, sum(35000, '35,000원')), OFF, t);
+  }
+  assert.equal(act('7만 원을 내세요(35,000달러).', sum(35000, '35,000원')), OFF); // the foreign number itself vouches for nothing
 
   // the paper prints no year, so there is no date to confirm: the sentence is held to the printed month and day
   const yearless = { due_date: { value: null, evidence_quote: '12월 30일까지 재배송 신청', confidence: 'high' }, amount_krw: { value: null, evidence_quote: null, confidence: 'high' } };
