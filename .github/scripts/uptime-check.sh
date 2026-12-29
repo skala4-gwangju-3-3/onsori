@@ -106,5 +106,73 @@ expect "워크플로 캐시 접두어 prod/test" "$ok" "ok"
 case "$yml" in *"uptime-state-"*) ok=남음 ;; *) ok=없음 ;; esac
 expect "공통 접두어 uptime-state- 제거" "$ok" "없음"
 
+expect "워크플로 동시 실행 그룹 분리(예약 prod, 수동 test)" "$(grep -c "group: uptime-\${{ github.event_name == 'schedule' && 'prod' || 'test' }}" "$workflow")" "1"
+expect "워크플로가 수동 실행에 TEST_RUN을 넘김" "$(grep -c "TEST_RUN: \${{ github.event_name != 'schedule'" "$workflow")" "1"
+
+# 10. 수동 실행의 장애·복구 알림 제목에 [테스트]가 붙고 운영 제목과 구분된다
+msg() { NOTIFY="$1" TEST_RUN="${2:-false}" FORCE_NOTIFY="${3:-false}" FIRST_FAIL=100 END_EPOCH=1000 NOW_EPOCH=1000 FAILS=2 "$script" message | head -n 1; }
+expect "운영 장애 제목에 [테스트] 없음" "$(msg down)" "🔴 **온소리 운영 사이트 응답 없음**"
+expect "운영 복구 제목에 [테스트] 없음" "$(msg up)" "🟢 **온소리 운영 사이트 복구**"
+expect "수동 실행(TEST_RUN) 장애 제목" "$(msg down true)" "🔴 **[테스트] 온소리 운영 사이트 응답 없음**"
+expect "수동 실행(TEST_RUN) 복구 제목" "$(msg up true)" "🟢 **[테스트] 온소리 운영 사이트 복구**"
+expect "force_notify 장애 제목" "$(msg down false true)" "🔴 **[테스트] 온소리 운영 사이트 응답 없음**"
+# 수동 실행 상태에 실패를 연속 두 번 넣으면 down 판정이 나오지만 제목은 테스트다
+run m fail true; run m fail true
+expect "수동 실행 실패 2회 → 판정은 장애" "$NOTIFY" "down"
+expect "그 알림 제목은 [테스트]" "$(msg "$NOTIFY" false true)" "🔴 **[테스트] 온소리 운영 사이트 응답 없음**"
+
+# 11. 웹훅 응답 코드: 로컬 가짜 웹훅(실제 디스코드 전송 없음). 2xx만 sent, 302(따라가지 않음)·429·5xx·연결 실패는 failed
+if command -v node >/dev/null 2>&1; then
+  node -e '
+    const http = require("http"), fs = require("fs");
+    const log = process.argv[1];
+    http.createServer((req, res) => {
+      let body = ""; req.on("data", (c) => (body += c)); req.on("end", () => {
+        fs.appendFileSync(log, req.url + " " + body + "\n");
+        const code = Number(req.url.slice(1)) || 204;
+        res.writeHead(code, code === 302 ? { Location: "/204" } : {}); res.end();
+      });
+    }).listen(0, "127.0.0.1", function () { fs.writeFileSync(process.argv[2], String(this.address().port)); });
+  ' "$work/hook.log" "$work/hook.port" &
+  hook_pid=$!
+  trap 'kill "$hook_pid" 2>/dev/null; rm -rf "$work"' EXIT
+  for _ in $(seq 1 50); do [ -s "$work/hook.port" ] && break; sleep 0.1; done
+  port="$(cat "$work/hook.port" 2>/dev/null)"
+  send() { NOTIFY="${2:-down}" ALERT_WEBHOOK_URL="${1}" HOME_TEXT="실패 (503)" API_TEXT="정상 (405)" FIRST_FAIL=100 END_EPOCH=1000 NOW_EPOCH=1000 FAILS=2 BASE_URL=https://example.invalid RUN_URL=run "$script" send 2>/dev/null; }
+  hook="http://127.0.0.1:$port"
+  expect "웹훅 204 → sent" "$(send "$hook/204")" "sent"
+  expect "웹훅 200 → sent" "$(send "$hook/200")" "sent"
+  expect "웹훅 302 → failed(리다이렉트를 따라가지 않음)" "$(send "$hook/302")" "failed"
+  expect "웹훅 429 → failed" "$(send "$hook/429")" "failed"
+  expect "웹훅 500 → failed" "$(send "$hook/500")" "failed"
+  expect "웹훅 503 → failed" "$(send "$hook/503")" "failed"
+  expect "웹훅 연결 실패 → failed" "$(send "http://127.0.0.1:9/x")" "failed"
+  expect "비밀값 없음 → nosecret" "$(send "")" "nosecret"
+  expect "알림 없음 → none" "$(send "$hook/204" none)" "none"
+  # 윈도우 Git Bash의 curl은 한글 인자를 코드 페이지로 보내 글자가 깨지므로 ASCII 부분(JSON 틀, 값)만 확인한다.
+  expect "본문은 JSON content에 확인 결과와 주소·실행 기록을 담아 6번 보냄" "$(grep -cE '^/[0-9]+ \{"content":".*\(503\)\\n.*\(405\)\\n.*https://example.invalid\\n.*run"\}$' "$work/hook.log")" "6"
+  # 상태 판정 → 실제 전송 → finish를 이어서 돌린다. 인자: 상태 폴더, 웹훅 주소, 확인 결과
+  real() {
+    local out="$work/ro"; : >"$out"
+    STATE_DIR="$work/$1" RESULT="$3" FORCE_NOTIFY=false NOW_EPOCH=1000 OUT_FILE="$out" "$script" decide
+    NOTIFY="$(sed -n 's/^NOTIFY=//p' "$out")"; BEFORE="$(sed -n 's/^BEFORE=//p' "$out")"
+    SENT="$(send "$2" "$NOTIFY")"
+    : >"$out"; STATE_DIR="$work/$1" SEND_RESULT="$SENT" BEFORE="$BEFORE" OUT_FILE="$out" "$script" finish
+  }
+  # 302·429·500에서는 미전송이 남아 다음 실행이 다시 보내고, 성공하면 지워진다
+  for code in 302 429 500; do
+    d="w$code"; real $d "$hook/204" fail; real $d "$hook/$code" fail
+    expect "웹훅 $code → 장애 알림 전송 결과" "$SENT" "failed"
+    expect "웹훅 $code → 미전송 표시 유지" "$(cut -d' ' -f4 "$work/$d/state")" "down"
+    real $d "$hook/204" fail
+    expect "웹훅 $code 다음 실행 재시도 알림" "$NOTIFY:$SENT" "down:sent"
+    expect "웹훅 $code 뒤 재시도 성공 → 미전송 해제" "$(cut -d' ' -f4 "$work/$d/state")" "none"
+    real $d "$hook/204" fail; expect "웹훅 $code 뒤 중복 없음" "$NOTIFY" "none"
+  done
+  kill "$hook_pid" 2>/dev/null
+else
+  expect "node가 있어야 가짜 웹훅 검사를 할 수 있음" "없음" "있음"
+fi
+
 printf '| 사례 | 기대 | 실제 | 결과 |\n|---|---|---|---|\n%s\n통과 %s, 실패 %s\n' "$log" "$pass" "$fail"
 [ "$fail" -eq 0 ]

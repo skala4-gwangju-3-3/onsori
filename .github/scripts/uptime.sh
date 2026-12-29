@@ -5,7 +5,8 @@
 #          미전송 알림(pending)이 있으면 이번 판정과 합쳐 다시 보낸다. 장애 중 정상으로 돌아오면 복구 하나만 보낸다.
 #          NOTIFY=down|up|test|none, STATUS, FAILS, BEFORE(실행 전 상태), FIRST_FAIL(처음 실패 epoch 초), END_EPOCH(복구 시각)를 OUT_FILE에 쓴다.
 # finish : 알림 단계 뒤에 SEND_RESULT=sent|failed|nosecret|none|skip으로 미전송 표시를 정리하고(failed·skip이면 남김) CHANGED를 OUT_FILE에 쓴다.
-# message: NOTIFY와 확인 결과로 디스코드 알림 본문을 출력한다.
+# message: NOTIFY와 확인 결과로 디스코드 알림 본문을 출력한다. 수동 실행(TEST_RUN=true 또는 FORCE_NOTIFY=true)이면 장애·복구 제목에 [테스트]를 붙인다.
+# send   : message를 ALERT_WEBHOOK_URL로 보내고 결과(sent|failed|nosecret|none|skip)를 한 줄로 출력한다. 응답 코드가 2xx일 때만 sent다.
 set -uo pipefail
 
 OUT_FILE="${OUT_FILE:-/dev/stdout}"
@@ -129,13 +130,22 @@ cmd_finish() {
 
 kst() { TZ=Asia/Seoul date -d "@$1" "+$2"; }
 
+# JSON 문자열 안에 넣을 수 있게 이스케이프한다(jq 없이).
+json_str() {
+  local t="$1"
+  t="${t//\\/\\\\}"; t="${t//\"/\\\"}"; t="${t//$'\n'/\\n}"; t="${t//$'\r'/}"; t="${t//$'\t'/\\t}"
+  printf '%s' "$t"
+}
+
 cmd_message() {
+  local tag=""
+  if [ "${TEST_RUN:-false}" = "true" ] || [ "${FORCE_NOTIFY:-false}" = "true" ]; then tag="[테스트] "; fi
   local home="${HOME_TEXT:-?}" api="${API_TEXT:-?}" run="${RUN_URL:-}" first="${FIRST_FAIL:-0}" base="${BASE_URL:-}"; base="${base%/}"
   local end_epoch="${END_EPOCH:-$NOW_EPOCH}" start end mins
   case "${NOTIFY:-}" in
     down)
-      printf '🔴 **온소리 운영 사이트 응답 없음**\n- 첫 화면: %s\n- 서버 함수: %s\n- 처음 실패: %s · 연속 %s회\n- 확인 주소: %s\n- 실행 기록: %s\n' \
-        "$home" "$api" "$(kst "$first" '%m-%d %H:%M')" "${FAILS:-2}" "$base" "$run"
+      printf '🔴 **%s온소리 운영 사이트 응답 없음**\n- 첫 화면: %s\n- 서버 함수: %s\n- 처음 실패: %s · 연속 %s회\n- 확인 주소: %s\n- 실행 기록: %s\n' \
+        "$tag" "$home" "$api" "$(kst "$first" '%m-%d %H:%M')" "${FAILS:-2}" "$base" "$run"
       ;;
     up)
       start="$(kst "$first" '%m-%d %H:%M')"
@@ -144,7 +154,7 @@ cmd_message() {
       state_line='첫 화면·서버 함수 모두 정상'
       # 복구 알림을 다시 보내는 실행에서 이번 확인이 실패면 지금은 정상이 아니라고 밝힌다.
       [ "${FAILS:-0}" != "0" ] && state_line="이전 복구 알림을 다시 보냅니다(이번 확인은 실패 ${FAILS}회째)"
-      printf '🟢 **온소리 운영 사이트 복구**\n- %s\n- 장애 시간: %s ~ %s (약 %s분)\n- 실행 기록: %s\n' "$state_line" "$start" "$end" "$mins" "$run"
+      printf '🟢 **%s온소리 운영 사이트 복구**\n- %s\n- 장애 시간: %s ~ %s (약 %s분)\n- 실행 기록: %s\n' "$tag" "$state_line" "$start" "$end" "$mins" "$run"
       ;;
     test)
       printf '🧪 **온소리 감시 테스트 알림** (수동 실행, 실제 장애 아님)\n- 첫 화면: %s\n- 서버 함수: %s\n- 확인 주소: %s\n' "$home" "$api" "$base"
@@ -153,10 +163,37 @@ cmd_message() {
   esac
 }
 
+cmd_send() {
+  local msg payload code
+  if [ -z "${NOTIFY:-}" ]; then echo skip; return 0; fi
+  if [ "$NOTIFY" = "none" ]; then echo none; return 0; fi
+  if [ -z "${ALERT_WEBHOOK_URL:-}" ]; then
+    echo "::warning::ALERT_WEBHOOK_URL 비밀값이 없어 알림을 보내지 않았습니다." >&2
+    echo nosecret
+    return 0
+  fi
+  if ! msg="$(cmd_message)"; then
+    echo "::warning::알림 본문을 만들지 못했습니다. 다음 실행에서 다시 보냅니다." >&2
+    echo failed
+    return 0
+  fi
+  payload="{\"content\":\"$(json_str "$msg")\"}"
+  # 주소가 로그에 남지 않도록 -s로 출력을 숨기고 오류도 버린다. 리다이렉트는 따라가지 않으며 2xx만 성공으로 본다.
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -H 'Content-Type: application/json' --data-binary "$payload" "$ALERT_WEBHOOK_URL" 2>/dev/null)" || code=000
+  case "$code" in
+    2??) echo sent ;;
+    *)
+      echo "::warning::디스코드 알림 전송에 실패했습니다(응답 코드 ${code:-000}). 다음 실행에서 다시 보냅니다." >&2
+      echo failed
+      ;;
+  esac
+}
+
 case "${1:-}" in
   check) cmd_check ;;
   decide) cmd_decide ;;
   finish) cmd_finish ;;
   message) cmd_message ;;
-  *) echo "usage: uptime.sh check|decide|finish|message" >&2; exit 2 ;;
+  send) cmd_send ;;
+  *) echo "usage: uptime.sh check|decide|finish|message|send" >&2; exit 2 ;;
 esac

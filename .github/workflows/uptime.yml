@@ -16,8 +16,9 @@ on:
 permissions:
   contents: read
 
+# 예약 실행(운영)과 수동 실행(테스트)이 서로를 기다리거나 막지 않게 그룹을 나눈다.
 concurrency:
-  group: uptime
+  group: uptime-${{ github.event_name == 'schedule' && 'prod' || 'test' }}
   cancel-in-progress: false
 
 jobs:
@@ -29,6 +30,7 @@ jobs:
       FORCE_NOTIFY: ${{ inputs.force_notify || 'false' }}
       STATE_DIR: .uptime-state
       # 예약 실행(운영)과 수동 실행(테스트)의 상태를 겹치지 않는 캐시 접두어로 나눈다.
+      TEST_RUN: ${{ github.event_name != 'schedule' && 'true' || 'false' }}
       STATE_PREFIX: ${{ github.event_name == 'schedule' && 'uptime-prod' || 'uptime-test' }}
     steps:
       - uses: actions/checkout@v7
@@ -76,23 +78,8 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           # 전송 결과를 sent|failed|nosecret|none|skip으로 모아 finish에 넘긴다. failed일 때만 미전송이 남아 다음 실행이 다시 보낸다.
-          # 판정 단계가 결과를 남기지 못했으면(NOTIFY 없음) skip으로 두어 미전송을 지우지 않는다.
-          result=none
-          [ -z "$NOTIFY" ] && result=skip
-          if [ -n "$NOTIFY" ] && [ "$NOTIFY" != none ]; then
-            if [ -z "$ALERT_WEBHOOK_URL" ]; then
-              echo "::warning::ALERT_WEBHOOK_URL 비밀값이 없어 알림을 보내지 않았습니다."
-              result=nosecret
-            elif msg="$(.github/scripts/uptime.sh message)" \
-              && payload="$(jq -n --arg content "$msg" '{content: $content}')" \
-              && curl -s -o /dev/null --max-time 15 --fail -H 'Content-Type: application/json' --data-binary "$payload" "$ALERT_WEBHOOK_URL"; then
-              # 주소가 로그에 남지 않도록 -s로 출력을 숨긴다.
-              result=sent
-            else
-              echo "::warning::디스코드 알림 전송에 실패했습니다. 다음 실행에서 다시 보냅니다."
-              result=failed
-            fi
-          fi
+          # 응답 코드가 2xx일 때만 sent다(302·429·5xx는 failed). 판정 단계가 결과를 남기지 못했으면(NOTIFY 없음) skip으로 두어 미전송을 지우지 않는다.
+          result="$(.github/scripts/uptime.sh send)"
           SEND_RESULT="$result" OUT_FILE="$GITHUB_OUTPUT" .github/scripts/uptime.sh finish
 
       - name: 상태 저장(상태, 연속 실패 횟수, 미전송 알림이 바뀔 때만)
