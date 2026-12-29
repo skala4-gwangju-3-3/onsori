@@ -2273,3 +2273,86 @@ console.log('date run end, recipient label and job title checks ok');
   if (keptKey === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = keptKey;
 }
 console.log('second reading failure checks ok');
+
+// ---- a read-out cut off by the lock screen, taken up again on another day (#26). The app's own queue (tell, leftApp,
+// refreshToday, the return to the page) runs here with a fake voice and a fake day; the voice gets sentences, no sound ----
+{
+  const { readFileSync } = await import('node:fs');
+  const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  await import('../public/core.js'); const C = globalThis.onsoriCore;
+  const between = (from, to) => { const a = js.indexOf(from), b = js.indexOf(to, a); assert.ok(a >= 0 && b > a, from); return js.slice(a, b); };
+  const code = [
+    between('const later = [];', 'function unlockSpeech()'), between('let stamp = null;', 'setInterval(refreshToday'),
+    between('function leftApp()', "document.addEventListener('visibilitychange'"), between("document.addEventListener('visibilitychange'", "document.querySelectorAll('[data-sample]')"),
+  ].join('\n');
+  // opens a reading on `day` and reads it aloud; cut(at, back) locks the screen in sentence `at` and returns on the day `back`
+  const page = (reading, day, make = (d) => C.speech(d)) => {
+    let today = day, heard = [], visibility;
+    const document = { hidden: false, activeElement: { closest: () => null }, addEventListener: (_, run) => { visibility = run; } };
+    const speechSynthesis = { speak: (u) => heard.push(u), cancel: () => { heard = []; } };
+    const app = new Function('document', 'window', 'speechSynthesis', 'core', 'todaySeoul', 'reading', `
+      let scene = 0, rate = 1, koVoice = null, shown = 'result', busy = false, job = null, current = reading;
+      const navigator = {}, autoread = { checked: true }, $ = () => ({ hidden: true, focus() {} }), setTimeout = () => 0, clearTimeout = () => {};
+      const SpeechSynthesisUtterance = function (text) { this.text = text; };
+      const say = () => {}, announce = () => {}, clearLive = () => {}, draw = () => {}, fitBar = () => {}, signal = () => 0, resumeAudio = () => {};
+      ${code}
+      stamp = { read: reading, sent: todaySeoul(), at: todaySeoul(), day: todaySeoul() };
+      return { tell, current: () => current };`)(document, { speechSynthesis }, speechSynthesis, C, () => today, reading);
+    app.tell(() => make(app.current()));
+    const said = () => heard.map((u) => u.text);
+    return { said, cut(at, back) {
+      heard.slice(0, at + 1).forEach((u) => u.onstart?.()); // the last one has begun and not ended
+      document.hidden = true; visibility();
+      assert.deepEqual(said(), [], 'nothing is said while the page is away');
+      today = back; document.hidden = false; visibility();
+      return said();
+    } };
+  };
+  const DAY = '2027-03-10', NEXT = '2027-03-11', PASSED = '기한이 지났어요.';
+  const bill = {
+    status: 'ok', today: DAY, doc_type: '공과금 고지서', sender: '한빛전력공사(가상)', summary: '한빛전력공사에서 보낸 12월 전기요금 고지서예요.',
+    actions: ['2027년 3월 10일까지 전기요금 58,320원을 내세요.', '자동이체를 신청하면 다음 달부터 따로 내지 않아도 돼요.', '궁금한 점은 고객센터 1588-0000으로 문의하세요.'],
+    due: { date: DAY, certain: true, dday: 0, overdue: false }, amount: { value: 58320, certain: true }, phone: '1588-0000', how_to: null, disability_note: null,
+    scam: { level: 'low', signals: [], reasons: [] }, checks: [], verify: {},
+  };
+  const whole = page(bill, DAY).said(), late = page(C.recount(bill, NEXT), NEXT).said();
+  assert.equal(whole.length, 7); assert.ok(late.includes(PASSED));
+
+  // the deadline passed while the screen was locked: wherever it was cut, that is heard, once, and no request to pay is
+  for (let at = 0; at < whole.length; at++) {
+    const heard = page(bill, DAY).cut(at, NEXT);
+    assert.equal(heard.filter((s) => s === PASSED).length, 1, `cut in "${whole[at]}"`);
+    assert.ok(!heard.some((s) => /내세요|자동이체/.test(s)), `cut in "${whole[at]}"`);
+  }
+  // cut before the to-dos it goes on from the same sentence, cut in them it starts at their heading: the rest is not said over
+  for (let at = 0; at < whole.length; at++) assert.deepEqual(page(bill, DAY).cut(at, NEXT), late.slice(Math.min(at, late.indexOf('해야 할 일.'))), `cut in "${whole[at]}"`);
+  // cut again on the way, before the notice or after it: heard in what follows, and not said over on the same day
+  const twice = page(bill, DAY); twice.cut(6, NEXT);
+  assert.deepEqual(twice.cut(1, NEXT), late.slice(4)); assert.deepEqual(twice.cut(1, NEXT), late.slice(5));
+
+  // a longer summary and the note on disability support are gone the next day: what comes before the to-dos is counted back from them
+  const job = { ...bill, doc_type: '채용공고', summary: '가상복지재단에서 사무 보조 직원을 뽑아요. 근무지는 가상시예요.', disability_note: '장애인 우대예요. 가산점이 있어요.' };
+  const jobSaid = page(job, DAY).said(), dueAt = jobSaid.findIndex((s) => s.startsWith('마감은'));
+  assert.match(page(job, DAY).cut(dueAt, NEXT)[0], /^마감은 2027년 3월 10일, 기한이 1일 지났어요\.$/);
+  assert.match(page(job, DAY).cut(dueAt + 1, NEXT)[0], /^금액은/);
+  assert.equal(page(job, DAY).cut(1, NEXT)[0], page(C.recount(job, NEXT), NEXT).said()[0]);
+  // no to-dos at all before
+  assert.ok(page({ ...bill, actions: [] }, DAY).cut(2, NEXT).includes(PASSED));
+
+  // unchanged: on from the sentence it was cut in on the same day, on a new day before the deadline, and once it had already passed
+  const early = { ...bill, due: { ...bill.due, date: '2027-03-20', dday: 10 } }, over = C.recount(bill, NEXT);
+  for (let at = 0; at < whole.length; at++) {
+    assert.deepEqual(page(bill, DAY).cut(at, DAY), whole.slice(at));
+    assert.deepEqual(page(early, DAY).cut(at, NEXT), page(C.recount(early, NEXT), NEXT).said().slice(at));
+    assert.deepEqual(page(over, NEXT).cut(at, '2027-03-12'), page(C.recount(bill, '2027-03-12'), '2027-03-12').said().slice(at));
+  }
+  // the digits read slowly name no day count: on from the same one
+  const slow = page(bill, DAY, (d) => C.digits(d)).said();
+  assert.deepEqual(page(bill, DAY, (d) => C.digits(d)).cut(1, NEXT), slow.slice(1));
+  // a scam warning starts over, whatever the day
+  for (const level of ['high', 'medium']) {
+    const scam = { ...bill, scam: { level, signals: ['money_request'], reasons: [] } }, warning = page(scam, DAY).said();
+    for (const back of [DAY, NEXT]) assert.deepEqual(page(scam, DAY).cut(3, back), warning, `${level} ${back}`);
+  }
+}
+console.log('read-out resumed on another day checks ok');

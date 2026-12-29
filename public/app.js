@@ -199,6 +199,7 @@ function tell(make, { tone = '', pause = 0, slower = 0, always = false } = {}) {
     return typeof made === 'string' ? { voice: made, sr: made } : made;
   };
   const toReader = () => { if (words().sr) announce(() => words().sr); }; // made again at the moment they are written
+  let said = []; // the sentences as last handed to the voice
   const speak = (from = 0) => seen(() => { // from: the sentence to go on from after a lock screen cut it off
     if (mine !== turn) return;
     if (!(always || autoread.checked) || !('speechSynthesis' in window)) { toReader(); return; }
@@ -206,7 +207,9 @@ function tell(make, { tone = '', pause = 0, slower = 0, always = false } = {}) {
     unheard = speak;
     // one utterance per sentence, queued in order: desktop Chrome cuts a long one off after about 15 s
     const parts = words().voice.replace(/([가-힣][.!?])\s+/g, '$1\n').split('\n');
-    const first = from < parts.length ? from : 0, me = { speak, at: first };
+    const at = from && core.resumeIn(said, parts, from); // the day may have changed since
+    const first = at < parts.length ? at : 0, me = { speak, at: first };
+    said = parts;
     saying = me;
     wake();
     // a voice that never reports its end must not keep the screen on for good: the slowest these lines could take
