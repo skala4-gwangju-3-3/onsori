@@ -340,7 +340,7 @@
   // A failure in the user's words. kind: 'sample' while the demo image downloads, 'read' from then on.
   // message: a line already written for the user (the server's reply or our own).
   function failText({ kind = 'read', offline = false, timedOut = false, message = '' } = {}) {
-    if (timedOut) return '시간이 너무 오래 걸려요. 잠시 후 다시 해 주세요.';
+    if (timedOut) return kind === 'sample' ? '견본 파일을 받는 데 너무 오래 걸려요. 견본을 다시 골라 주세요.' : '시간이 너무 오래 걸려요. 잠시 후 다시 해 주세요.';
     if (message) return message;
     if (offline) return '인터넷에 연결되어 있지 않아요. 연결을 확인해 주세요.';
     return kind === 'sample' ? '견본 파일을 불러오지 못했어요. 다른 견본으로 해 주세요.' : '서버에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.';

@@ -2400,3 +2400,87 @@ console.log('read-out resumed on another day checks ok');
   assert.equal(gone.files.length, 0); assert.deepEqual(gone.said, { screen: [], voice: [] });
 }
 console.log('calendar alarms already passed checks ok');
+
+// ---- a sample whose download does not end (#30). The sample button, analyze and the job run here with fake requests and a fake clock ----
+{
+  const { readFileSync } = await import('node:fs');
+  const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  await import('../public/core.js'); const C = globalThis.onsoriCore;
+  const between = (from, to) => { const a = js.indexOf(from), b = js.indexOf(to, a); assert.ok(a >= 0 && b > a, from); return js.slice(a, b); };
+  const code = [between('const job = core && core.jobs();', '\n// Android back'), between('function loadingError(', '\n// Nothing of a paper'),
+    between('const told = ', "$('b-cancel').addEventListener"), between("document.querySelectorAll('[data-sample]').forEach", '\n// confirmation under')].join('\n');
+  const settle = () => new Promise((done) => { setImmediate(done); });
+  // obeys: the request ends when its signal is aborted, as a browser's does; else it goes on and may still answer later
+  const open = (obeys) => {
+    let now = 0, id = 0;
+    const timers = new Map(), els = {}, requests = [], shown = [], drawn = [], press = {};
+    const el = (name) => (els[name] ??= { hidden: true, textContent: '', dataset: {}, focus() {}, removeAttribute() {} });
+    const buttons = ['1-electric.png', '2-health.png'].map((sample) => ({ dataset: { sample }, addEventListener: (_, run) => { press[sample] = run; } }));
+    const fetch = (url, { method = 'GET', signal } = {}) => new Promise((answer, fail) => {
+      requests.push({ url, method, signal, answer, fail });
+      if (obeys) signal?.addEventListener('abort', () => fail(new DOMException('aborted', 'AbortError')));
+    });
+    const app = new Function('core', 'document', '$', 'fetch', 'setTimeout', 'clearTimeout', 'shown', 'drawn', `
+      let busy = false; const TITLES = {}, navigator = { onLine: true }, wake = () => {}, unlockSpeech = () => {}, tell = () => {}, closeCamera = () => {}, clearInterval = () => {};
+      const show = (name) => { shown.push(name); }, showLoading = () => { show('loading'); $('loading-error').hidden = true; }, wipe = () => { lastBlob = null; $('loading-msg').textContent = ''; };
+      const toJpeg = async (b) => ({ dataUrl: 'data:' + b, base64: b }), seen = (run) => run(), todaySeoul = () => '2026-12-30', render = (d) => { drawn.push(d.summary); };
+      ${code}
+      return { analyze, cancel: end, busy: () => busy };`)(C, { querySelectorAll: () => buttons }, el, fetch,
+      (run, ms) => { timers.set(++id, { run, at: now + ms }); return id; }, (n) => { timers.delete(n); }, shown, drawn);
+    return {
+      app, requests, shown, drawn, el,
+      waits: () => [...timers.values()].map((t) => t.at - now),
+      sent: () => requests.filter((r) => r.method === 'POST'),
+      async pick(sample) { press[sample](); await settle(); return requests.at(-1); },
+      async pass(ms) { now += ms; for (const [n, t] of [...timers]) if (t.at <= now) { timers.delete(n); t.run(); } await settle(); },
+    };
+  };
+  const file = (name) => ({ ok: true, blob: async () => name }), READING = { summary: '읽었어요.', actions: [], due: {}, amount: {}, scam: {} };
+  const TOO_LONG = '견본 파일을 받는 데 너무 오래 걸려요. 견본을 다시 골라 주세요. 처음으로 버튼을 눌러 돌아가 주세요.';
+
+  for (const obeys of [true, false]) {
+    // a download that arrives in time: read as before, under the reading's own 55 s
+    let p = open(obeys), get = await p.pick('2-health.png');
+    assert.equal(get.url, 'samples/2-health.png'); assert.deepEqual(p.waits(), [15000]);
+    await p.pass(14999); assert.equal(p.el('loading-error').hidden, true); assert.equal(p.sent().length, 0);
+    get.answer(file('health')); await settle();
+    assert.equal(p.sent().length, 1); assert.match(JSON.stringify(p.sent()[0].url), /\/api\/analyze/); assert.deepEqual(p.waits(), [55000]);
+    await p.pass(20000); assert.equal(p.sent()[0].signal.aborted, false, 'the limit on the download is over once the file is here');
+    p.sent()[0].answer({ ok: true, status: 200, json: async () => READING }); await settle();
+    assert.deepEqual(p.drawn, ['읽었어요.']); assert.deepEqual(p.waits(), []); assert.equal(p.app.busy(), false);
+
+    // no answer, and an answer whose file never ends: at 15 s the download is stopped and the user is asked to choose again
+    for (const half of [false, true]) {
+      p = open(obeys); get = await p.pick('2-health.png');
+      let finish; if (half) { get.answer({ ok: true, blob: () => new Promise((done, stop) => { finish = done; if (obeys) get.signal.addEventListener('abort', () => stop(new Error())); }) }); await settle(); }
+      await p.pass(15000);
+      assert.equal(get.signal.aborted, true); assert.equal(p.el('loading-error').hidden, false); assert.equal(p.el('loading-msg').textContent, TOO_LONG);
+      assert.equal(p.el('b-retry').hidden, true); assert.equal(p.app.busy(), false); assert.deepEqual(p.waits(), []);
+      // another sample is chosen, and then the first file comes: it is not read and the new job goes on as it was
+      const next = await p.pick('1-electric.png'), screens = p.shown.length;
+      if (half) finish('health'); else get.answer(file('health'));
+      await settle();
+      assert.equal(p.sent().length, 0); assert.equal(p.shown.length, screens); assert.equal(p.el('loading-error').hidden, true); assert.equal(next.signal.aborted, false);
+      next.answer(file('electric')); await settle();
+      assert.equal(p.sent().length, 1); assert.match(p.requests.at(-1).url, /analyze/);
+    }
+
+    // cancelled by hand: the download is stopped, and neither its file nor its time limit reaches the next job
+    p = open(obeys); get = await p.pick('2-health.png');
+    await p.pass(10000); p.app.cancel(); await settle();
+    assert.equal(get.signal.aborted, true);
+    const next = await p.pick('1-electric.png'), screens = p.shown.length;
+    get.answer(file('health')); await settle(); await p.pass(14999);
+    assert.equal(p.sent().length, 0); assert.equal(p.shown.length, screens); assert.equal(next.signal.aborted, false); assert.equal(p.el('loading-error').hidden, true);
+    await p.pass(1); assert.equal(p.el('loading-msg').textContent, TOO_LONG); // its own 15 s, from its own start
+  }
+
+  // unchanged: a sample that is missing or refused is said at once, and a photo of the user's own has no download to wait for
+  let p = open(true); (await p.pick('2-health.png')).answer({ ok: false }); await settle();
+  assert.match(p.el('loading-msg').textContent, /^견본 파일을 불러오지 못했어요\. 다른 견본으로 해 주세요\./); assert.deepEqual(p.waits(), []);
+  p = open(true); p.app.analyze('photo'); await settle();
+  assert.deepEqual(p.waits(), [55000]); await p.pass(55000);
+  assert.match(p.el('loading-msg').textContent, /^시간이 너무 오래 걸려요\. 잠시 후 다시 해 주세요\. 다시 해 보기/);
+  assert.equal(C.failText({ kind: 'sample', timedOut: true }), '견본 파일을 받는 데 너무 오래 걸려요. 견본을 다시 골라 주세요.');
+}
+console.log('sample download time limit checks ok');

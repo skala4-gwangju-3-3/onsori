@@ -464,10 +464,11 @@ function goHome(said = '', voiced = false, focus = $('shoot')) {
 // a failure already put in the user's words (the rest are named in core.failText)
 const told = (msg, later = false) => Object.assign(new Error(msg), { told: true, later });
 const whenInFront = () => new Promise(seen); // resolves once the page is in front (at once when it is)
-// blob may be a promise (sample download), so the waiting screen shows on the tap itself.
+// blob may be a promise (sample download), so the waiting screen shows on the tap itself. The download gets SAMPLE_MAX_MS.
 // wait: how long the photo is held before it is sent (after an automatic shot, so "찍었어요" is heard first).
-// op: the job the photo already has, from the tap that asked for it (사진 찍기, the album); a sample or a retry begins its own.
+// op: the job the photo already has, from the tap that asked for it (사진 찍기, the album, a sample); a retry begins its own.
 // A photo never leaves while the page is not in front: it waits to be seen again. Read or failed, the job is over.
+const SAMPLE_MAX_MS = 15000; // a sample is under 100 KB: it arrives in this time even at 60 kbit/s
 async function analyze(blob, { wait = 0, sample = false, op = null } = {}) {
   Promise.resolve(blob).catch(() => {}); // a failed sample download is reported below, or dropped with its job
   const my = op ?? begin();
@@ -483,7 +484,11 @@ async function analyze(blob, { wait = 0, sample = false, op = null } = {}) {
       if (!(await job.wait(my, wait))) return;
     }
     tell('사진을 받았어요. 10초쯤 걸려요.', { tone: 'start' });
-    const b = await blob;
+    const late = new Promise((_, stop) => {
+      if (sample) timer = setTimeout(() => { timedOut = true; if (job.alive(my)) job.abort(); stop(new Error()); }, SAMPLE_MAX_MS);
+    });
+    const b = await Promise.race([blob, late]);
+    clearTimeout(timer);
     if (!job.alive(my)) return; // cancelled meanwhile: never adopt this photo for a later retry
     lastBlob = b;
     kind = 'read';
@@ -1171,10 +1176,11 @@ document.addEventListener('visibilitychange', () => {
 });
 document.querySelectorAll('[data-sample]').forEach((b) => b.addEventListener('click', () => {
   unlockSpeech();
-  analyze(fetch(`samples/${b.dataset.sample}`).then((r) => {
+  const my = begin(); // before the download, which ends with its job (취소, a new job, the time limit)
+  analyze(fetch(`samples/${b.dataset.sample}`, { signal: job.signal }).then((r) => {
     if (!r.ok) throw new Error(); // named by core.failText: a missing sample is not a lost connection
     return r.blob();
-  }), { sample: true });
+  }), { sample: true, op: my });
 }));
 
 // confirmation under the buttons, spoken too when auto-read is on. The day is counted first: its notice must not replace this line
