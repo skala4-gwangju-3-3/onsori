@@ -2273,3 +2273,214 @@ console.log('date run end, recipient label and job title checks ok');
   if (keptKey === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = keptKey;
 }
 console.log('second reading failure checks ok');
+
+// ---- a read-out cut off by the lock screen, taken up again on another day (#26). The app's own queue (tell, leftApp,
+// refreshToday, the return to the page) runs here with a fake voice and a fake day; the voice gets sentences, no sound ----
+{
+  const { readFileSync } = await import('node:fs');
+  const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  await import('../public/core.js'); const C = globalThis.onsoriCore;
+  const between = (from, to) => { const a = js.indexOf(from), b = js.indexOf(to, a); assert.ok(a >= 0 && b > a, from); return js.slice(a, b); };
+  const code = [
+    between('const later = [];', 'function unlockSpeech()'), between('let stamp = null;', 'setInterval(refreshToday'),
+    between('function leftApp()', "document.addEventListener('visibilitychange'"), between("document.addEventListener('visibilitychange'", "document.querySelectorAll('[data-sample]')"),
+  ].join('\n');
+  // opens a reading on `day` and reads it aloud; cut(at, back) locks the screen in sentence `at` and returns on the day `back`
+  const page = (reading, day, make = (d) => C.speech(d)) => {
+    let today = day, heard = [], visibility;
+    const document = { hidden: false, activeElement: { closest: () => null }, addEventListener: (_, run) => { visibility = run; } };
+    const speechSynthesis = { speak: (u) => heard.push(u), cancel: () => { heard = []; } };
+    const app = new Function('document', 'window', 'speechSynthesis', 'core', 'todaySeoul', 'reading', `
+      let scene = 0, rate = 1, koVoice = null, shown = 'result', busy = false, job = null, current = reading;
+      const navigator = {}, autoread = { checked: true }, $ = () => ({ hidden: true, focus() {} }), setTimeout = () => 0, clearTimeout = () => {};
+      const SpeechSynthesisUtterance = function (text) { this.text = text; };
+      const say = () => {}, announce = () => {}, clearLive = () => {}, draw = () => {}, fitBar = () => {}, signal = () => 0, resumeAudio = () => {};
+      ${code}
+      stamp = { read: reading, sent: todaySeoul(), at: todaySeoul(), day: todaySeoul() };
+      return { tell, current: () => current };`)(document, { speechSynthesis }, speechSynthesis, C, () => today, reading);
+    app.tell(() => make(app.current()));
+    const said = () => heard.map((u) => u.text);
+    return { said, cut(at, back) {
+      heard.slice(0, at + 1).forEach((u) => u.onstart?.()); // the last one has begun and not ended
+      document.hidden = true; visibility();
+      assert.deepEqual(said(), [], 'nothing is said while the page is away');
+      today = back; document.hidden = false; visibility();
+      return said();
+    } };
+  };
+  const DAY = '2027-03-10', NEXT = '2027-03-11', PASSED = '기한이 지났어요.';
+  const bill = {
+    status: 'ok', today: DAY, doc_type: '공과금 고지서', sender: '한빛전력공사(가상)', summary: '한빛전력공사에서 보낸 12월 전기요금 고지서예요.',
+    actions: ['2027년 3월 10일까지 전기요금 58,320원을 내세요.', '자동이체를 신청하면 다음 달부터 따로 내지 않아도 돼요.', '궁금한 점은 고객센터 1588-0000으로 문의하세요.'],
+    due: { date: DAY, certain: true, dday: 0, overdue: false }, amount: { value: 58320, certain: true }, phone: '1588-0000', how_to: null, disability_note: null,
+    scam: { level: 'low', signals: [], reasons: [] }, checks: [], verify: {},
+  };
+  const whole = page(bill, DAY).said(), late = page(C.recount(bill, NEXT), NEXT).said();
+  assert.equal(whole.length, 7); assert.ok(late.includes(PASSED));
+
+  // the deadline passed while the screen was locked: wherever it was cut, that is heard, once, and no request to pay is
+  for (let at = 0; at < whole.length; at++) {
+    const heard = page(bill, DAY).cut(at, NEXT);
+    assert.equal(heard.filter((s) => s === PASSED).length, 1, `cut in "${whole[at]}"`);
+    assert.ok(!heard.some((s) => /내세요|자동이체/.test(s)), `cut in "${whole[at]}"`);
+  }
+  // cut before the to-dos it goes on from the same sentence, cut in them it starts at their heading: the rest is not said over
+  for (let at = 0; at < whole.length; at++) assert.deepEqual(page(bill, DAY).cut(at, NEXT), late.slice(Math.min(at, late.indexOf('해야 할 일.'))), `cut in "${whole[at]}"`);
+  // cut again on the way, before the notice or after it: heard in what follows, and not said over on the same day
+  const twice = page(bill, DAY); twice.cut(6, NEXT);
+  assert.deepEqual(twice.cut(1, NEXT), late.slice(4)); assert.deepEqual(twice.cut(1, NEXT), late.slice(5));
+
+  // a longer summary and the note on disability support are gone the next day: what comes before the to-dos is counted back from them
+  const job = { ...bill, doc_type: '채용공고', summary: '가상복지재단에서 사무 보조 직원을 뽑아요. 근무지는 가상시예요.', disability_note: '장애인 우대예요. 가산점이 있어요.' };
+  const jobSaid = page(job, DAY).said(), dueAt = jobSaid.findIndex((s) => s.startsWith('마감은'));
+  assert.match(page(job, DAY).cut(dueAt, NEXT)[0], /^마감은 2027년 3월 10일, 기한이 1일 지났어요\.$/);
+  assert.match(page(job, DAY).cut(dueAt + 1, NEXT)[0], /^금액은/);
+  assert.equal(page(job, DAY).cut(1, NEXT)[0], page(C.recount(job, NEXT), NEXT).said()[0]);
+  // no to-dos at all before: the same, counted from the end
+  for (const at of [0, 1, 2]) assert.deepEqual(page({ ...bill, actions: [] }, DAY).cut(at, NEXT), late.slice(at));
+
+  // unchanged: on from the sentence it was cut in on the same day, on a new day before the deadline, and once it had already passed
+  const early = { ...bill, due: { ...bill.due, date: '2027-03-20', dday: 10 } }, over = C.recount(bill, NEXT);
+  for (let at = 0; at < whole.length; at++) {
+    assert.deepEqual(page(bill, DAY).cut(at, DAY), whole.slice(at));
+    assert.deepEqual(page(early, DAY).cut(at, NEXT), page(C.recount(early, NEXT), NEXT).said().slice(at));
+    assert.deepEqual(page(over, NEXT).cut(at, '2027-03-12'), page(C.recount(bill, '2027-03-12'), '2027-03-12').said().slice(at));
+  }
+  // the digits read slowly name no day count: on from the same one
+  const slow = page(bill, DAY, (d) => C.digits(d)).said();
+  assert.deepEqual(page(bill, DAY, (d) => C.digits(d)).cut(1, NEXT), slow.slice(1));
+  // a scam warning starts over, whatever the day
+  for (const level of ['high', 'medium']) {
+    const scam = { ...bill, scam: { level, signals: ['money_request'], reasons: [] } }, warning = page(scam, DAY).said();
+    for (const back of [DAY, NEXT]) assert.deepEqual(page(scam, DAY).cut(3, back), warning, `${level} ${back}`);
+  }
+}
+console.log('read-out resumed on another day checks ok');
+
+// ---- 일정 등록 once every alarm in the file has passed (#29). The button's own code and ics() run here at fixed times ----
+{
+  const { readFileSync } = await import('node:fs');
+  const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  await import('../public/core.js'); const C = globalThis.onsoriCore;
+  const between = (from, to) => { const a = js.indexOf(from), b = js.indexOf(to, a); assert.ok(a >= 0 && b > a, from); return js.slice(a, b); };
+  const code = [between('function ics(d)', '\n// RFC 5545 text'), between('const esc = ', '\n// RFC 5545 folding'), between('function fold(line)', '\n}\n') + '\n}',
+    between('const confirmMsg = ', '\n'), between("$('b-ics').addEventListener('click'", '\nlet copyTaps')].join('\n');
+  // presses the button at `now` (Korean time) for a paper due on `due`
+  const press = (now, due, hidden = false) => {
+    const at = Date.parse(`${now}:00+09:00`), files = [], said = { screen: [], voice: [] };
+    class Clock extends Date { constructor(...a) { super(...(a.length ? a : [at])); } static now() { return at; } }
+    let click;
+    new Function('Date', 'document', 'URL', 'Blob', 'core', '$', 'said', 'current', `
+      const SERVICE_NAME = '온소리', refreshToday = () => {}, setTimeout = () => {}, say = (m) => said.screen.push(m), tell = (m) => said.voice.push(m.voice);
+      ${code}`)(Clock, { createElement: () => ({ click() { files.push(this); } }) }, { createObjectURL: (b) => b.text, revokeObjectURL() {} },
+      class { constructor(parts) { this.text = parts.join(''); } }, C, () => ({ hidden, addEventListener: (_, run) => { click = run; } }), said,
+      { doc_type: '채용공고', sender: '가상복지재단', summary: '직원을 뽑아요.', actions: ['지원서를 내세요.'], due: { date: due, certain: true } });
+    click();
+    const text = files[0]?.href || '', start = text.match(/DTSTART:(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z/)?.slice(1).map(Number);
+    const left = start && [...text.matchAll(/TRIGGER:-P(\d+)D/g)].map(([, n]) => Date.UTC(start[0], start[1] - 1, ...start.slice(2)) - n * 86400000).filter((t) => t > at).length;
+    return { files, text, said, left };
+  };
+  const HOW = '일정 파일을 만들었어요. 파일을 열어 캘린더에 추가해야 알림이 와요.', PASSED = '일정 파일을 만들었어요. 알림 시각은 모두 지났어요.';
+  const DUE = '2026-12-31';
+  // [saved at, alarms still ahead in the file, what is shown and spoken]
+  for (const [now, left, msg] of [['2026-12-28T08:59', 2, HOW], ['2026-12-28T09:00', 1, HOW], ['2026-12-30T08:59', 1, HOW],
+    ['2026-12-30T09:00', 0, PASSED], ['2026-12-30T12:00', 0, PASSED], ['2026-12-31T00:00', 0, PASSED], ['2026-12-31T23:59', 0, PASSED]]) {
+    const r = press(now, DUE);
+    assert.equal(r.left, left, now); // counted from the file itself, so the words cannot drift from its alarms
+    assert.deepEqual(r.said, { screen: [msg], voice: [msg] }, now);
+    // the entry is saved all the same: 09:00 Korean time on the due date, three days and one day before
+    assert.equal(r.files.length, 1, now); assert.equal(r.files[0].download, 'reminder.ics');
+    assert.match(r.text, /\r\nDTSTART:20261231T000000Z\r\n/); assert.deepEqual(r.text.match(/TRIGGER:\S+/g), ['TRIGGER:-P3D', 'TRIGGER:-P1D']);
+  }
+  // over the end of a month and of a year
+  assert.deepEqual(press('2027-02-28T08:59', '2027-03-01').said.voice, [HOW]); assert.deepEqual(press('2027-02-28T09:00', '2027-03-01').said.voice, [PASSED]);
+  assert.deepEqual(press('2026-12-31T08:59', '2027-01-01').said.voice, [HOW]); assert.deepEqual(press('2026-12-31T09:00', '2027-01-01').said.voice, [PASSED]);
+  // the button has just gone (the deadline passed): no file and no words
+  const gone = press('2027-01-01T00:00', DUE, true);
+  assert.equal(gone.files.length, 0); assert.deepEqual(gone.said, { screen: [], voice: [] });
+}
+console.log('calendar alarms already passed checks ok');
+
+// ---- a sample whose download does not end (#30). The sample button, analyze and the job run here with fake requests and a fake clock ----
+{
+  const { readFileSync } = await import('node:fs');
+  const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  await import('../public/core.js'); const C = globalThis.onsoriCore;
+  const between = (from, to) => { const a = js.indexOf(from), b = js.indexOf(to, a); assert.ok(a >= 0 && b > a, from); return js.slice(a, b); };
+  const code = [between('const job = core && core.jobs();', '\n// Android back'), between('function loadingError(', '\n// Nothing of a paper'),
+    between('const told = ', "$('b-cancel').addEventListener"), between("document.querySelectorAll('[data-sample]').forEach", '\n// confirmation under')].join('\n');
+  const settle = () => new Promise((done) => { setImmediate(done); });
+  // obeys: the request ends when its signal is aborted, as a browser's does; else it goes on and may still answer later
+  const open = (obeys) => {
+    let now = 0, id = 0;
+    const timers = new Map(), els = {}, requests = [], shown = [], drawn = [], press = {};
+    const el = (name) => (els[name] ??= { hidden: true, textContent: '', dataset: {}, focus() {}, removeAttribute() {} });
+    const buttons = ['1-electric.png', '2-health.png'].map((sample) => ({ dataset: { sample }, addEventListener: (_, run) => { press[sample] = run; } }));
+    const fetch = (url, { method = 'GET', signal } = {}) => new Promise((answer, fail) => {
+      requests.push({ url, method, signal, answer, fail });
+      if (obeys) signal?.addEventListener('abort', () => fail(new DOMException('aborted', 'AbortError')));
+    });
+    const app = new Function('core', 'document', '$', 'fetch', 'setTimeout', 'clearTimeout', 'shown', 'drawn', `
+      let busy = false; const TITLES = {}, navigator = { onLine: true }, wake = () => {}, unlockSpeech = () => {}, tell = () => {}, closeCamera = () => {}, clearInterval = () => {};
+      const show = (name) => { shown.push(name); }, showLoading = () => { show('loading'); $('loading-error').hidden = true; }, wipe = () => { lastBlob = null; $('loading-msg').textContent = ''; };
+      const toJpeg = async (b) => ({ dataUrl: 'data:' + b, base64: b }), seen = (run) => run(), todaySeoul = () => '2026-12-30', render = (d) => { drawn.push(d.summary); };
+      ${code}
+      return { analyze, cancel: end, busy: () => busy };`)(C, { querySelectorAll: () => buttons }, el, fetch,
+      (run, ms) => { timers.set(++id, { run, at: now + ms }); return id; }, (n) => { timers.delete(n); }, shown, drawn);
+    return {
+      app, requests, shown, drawn, el,
+      waits: () => [...timers.values()].map((t) => t.at - now),
+      sent: () => requests.filter((r) => r.method === 'POST'),
+      async pick(sample) { press[sample](); await settle(); return requests.at(-1); },
+      async pass(ms) { now += ms; for (const [n, t] of [...timers]) if (t.at <= now) { timers.delete(n); t.run(); } await settle(); },
+    };
+  };
+  const file = (name) => ({ ok: true, blob: async () => name }), READING = { summary: '읽었어요.', actions: [], due: {}, amount: {}, scam: {} };
+  const TOO_LONG = '견본 파일을 받는 데 너무 오래 걸려요. 견본을 다시 골라 주세요. 처음으로 버튼을 눌러 돌아가 주세요.';
+
+  for (const obeys of [true, false]) {
+    // a download that arrives in time: read as before, under the reading's own 55 s
+    let p = open(obeys), get = await p.pick('2-health.png');
+    assert.equal(get.url, 'samples/2-health.png'); assert.deepEqual(p.waits(), [15000]);
+    await p.pass(14999); assert.equal(p.el('loading-error').hidden, true); assert.equal(p.sent().length, 0);
+    get.answer(file('health')); await settle();
+    assert.equal(p.sent().length, 1); assert.match(JSON.stringify(p.sent()[0].url), /\/api\/analyze/); assert.deepEqual(p.waits(), [55000]);
+    await p.pass(20000); assert.equal(p.sent()[0].signal.aborted, false, 'the limit on the download is over once the file is here');
+    p.sent()[0].answer({ ok: true, status: 200, json: async () => READING }); await settle();
+    assert.deepEqual(p.drawn, ['읽었어요.']); assert.deepEqual(p.waits(), []); assert.equal(p.app.busy(), false);
+
+    // no answer, and an answer whose file never ends: at 15 s the download is stopped and the user is asked to choose again
+    for (const half of [false, true]) {
+      p = open(obeys); get = await p.pick('2-health.png');
+      let finish; if (half) { get.answer({ ok: true, blob: () => new Promise((done, stop) => { finish = done; if (obeys) get.signal.addEventListener('abort', () => stop(new Error())); }) }); await settle(); }
+      await p.pass(15000);
+      assert.equal(get.signal.aborted, true); assert.equal(p.el('loading-error').hidden, false); assert.equal(p.el('loading-msg').textContent, TOO_LONG);
+      assert.equal(p.el('b-retry').hidden, true); assert.equal(p.app.busy(), false); assert.deepEqual(p.waits(), []);
+      // another sample is chosen, and then the first file comes: it is not read and the new job goes on as it was
+      const next = await p.pick('1-electric.png'), screens = p.shown.length;
+      if (half) finish('health'); else get.answer(file('health'));
+      await settle();
+      assert.equal(p.sent().length, 0); assert.equal(p.shown.length, screens); assert.equal(p.el('loading-error').hidden, true); assert.equal(next.signal.aborted, false);
+      next.answer(file('electric')); await settle();
+      assert.equal(p.sent().length, 1); assert.match(p.requests.at(-1).url, /analyze/);
+    }
+
+    // cancelled by hand: the download is stopped, and neither its file nor its time limit reaches the next job
+    p = open(obeys); get = await p.pick('2-health.png');
+    await p.pass(10000); p.app.cancel(); await settle();
+    assert.equal(get.signal.aborted, true);
+    const next = await p.pick('1-electric.png'), screens = p.shown.length;
+    get.answer(file('health')); await settle(); await p.pass(14999);
+    assert.equal(p.sent().length, 0); assert.equal(p.shown.length, screens); assert.equal(next.signal.aborted, false); assert.equal(p.el('loading-error').hidden, true);
+    await p.pass(1); assert.equal(p.el('loading-msg').textContent, TOO_LONG); // its own 15 s, from its own start
+  }
+
+  // unchanged: a sample that is missing or refused is said at once, and a photo of the user's own has no download to wait for
+  let p = open(true); (await p.pick('2-health.png')).answer({ ok: false }); await settle();
+  assert.match(p.el('loading-msg').textContent, /^견본 파일을 불러오지 못했어요\. 다른 견본으로 해 주세요\./); assert.deepEqual(p.waits(), []);
+  p = open(true); p.app.analyze('photo'); await settle();
+  assert.deepEqual(p.waits(), [55000]); await p.pass(55000);
+  assert.match(p.el('loading-msg').textContent, /^시간이 너무 오래 걸려요\. 잠시 후 다시 해 주세요\. 다시 해 보기/);
+  assert.equal(C.failText({ kind: 'sample', timedOut: true }), '견본 파일을 받는 데 너무 오래 걸려요. 견본을 다시 골라 주세요.');
+}
+console.log('sample download time limit checks ok');

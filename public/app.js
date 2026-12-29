@@ -199,6 +199,7 @@ function tell(make, { tone = '', pause = 0, slower = 0, always = false } = {}) {
     return typeof made === 'string' ? { voice: made, sr: made } : made;
   };
   const toReader = () => { if (words().sr) announce(() => words().sr); }; // made again at the moment they are written
+  let said = []; // the sentences as last handed to the voice
   const speak = (from = 0) => seen(() => { // from: the sentence to go on from after a lock screen cut it off
     if (mine !== turn) return;
     if (!(always || autoread.checked) || !('speechSynthesis' in window)) { toReader(); return; }
@@ -206,7 +207,9 @@ function tell(make, { tone = '', pause = 0, slower = 0, always = false } = {}) {
     unheard = speak;
     // one utterance per sentence, queued in order: desktop Chrome cuts a long one off after about 15 s
     const parts = words().voice.replace(/([가-힣][.!?])\s+/g, '$1\n').split('\n');
-    const first = from < parts.length ? from : 0, me = { speak, at: first };
+    const at = from && core.resumeIn(said, parts, from); // the day may have changed since
+    const first = at < parts.length ? at : 0, me = { speak, at: first };
+    said = parts;
     saying = me;
     wake();
     // a voice that never reports its end must not keep the screen on for good: the slowest these lines could take
@@ -461,10 +464,11 @@ function goHome(said = '', voiced = false, focus = $('shoot')) {
 // a failure already put in the user's words (the rest are named in core.failText)
 const told = (msg, later = false) => Object.assign(new Error(msg), { told: true, later });
 const whenInFront = () => new Promise(seen); // resolves once the page is in front (at once when it is)
-// blob may be a promise (sample download), so the waiting screen shows on the tap itself.
+// blob may be a promise (sample download), so the waiting screen shows on the tap itself. The download gets SAMPLE_MAX_MS.
 // wait: how long the photo is held before it is sent (after an automatic shot, so "찍었어요" is heard first).
-// op: the job the photo already has, from the tap that asked for it (사진 찍기, the album); a sample or a retry begins its own.
+// op: the job the photo already has, from the tap that asked for it (사진 찍기, the album, a sample); a retry begins its own.
 // A photo never leaves while the page is not in front: it waits to be seen again. Read or failed, the job is over.
+const SAMPLE_MAX_MS = 15000; // a sample is under 100 KB: it arrives in this time even at 60 kbit/s
 async function analyze(blob, { wait = 0, sample = false, op = null } = {}) {
   Promise.resolve(blob).catch(() => {}); // a failed sample download is reported below, or dropped with its job
   const my = op ?? begin();
@@ -480,7 +484,11 @@ async function analyze(blob, { wait = 0, sample = false, op = null } = {}) {
       if (!(await job.wait(my, wait))) return;
     }
     tell('사진을 받았어요. 10초쯤 걸려요.', { tone: 'start' });
-    const b = await blob;
+    const late = new Promise((_, stop) => {
+      if (sample) timer = setTimeout(() => { timedOut = true; stop(new Error()); }, SAMPLE_MAX_MS); // the download stops with the job, below (end)
+    });
+    const b = await Promise.race([blob, late]);
+    clearTimeout(timer);
     if (!job.alive(my)) return; // cancelled meanwhile: never adopt this photo for a later retry
     lastBlob = b;
     kind = 'read';
@@ -1168,10 +1176,11 @@ document.addEventListener('visibilitychange', () => {
 });
 document.querySelectorAll('[data-sample]').forEach((b) => b.addEventListener('click', () => {
   unlockSpeech();
-  analyze(fetch(`samples/${b.dataset.sample}`).then((r) => {
+  const my = begin(); // before the download, which ends with its job (취소, a new job, the time limit)
+  analyze(fetch(`samples/${b.dataset.sample}`, { signal: job.signal }).then((r) => {
     if (!r.ok) throw new Error(); // named by core.failText: a missing sample is not a lost connection
     return r.blob();
-  }), { sample: true });
+  }), { sample: true, op: my });
 }));
 
 // confirmation under the buttons, spoken too when auto-read is on. The day is counted first: its notice must not replace this line
@@ -1189,7 +1198,7 @@ $('b-ics').addEventListener('click', () => {
   });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  confirmMsg('일정 파일을 만들었어요. 파일을 열어 캘린더에 추가해야 알림이 와요.');
+  confirmMsg(`일정 파일을 만들었어요. ${core.alarmLeft(current.due.date, Date.now()) ? '파일을 열어 캘린더에 추가해야 알림이 와요.' : '알림 시각은 모두 지났어요.'}`);
 });
 let copyTaps = 0; // taps on 복사: only the answer to the last one is shown
 $('b-copy').addEventListener('click', async () => {
