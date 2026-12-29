@@ -6,6 +6,7 @@
 #          NOTIFY=down|up|test|none, STATUS, FAILS, BEFORE(실행 전 상태), FIRST_FAIL(처음 실패 epoch 초), END_EPOCH(복구 시각)를 OUT_FILE에 쓴다.
 # finish : 알림 단계 뒤에 SEND_RESULT=sent|failed|nosecret|none|skip으로 미전송 표시를 정리하고(failed·skip이면 남김) CHANGED를 OUT_FILE에 쓴다.
 # message: NOTIFY와 확인 결과로 디스코드 알림 본문을 출력한다. 수동 실행(TEST_RUN=true 또는 FORCE_NOTIFY=true)이면 장애·복구 제목에 [테스트]를 붙인다.
+# judge  : 점검 결과 파일(CHECK_ENV)에 RESULT=ok|fail이 있으면 decide를 돌려 결과를 OUT_FILE에 쓰고, 없으면 경고만 남기고 건너뛴다.
 # send   : message를 ALERT_WEBHOOK_URL로 보내고 결과(sent|failed|nosecret|none|skip)를 한 줄로 출력한다. 응답 코드가 2xx일 때만 sent다.
 set -uo pipefail
 
@@ -16,9 +17,14 @@ NOW_EPOCH="${NOW_EPOCH:-$(date +%s)}"
 # curl 한 번. "상태코드 curl종료코드"를 출력한다. 접속 실패는 상태 코드 000.
 fetch() {
   local code rc=0
-  code="$(curl -s -o /dev/null -D "$2" -w '%{http_code}' --max-time 15 "$1" 2>/dev/null)" || rc=$?
+  code="$(curl -s -o /dev/null -D "$2" -w '%{http_code}' --max-time "${CURL_MAX_TIME:-15}" "$1" 2>/dev/null)" || rc=$?
+  # 헤더 뒤 본문이 끊기거나 시간 초과로 curl이 실패하면 상태 코드가 200·405로 남아도 정상으로 보지 않는다.
+  if [ "$rc" -ne 0 ]; then code=000; fi
   echo "${code:-000} $rc"
 }
+
+# curl 종료값으로 실패 종류 문구를 정한다. 28은 시간 초과, 그 밖은 연결 실패(응답이 중간에 끊긴 경우 포함).
+conn_text() { if [ "$1" = "28" ]; then echo '연결 시간 초과'; else echo '연결 실패'; fi; }
 
 # 확인 한 번. 결과 문구를 HOME_TEXT, API_TEXT에 담고 둘 다 정상이면 0.
 check_once() {
@@ -26,7 +32,8 @@ check_once() {
   hdr="$(mktemp)"
   read -r code rc < <(fetch "$base/" "$hdr")
   if [ "$code" = "000" ]; then
-    HOME_TEXT="$([ "$rc" = "28" ] && echo '연결 시간 초과' || echo '연결 실패')"; ok=1
+    HOME_TEXT="$(conn_text "$rc")"; ok=1
+    echo "확인 중 첫 화면: curl 종료값 $rc, $HOME_TEXT" >&2
   elif [ "$code" != "200" ]; then
     HOME_TEXT="실패 ($code)"; ok=1
   elif ! grep -qi '^content-security-policy:' "$hdr"; then
@@ -38,7 +45,8 @@ check_once() {
   if [ "$code" = "405" ]; then
     API_TEXT="정상 (405)"
   elif [ "$code" = "000" ]; then
-    API_TEXT="$([ "$rc" = "28" ] && echo '연결 시간 초과' || echo '연결 실패')"; ok=1
+    API_TEXT="$(conn_text "$rc")"; ok=1
+    echo "확인 중 서버 함수: curl 종료값 $rc, $API_TEXT" >&2
   else
     API_TEXT="실패 ($code, 기대값 405)"; ok=1
   fi
@@ -163,6 +171,24 @@ cmd_message() {
   esac
 }
 
+# 점검 결과 파일(CHECK_ENV)에 RESULT=ok|fail이 있을 때만 판정한다. 없으면(점검이 끝나지 않음) 경고만 남기고
+# 아무것도 쓰지 않아 기존 상태와 미전송 기록을 그대로 둔다. 있으면 점검 결과와 판정 결과를 OUT_FILE에 이어 쓴다.
+cmd_judge() {
+  local env="${CHECK_ENV:-}" result tmp
+  result="$(sed -n 's/^RESULT=\(ok\|fail\)$/\1/p' "$env" 2>/dev/null | tail -n 1)"
+  if [ -z "$result" ]; then
+    echo "::warning::점검이 끝나지 않아(RESULT 없음) 판정을 건너뜁니다. 기존 상태와 미전송 기록은 그대로 둡니다." >&2
+    return 0
+  fi
+  tmp="$(mktemp)"
+  RESULT="$result" OUT_FILE="$tmp" cmd_decide
+  cat "$env" >>"$OUT_FILE"
+  grep -q '^HOME_TEXT=' "$env" || echo 'HOME_TEXT=확인하지 못함' >>"$OUT_FILE"
+  grep -q '^API_TEXT=' "$env" || echo 'API_TEXT=확인하지 못함' >>"$OUT_FILE"
+  cat "$tmp" >>"$OUT_FILE"
+  rm -f "$tmp"
+}
+
 cmd_send() {
   local msg payload code
   if [ -z "${NOTIFY:-}" ]; then echo skip; return 0; fi
@@ -195,5 +221,6 @@ case "${1:-}" in
   finish) cmd_finish ;;
   message) cmd_message ;;
   send) cmd_send ;;
-  *) echo "usage: uptime.sh check|decide|finish|message|send" >&2; exit 2 ;;
+  judge) cmd_judge ;;
+  *) echo "usage: uptime.sh check|decide|judge|finish|message|send" >&2; exit 2 ;;
 esac

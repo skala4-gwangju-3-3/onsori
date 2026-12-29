@@ -54,18 +54,12 @@ jobs:
         id: decide
         if: always()
         run: |
-          # 확인 단계가 결과를 남기지 못하고 끝나면 실패로 본다.
-          touch "$RUNNER_TEMP/check.env"
-          grep -q '^RESULT=' "$RUNNER_TEMP/check.env" || echo 'RESULT=fail' >>"$RUNNER_TEMP/check.env"
-          grep -q '^HOME_TEXT=' "$RUNNER_TEMP/check.env" || echo 'HOME_TEXT=확인하지 못함' >>"$RUNNER_TEMP/check.env"
-          grep -q '^API_TEXT=' "$RUNNER_TEMP/check.env" || echo 'API_TEXT=확인하지 못함' >>"$RUNNER_TEMP/check.env"
-          RESULT="$(sed -n 's/^RESULT=//p' "$RUNNER_TEMP/check.env" | tail -n 1)" \
-          OUT_FILE="$RUNNER_TEMP/decide.env" .github/scripts/uptime.sh decide
-          cat "$RUNNER_TEMP/check.env" "$RUNNER_TEMP/decide.env" >>"$GITHUB_OUTPUT"
+          # 점검이 끝나지 않아 RESULT=ok|fail이 없으면 경고만 남기고 판정하지 않는다(상태·미전송 기록 보존).
+          CHECK_ENV="$RUNNER_TEMP/check.env" OUT_FILE="$GITHUB_OUTPUT" .github/scripts/uptime.sh judge
 
       - name: 디스코드 알림과 미전송 정리
         id: notify
-        if: always()
+        if: always() && steps.decide.outputs.NOTIFY != ''
         env:
           ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
           NOTIFY: ${{ steps.decide.outputs.NOTIFY }}

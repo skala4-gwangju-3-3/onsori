@@ -174,5 +174,67 @@ else
   expect "node가 있어야 가짜 웹훅 검사를 할 수 있음" "없음" "있음"
 fi
 
+# 12. 응답이 끊기거나 늦으면 정상으로 보지 않는다(로컬 서버, 실제 디스코드 전송 없음)
+#     /ok: 정상. /cut-home: 첫 화면 200+CSP+Content-Length 64 뒤 3바이트만 보내고 끊김. /cut-api: API 405 본문이 끊김.
+#     /slow-home: 첫 화면 200+CSP 헤더 뒤 본문이 멈춤(시간 초과). 시간 제한은 CURL_MAX_TIME으로 줄여 돌린다.
+if command -v node >/dev/null 2>&1; then
+  node -e '
+    const http = require("http"), fs = require("fs");
+    const csp = { "content-security-policy": "default-src \u0027self\u0027" };
+    const partial = (res, code, hang) => {
+      res.writeHead(code, { ...csp, "content-length": 64 }); res.write("abc");
+      if (!hang) setTimeout(() => res.socket.destroy(), 50);
+    };
+    http.createServer((req, res) => {
+      const [, kind, ...rest] = req.url.split("/"); const api = rest[0] === "api";
+      if (kind === "cut-home" && !api) return partial(res, 200, false);
+      if (kind === "slow-home" && !api) return partial(res, 200, true);
+      if (kind === "cut-api" && api) return partial(res, 405, false);
+      res.writeHead(api ? 405 : 200, csp); res.end("ok");
+    }).listen(0, "127.0.0.1", function () { fs.writeFileSync(process.argv[1], String(this.address().port)); });
+  ' "$work/srv.port" &
+  srv_pid=$!
+  trap 'kill "$hook_pid" "$srv_pid" 2>/dev/null; rm -rf "$work"' EXIT
+  for _ in $(seq 1 50); do [ -s "$work/srv.port" ] && break; sleep 0.1; done
+  srv="http://127.0.0.1:$(cat "$work/srv.port" 2>/dev/null)"
+  chk() { # <경로> → RESULT·HOME_TEXT·API_TEXT를 CK_*에 담고 stderr 로그를 CK_LOG에 담는다
+    local o="$work/ck.env"; : >"$o"
+    CK_LOG="$(BASE_URL="$srv/$1" OUT_FILE="$o" RETRY_WAIT=0 CURL_MAX_TIME=1 "$script" check 2>&1 >/dev/null)"
+    CK_RESULT="$(sed -n 's/^RESULT=//p' "$o")"; CK_HOME="$(sed -n 's/^HOME_TEXT=//p' "$o")"; CK_API="$(sed -n 's/^API_TEXT=//p' "$o")"
+  }
+  chk ok; expect "대조: 정상 응답은 정상" "$CK_RESULT $CK_HOME $CK_API" "ok 정상 (200) 정상 (405)"
+  # 정상 → 장애(down 상태)에서 시작해 끊긴 응답이 복구 알림을 만들지 않는지 본다
+  for c in cut-home cut-api slow-home; do
+    d="cut-$c"; run $d fail; run $d fail
+    chk $c
+    expect "$c: 점검 결과는 실패(재시도 포함)" "$CK_RESULT" "fail"
+    run $d "$CK_RESULT"
+    expect "$c: 끊긴 응답은 복구 알림 없음" "$NOTIFY" "none"
+    expect "$c: 장애 상태 유지" "${STATE%% *}" "down"
+  done
+  chk cut-home; expect "첫 화면 본문이 끊기면 연결 실패, 로그에 종료값 18" "$CK_HOME|$(echo "$CK_LOG" | grep -c '첫 화면: curl 종료값 18')" "연결 실패|2"
+  chk cut-api; expect "API 405 본문이 끊기면 연결 실패(첫 화면은 정상)" "$CK_API|$CK_HOME" "연결 실패|정상 (200)"
+  chk slow-home; expect "첫 화면 시간 초과는 연결 시간 초과, 로그에 종료값 28" "$CK_HOME|$(echo "$CK_LOG" | grep -c '첫 화면: curl 종료값 28')" "연결 시간 초과|2"
+  kill "$srv_pid" 2>/dev/null
+else
+  expect "node가 있어야 끊긴 응답 검사를 할 수 있음" "없음" "있음"
+fi
+
+# 13. 점검이 끝나지 않으면(check.env 없음 또는 RESULT 없음) 판정하지 않고 상태·미전송 기록을 보존한다
+run k fail
+before_state="$(cat "$work/k/state")"
+: >"$work/judge.out"
+CHECK_ENV="$work/없는파일.env" STATE_DIR="$work/k" OUT_FILE="$work/judge.out" NOW_EPOCH=2000 "$script" judge 2>/dev/null
+expect "check.env 없음 → 출력 없음(NOTIFY 비어 있음)" "$(wc -c <"$work/judge.out" | tr -d ' ')" "0"
+expect "check.env 없음 → 직전 실패 1회 상태 보존" "$(cat "$work/k/state")" "$before_state"
+printf 'HOME_TEXT=정상 (200)\\n' >"$work/partial.env"
+CHECK_ENV="$work/partial.env" STATE_DIR="$work/k" OUT_FILE="$work/judge.out" NOW_EPOCH=2000 "$script" judge 2>/dev/null
+expect "RESULT 없음 → 판정하지 않고 상태 보존" "$(wc -c <"$work/judge.out" | tr -d ' '):$(cat "$work/k/state")" "0:$before_state"
+printf 'RESULT=fail\nHOME_TEXT=연결 실패\nAPI_TEXT=정상 (405)\n' >"$work/done.env"
+CHECK_ENV="$work/done.env" STATE_DIR="$work/k" OUT_FILE="$work/judge.out" NOW_EPOCH=2000 "$script" judge 2>/dev/null
+expect "실제로 끊겨 RESULT=fail이면 지금처럼 집계(두 번째 실패 → 장애 알림)" "$(sed -n 's/^NOTIFY=//p' "$work/judge.out")" "down"
+expect "워크플로 알림 단계는 NOTIFY가 비면 건너뜀" "$(grep -c "if: always() && steps.decide.outputs.NOTIFY != ''" "$workflow")" "1"
+expect "워크플로 판정 단계는 judge를 씀" "$(grep -c 'uptime.sh judge' "$workflow")" "1"
+
 printf '| 사례 | 기대 | 실제 | 결과 |\n|---|---|---|---|\n%s\n통과 %s, 실패 %s\n' "$log" "$pass" "$fail"
 [ "$fail" -eq 0 ]
