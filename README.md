@@ -293,7 +293,7 @@ python3 samples-src/kpi_run.py <base_url> <kpi_images_dir> <out_json> [커밋]  
 **지난 측정과 비교** (Python 3만 필요, 네트워크와 AI를 쓰지 않아 비용 없음). 측정 결과를 SQLite 파일 하나에 쌓고, 맞았다가 틀린 서류·놓친 사기·잘못 울린 경고·걸린 시간을 표로 보여 줍니다. 가상 견본 결과만 넣습니다. 표 구조와 맞고 틀림의 기준은 [측정 결과 DB](docs/KPI_DB.md)에 적었습니다.
 
 ```bash
-python3 samples-src/kpi_db.py add kpi.db <truth.json> <kpi.json>   # 결과 넣기(같은 파일은 한 번만)
+python3 samples-src/kpi_db.py add kpi.db <truth.json> <kpi.json>   # 결과 넣기(같은 파일은 한 번만, 정답 파일이 다르면 멈춤)
 python3 samples-src/kpi_db.py compare kpi.db                       # 가장 최근 두 번 비교
 python3 test/kpi/kpi_db_check.py                                   # 이 도구의 검사
 ```

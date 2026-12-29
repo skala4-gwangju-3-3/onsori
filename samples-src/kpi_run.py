@@ -4,6 +4,7 @@ import base64, io, json, statistics, sys, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from PIL import Image
+from kpi_db import truth_id
 base, idir, out = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
 truth = json.loads((idir / "truth.json").read_text())
 runs = idir.parent / idir.name.replace("images", "runs"); runs.mkdir(exist_ok=True)
@@ -29,7 +30,8 @@ confident_wrong, shown_total = [], 0
 for name, code, d, sec in results:
     t = truth[name]; lat.append(sec)
     row = {"image": name, "kind": t["kind"], "http": code, "latency_s": round(sec, 2), "status": d.get("status"),
-           "scam": (d.get("scam") or {}).get("level"), "amount_shown": None, "due_shown": None}
+           "scam": (d.get("scam") or {}).get("level"), "amount_shown": None, "due_shown": None,
+           "truth_id": truth_id(t)}  # which answer this paper was held to, so kpi_db.py can tell a wrong truth.json
     if code == 200 and t["kind"] != "scam":
         shown = {"amount": d["amount"]["value"] if d["amount"]["certain"] else None,
                  "due": d["due"]["date"] if d["due"]["certain"] else None}

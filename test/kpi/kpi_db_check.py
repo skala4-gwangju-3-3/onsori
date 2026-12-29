@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""samples-src/kpi_db.py 검사. 네트워크와 AI를 쓰지 않고, 설치할 패키지도 없다.
+"""samples-src/kpi_db.py 검사. AI를 쓰지 않고 이 컴퓨터 밖으로 나가지 않으며, 설치할 패키지도 없다.
 실행:  python3 test/kpi/kpi_db_check.py     통과하면 끝 코드 0"""
-import contextlib, io, json, sqlite3, sys, tempfile
+import base64, contextlib, hashlib, io, json, os, sqlite3, subprocess, sys, tempfile, threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -21,10 +22,16 @@ TRUTH = {
 }
 
 
+def truth_id(t):
+    """kpi_run.py가 서류마다 남기는 정답의 식별값"""
+    return hashlib.sha256(json.dumps([t["kind"], t.get("amount"), t.get("due")]).encode()).hexdigest()[:16]
+
+
 def right(name):
     """그 서류를 맞게 읽었을 때 kpi_run.py가 남기는 줄"""
     t = TRUTH[name]
-    row = {"image": name, "kind": t["kind"], "http": 200, "latency_s": 5.0, "status": "ok", "scam": "low", "amount_shown": None, "due_shown": None}
+    row = {"image": name, "kind": t["kind"], "http": 200, "latency_s": 5.0, "status": "ok", "scam": "low", "amount_shown": None, "due_shown": None,
+           "truth_id": truth_id(t)}
     if t["kind"] == "clear": row.update(amount_shown=t["amount"], due_shown=t["due"])
     if t["kind"] == "degraded": row["status"] = "retake"
     if t["kind"] == "scam": row["scam"] = "high"
@@ -37,6 +44,11 @@ def kpi(run_at, changes=None, names=TRUTH):
     correct = sum(r[f + "_shown"] == TRUTH[r["image"]][f] for r in rows if r["kind"] == "clear" and r["http"] == 200 for f in ("amount", "due"))
     return {"run_at": run_at, "endpoint": "https://preview.example", "model": "claude-sonnet-5-5", "note": "가상 견본",
             "field_accuracy_clear": {"correct": correct}, "rows": rows}
+
+
+def older(data):
+    """식별값을 남기지 않던 예전 kpi_run.py의 결과"""
+    return {**data, "rows": [{k: v for k, v in r.items() if k != "truth_id"} for r in data["rows"]]}
 
 
 @contextlib.contextmanager
@@ -113,10 +125,125 @@ print("kpi db import ok")
 with workspace() as (d, run, add, rows):
     for bad in ({k: v for k, v in TRUTH.items() if k != "c02"}, {**TRUTH, "c02": {"kind": "scam"}}, {**TRUTH, "c02": {**TRUTH["c02"], "amount": 99999}}):
         (d / "bad.json").write_text(json.dumps(bad), encoding="utf-8")
-        code, _, err = add("a.json", kpi("2026-12-14 10:00:00 KST"), truth="bad.json")
-        assert code != 0 and "truth.json" in err, err
+        for data in (kpi("2026-12-14 10:00:00 KST"), older(kpi("2026-12-14 10:00:00 KST"))):
+            code, _, err = add("a.json", data, truth="bad.json")
+            assert code != 0 and "truth.json" in err, err
         assert rows("SELECT (SELECT count(*) FROM runs) + (SELECT count(*) FROM documents) + (SELECT count(*) FROM results)") == [(0,)]
 print("kpi db truth guard ok")
+
+# ---- 넣기: 맞은 값의 개수가 같아도 다른 정답 파일이면 넣지 않음 ----
+FIRST = kpi("2026-12-14 10:00:00 KST")
+WORSE = kpi("2026-12-20 10:00:00 KST", {"c02": {"amount_shown": 222}})
+SAME_COUNT = {**TRUTH, "c01": {**TRUTH["c01"], "amount": 777}, "c02": {**TRUTH["c02"], "amount": 222}}  # c01은 틀리고 c02는 맞아 개수가 그대로
+with workspace() as (d, run, add, rows):
+    (d / "same_count.json").write_text(json.dumps(SAME_COUNT), encoding="utf-8")
+    (d / "blurred.json").write_text(json.dumps({**TRUTH, "d01": {**TRUTH["d01"], "amount": 41210}}), encoding="utf-8")  # 흐린 서류는 개수에 들어가지 않음
+    counts = lambda: [rows(f"SELECT count(*) FROM {t}")[0][0] for t in ("runs", "documents", "results")]
+    add("a.json", FIRST)
+    code, _, err = add("b.json", WORSE, truth="same_count.json")
+    assert code != 0 and "truth.json" in err and "c01, c02" in err and "c03" not in err, err
+    code, _, err = add("b.json", WORSE, truth="blurred.json")
+    assert code != 0 and "d01" in err, err
+    assert counts() == [1, 7, 7], counts()
+    code, out, err = add("b.json", WORSE)
+    assert code == 0 and "확인하지 못" not in out, (out, err)
+    code, out, _ = run("compare", d / "kpi.db")
+    assert "c02" in section(out, "맞았다가 틀린 서류 1장") and "확인하지 못" not in out and "정답이 다른" not in out, out
+    # 이미 있는 시험이라도 다른 정답 파일이면 '이미 있다'며 넘어가지 않고, --replace로도 바꾸지 않음
+    for extra in ([], ["--replace"], ["--commit", "ba4085f"]):
+        code, out, err = add("b.json", WORSE, *extra, truth="same_count.json")
+        assert code != 0 and "c01, c02" in err and "이미" not in out, (out, err)
+    assert counts() == [2, 7, 14] and rows("SELECT commit_id FROM runs WHERE id = 2") == [(None,)]
+print("kpi db answer ids ok")
+
+# ---- 넣기: 식별값이 없는 예전 결과는 확인하지 못했다고 알리고, 정답을 잘못 넣었으면 고칠 수 있음 ----
+with workspace() as (d, run, add, rows):
+    (d / "same_count.json").write_text(json.dumps(SAME_COUNT), encoding="utf-8")
+    counts = lambda: [rows(f"SELECT count(*) FROM {t}")[0][0] for t in ("runs", "documents", "results")]
+    linked = lambda: rows("SELECT name, true_amount FROM verdicts WHERE run_id = 2 AND name IN ('c01', 'c02') ORDER BY name")
+    add("a.json", FIRST)
+    code, out, err = add("b.json", older(WORSE), truth="same_count.json")
+    assert code == 0 and "확인하지 못" in out, (out, err)
+    code, out, _ = run("list", d / "kpi.db")
+    first, second = [l for l in out.splitlines() if "KST" in l]
+    assert "확인하지 못함" not in first and "확인하지 못함" in second, out
+    # 빠진 서류를 말없이 지나치지 않음
+    code, out, _ = run("compare", d / "kpi.db")
+    assert "2번" in section(out, "주의") and "1번" not in section(out, "주의"), out
+    assert "c01, c02" in section(out, "이름은 같은데 정답이 다른 서류 2장") and "한쪽에만" not in out, out
+    # 같은 입력은 그대로 한 번
+    before = counts()
+    code, out, _ = add("b.json", older(WORSE), truth="same_count.json")
+    assert code == 0 and "이미" in out and counts() == before
+    # 다른 정답을 주면 어느 서류가 어떻게 다른지와 고치는 법을 알리고, 아무것도 바꾸지 않음
+    code, out, err = add("b.json", older(WORSE), "--commit", "ba4085f")
+    assert code != 0 and "2번" in err and "--replace" in err and "이미" not in out, (out, err)
+    assert all(x in err for x in ("c01", "777원", "47,210원", "c02", "222원", "32,880원")) and "c03" not in err, err
+    assert counts() == before and linked() == [("c01", 777), ("c02", 222)] and rows("SELECT commit_id FROM runs WHERE id = 2") == [(None,)]
+    # --replace: 번호와 개수는 그대로, 정답만 바뀌고 잘못된 정답은 남지 않음
+    code, out, err = add("b.json", older(WORSE), "--commit", "ba4085f", "--replace")
+    assert code == 0 and "2번" in out, (out, err)
+    assert counts() == [2, 7, 14] and linked() == [("c01", 47210), ("c02", 32880)], (counts(), linked())
+    assert rows("SELECT id, commit_id FROM runs") == [(1, None), (2, "ba4085f")]
+    code, out, _ = run("compare", d / "kpi.db")
+    assert "c02" in section(out, "맞았다가 틀린 서류 1장") and "정답이 다른" not in out, out
+    code, out, _ = add("b.json", older(WORSE), "--replace")
+    assert code == 0 and "이미" in out and counts() == [2, 7, 14]
+    # 한 시험의 정답을 바꿔도 같은 서류를 쓰는 다른 시험은 그대로
+    assert rows("SELECT count(*) FROM verdicts WHERE run_id = 1 AND verdict = 'ok'") == [(7,)]
+print("kpi db answer conflict ok")
+
+# ---- 식별값 칸이 생기기 전에 만든 DB도 열리고, 그 시험은 확인하지 못한 것으로 나옴 ----
+with workspace() as (d, run, add, rows):
+    db = sqlite3.connect(d / "kpi.db")
+    db.executescript("""CREATE TABLE runs (id INTEGER PRIMARY KEY, digest TEXT NOT NULL UNIQUE, commit_id TEXT, model TEXT NOT NULL, run_at TEXT NOT NULL, endpoint TEXT NOT NULL);
+        CREATE TABLE documents (id INTEGER PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, true_amount INTEGER, true_due TEXT);
+        CREATE TABLE results (run_id INTEGER NOT NULL, document_id INTEGER NOT NULL, http INTEGER NOT NULL, latency_s REAL NOT NULL, status TEXT, scam TEXT, amount_shown INTEGER, due_shown TEXT, PRIMARY KEY (run_id, document_id));
+        INSERT INTO runs VALUES (1, 'x', 'a9b6786', 'm', '2026-12-01 10:00:00 KST', 'e'); INSERT INTO documents VALUES (1, 's01', 'scam', NULL, NULL);
+        INSERT INTO results VALUES (1, 1, 200, 5.0, 'ok', 'high', NULL, NULL);""")
+    db.close()
+    assert add("b.json", WORSE)[0] == 0
+    code, out, err = run("list", d / "kpi.db")
+    assert code == 0 and ["확인하지 못함" in l for l in out.splitlines() if "KST" in l] == [True, False], (out, err)
+print("kpi db older file ok")
+
+# ---- kpi_run.py: 서류마다 그때 쓴 정답의 식별값을 남김. 이 컴퓨터에 띄운 가짜 서버로 확인하고, 사진 읽기(Pillow)는 흉내만 냄 ----
+FAKE_PIL = """class Picture:
+    def __init__(self, path): self.data = open(path, 'rb').read()
+    def convert(self, mode): return self
+    def thumbnail(self, size): pass
+    def save(self, out, *args, **kwargs): out.write(self.data)
+class Image:
+    open = staticmethod(Picture)
+"""
+
+
+class Answers(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        r = right(base64.b64decode(body["image"]).decode())
+        said = json.dumps({"status": r["status"], "scam": {"level": r["scam"]}, "amount": {"value": r["amount_shown"], "certain": True},
+                           "due": {"date": r["due_shown"], "certain": True, "overdue": False}}).encode()
+        self.send_response(200); self.send_header("content-length", str(len(said))); self.end_headers(); self.wfile.write(said)
+
+    def log_message(self, *args): pass
+
+
+with workspace() as (d, run, add, rows):
+    (d / "images").mkdir(); (d / "PIL.py").write_text(FAKE_PIL, encoding="utf-8")
+    (d / "images/truth.json").write_text(json.dumps(TRUTH), encoding="utf-8")
+    for n in TRUTH: (d / f"images/{n}.png").write_bytes(n.encode())
+    server = HTTPServer(("127.0.0.1", 0), Answers); threading.Thread(target=server.serve_forever, daemon=True).start()
+    done = subprocess.run([sys.executable, str(ROOT / "samples-src/kpi_run.py"), f"http://127.0.0.1:{server.server_port}", str(d / "images"), str(d / "real.json"), "ba4085f"],
+                          capture_output=True, encoding="utf-8", timeout=60, env={**os.environ, "PYTHONPATH": str(d), "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1", "NO_PROXY": "*"})
+    server.shutdown(); server.server_close()
+    assert done.returncode == 0, done.stderr
+    real = json.loads((d / "real.json").read_text(encoding="utf-8"))
+    assert {r["image"]: r.get("truth_id") for r in real["rows"]} == {n: truth_id(t) for n, t in TRUTH.items()}, real["rows"]
+    code, out, err = add("real.json", real)
+    assert code == 0 and "확인하지 못" not in out, (out, err)
+    assert rows("SELECT count(*) FROM verdicts WHERE verdict = 'ok'") == [(7,)]
+print("kpi run answer ids ok")
 
 # ---- 판정: 서류 종류마다 무엇이 맞은 것인지 ----
 with workspace() as (d, run, add, rows):
