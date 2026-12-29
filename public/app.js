@@ -1192,7 +1192,7 @@ $('b-ics').addEventListener('click', () => {
   });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  confirmMsg('일정 파일을 만들었어요. 파일을 열어 캘린더에 추가해야 알림이 와요.');
+  confirmMsg(`일정 파일을 만들었어요. ${core.alarmLeft(current.due.date, Date.now()) ? '파일을 열어 캘린더에 추가해야 알림이 와요.' : '알림 시각은 모두 지났어요.'}`);
 });
 let copyTaps = 0; // taps on 복사: only the answer to the last one is shown
 $('b-copy').addEventListener('click', async () => {

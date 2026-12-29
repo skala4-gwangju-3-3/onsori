@@ -2356,3 +2356,47 @@ console.log('second reading failure checks ok');
   }
 }
 console.log('read-out resumed on another day checks ok');
+
+// ---- 일정 등록 once every alarm in the file has passed (#29). The button's own code and ics() run here at fixed times ----
+{
+  const { readFileSync } = await import('node:fs');
+  const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  await import('../public/core.js'); const C = globalThis.onsoriCore;
+  const between = (from, to) => { const a = js.indexOf(from), b = js.indexOf(to, a); assert.ok(a >= 0 && b > a, from); return js.slice(a, b); };
+  const code = [between('function ics(d)', '\n// RFC 5545 text'), between('const esc = ', '\n// RFC 5545 folding'), between('function fold(line)', '\n}\n') + '\n}',
+    between('const confirmMsg = ', '\n'), between("$('b-ics').addEventListener('click'", '\nlet copyTaps')].join('\n');
+  // presses the button at `now` (Korean time) for a paper due on `due`
+  const press = (now, due, hidden = false) => {
+    const at = Date.parse(`${now}:00+09:00`), files = [], said = { screen: [], voice: [] };
+    class Clock extends Date { constructor(...a) { super(...(a.length ? a : [at])); } static now() { return at; } }
+    let click;
+    new Function('Date', 'document', 'URL', 'Blob', 'core', '$', 'said', 'current', `
+      const SERVICE_NAME = '온소리', refreshToday = () => {}, setTimeout = () => {}, say = (m) => said.screen.push(m), tell = (m) => said.voice.push(m.voice);
+      ${code}`)(Clock, { createElement: () => ({ click() { files.push(this); } }) }, { createObjectURL: (b) => b.text, revokeObjectURL() {} },
+      class { constructor(parts) { this.text = parts.join(''); } }, C, () => ({ hidden, addEventListener: (_, run) => { click = run; } }), said,
+      { doc_type: '채용공고', sender: '가상복지재단', summary: '직원을 뽑아요.', actions: ['지원서를 내세요.'], due: { date: due, certain: true } });
+    click();
+    const text = files[0]?.href || '', start = text.match(/DTSTART:(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z/)?.slice(1).map(Number);
+    const left = start && [...text.matchAll(/TRIGGER:-P(\d+)D/g)].map(([, n]) => Date.UTC(start[0], start[1] - 1, ...start.slice(2)) - n * 86400000).filter((t) => t > at).length;
+    return { files, text, said, left };
+  };
+  const HOW = '일정 파일을 만들었어요. 파일을 열어 캘린더에 추가해야 알림이 와요.', PASSED = '일정 파일을 만들었어요. 알림 시각은 모두 지났어요.';
+  const DUE = '2026-12-31';
+  // [saved at, alarms still ahead in the file, what is shown and spoken]
+  for (const [now, left, msg] of [['2026-12-28T08:59', 2, HOW], ['2026-12-28T09:00', 1, HOW], ['2026-12-30T08:59', 1, HOW],
+    ['2026-12-30T09:00', 0, PASSED], ['2026-12-30T12:00', 0, PASSED], ['2026-12-31T00:00', 0, PASSED], ['2026-12-31T23:59', 0, PASSED]]) {
+    const r = press(now, DUE);
+    assert.equal(r.left, left, now); // counted from the file itself, so the words cannot drift from its alarms
+    assert.deepEqual(r.said, { screen: [msg], voice: [msg] }, now);
+    // the entry is saved all the same: 09:00 Korean time on the due date, three days and one day before
+    assert.equal(r.files.length, 1, now); assert.equal(r.files[0].download, 'reminder.ics');
+    assert.match(r.text, /\r\nDTSTART:20261231T000000Z\r\n/); assert.deepEqual(r.text.match(/TRIGGER:\S+/g), ['TRIGGER:-P3D', 'TRIGGER:-P1D']);
+  }
+  // over the end of a month and of a year
+  assert.deepEqual(press('2027-02-28T08:59', '2027-03-01').said.voice, [HOW]); assert.deepEqual(press('2027-02-28T09:00', '2027-03-01').said.voice, [PASSED]);
+  assert.deepEqual(press('2026-12-31T08:59', '2027-01-01').said.voice, [HOW]); assert.deepEqual(press('2026-12-31T09:00', '2027-01-01').said.voice, [PASSED]);
+  // the button has just gone (the deadline passed): no file and no words
+  const gone = press('2027-01-01T00:00', DUE, true);
+  assert.equal(gone.files.length, 0); assert.deepEqual(gone.said, { screen: [], voice: [] });
+}
+console.log('calendar alarms already passed checks ok');
