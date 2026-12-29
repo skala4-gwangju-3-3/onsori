@@ -304,6 +304,16 @@
   // it starts over: the warning's later lines ("돈을 보내거나 결제하지 마세요.") heard without "사기일 수 있어요" first are
   // no warning. Anything else said there is one sentence long, so starting over costs nothing.
   const resumeAt = (d, at) => (d && view(d).risk ? 0 : at);
+  // The same place in the words of another day. was, now: the sentences as last spoken and as they are made on the return.
+  // Only when the deadline passed in between do they differ in number (pastDue: a summary of one sentence, new to-dos).
+  // Cut in the to-dos, it goes on from their heading, so that the deadline has passed is heard; cut before them, from
+  // the same sentence, counted back from that heading.
+  function resumeIn(was, now, at) {
+    const passed = (list) => list.join(' ').includes(OVERDUE), todo = (list) => list.indexOf('해야 할 일.');
+    if (!was.length || passed(was) || !passed(now)) return at;
+    const before = todo(was) < 0 ? was.length : todo(was); // a reading may have had no to-dos
+    return Math.max(0, todo(now) - Math.max(0, before - at));
+  }
 
   // Camera guidance on screen: the one thing to do, without its reason or the leading "휴대폰을"
   // ("너무 어두워요. 밝은 곳으로 옮겨 주세요" -> "밝은 곳으로 옮겨 주세요"). The whole sentence is still spoken.
@@ -333,5 +343,5 @@
     return kind === 'sample' ? '견본 파일을 불러오지 못했어요. 다른 견본으로 해 주세요.' : '서버에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.';
   }
 
-  globalThis.onsoriCore = { DOC_TYPES, SAFE, OVERDUE, OVERDUE_BILL, won, dateKo, ddayKo, spell, view, speech, digits, dayDiff, shiftDate, dayNow, pastDue, recount, pieces, numbers, repeatTap, TAP_RADIUS, jobs, line, shortHint, failText, pickVoice, awake, resumeAt, HELP, HELP_VOICE, WHY, waitText, nudge, photoSize };
+  globalThis.onsoriCore = { DOC_TYPES, SAFE, OVERDUE, OVERDUE_BILL, won, dateKo, ddayKo, spell, view, speech, digits, dayDiff, shiftDate, dayNow, pastDue, recount, pieces, numbers, repeatTap, TAP_RADIUS, jobs, line, shortHint, failText, pickVoice, awake, resumeAt, resumeIn, HELP, HELP_VOICE, WHY, waitText, nudge, photoSize };
 })();
