@@ -485,7 +485,7 @@ async function analyze(blob, { wait = 0, sample = false, op = null } = {}) {
     }
     tell('사진을 받았어요. 10초쯤 걸려요.', { tone: 'start' });
     const late = new Promise((_, stop) => {
-      if (sample) timer = setTimeout(() => { timedOut = true; if (job.alive(my)) job.abort(); stop(new Error()); }, SAMPLE_MAX_MS);
+      if (sample) timer = setTimeout(() => { timedOut = true; stop(new Error()); }, SAMPLE_MAX_MS); // the download stops with the job, below (end)
     });
     const b = await Promise.race([blob, late]);
     clearTimeout(timer);
