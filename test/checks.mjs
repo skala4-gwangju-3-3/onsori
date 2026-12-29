@@ -2336,8 +2336,8 @@ console.log('second reading failure checks ok');
   assert.match(page(job, DAY).cut(dueAt, NEXT)[0], /^마감은 2027년 3월 10일, 기한이 1일 지났어요\.$/);
   assert.match(page(job, DAY).cut(dueAt + 1, NEXT)[0], /^금액은/);
   assert.equal(page(job, DAY).cut(1, NEXT)[0], page(C.recount(job, NEXT), NEXT).said()[0]);
-  // no to-dos at all before
-  assert.ok(page({ ...bill, actions: [] }, DAY).cut(2, NEXT).includes(PASSED));
+  // no to-dos at all before: the same, counted from the end
+  for (const at of [0, 1, 2]) assert.deepEqual(page({ ...bill, actions: [] }, DAY).cut(at, NEXT), late.slice(at));
 
   // unchanged: on from the sentence it was cut in on the same day, on a new day before the deadline, and once it had already passed
   const early = { ...bill, due: { ...bill.due, date: '2027-03-20', dday: 10 } }, over = C.recount(bill, NEXT);
